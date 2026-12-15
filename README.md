@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/readme/dsh-ops-header.svg" alt="dsh-ops 表头" width="640">
+  <img src="docs/assets/readme/dsh-ops-header.svg" alt="dsh-ops-pure 表头" width="640">
 </p>
 
 <p align="center">
@@ -13,12 +13,12 @@
 </div>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/dsh-ops"><img alt="npm" src="https://img.shields.io/npm/v/dsh-ops?style=flat-square&color=6c5ce7"></a>
-  <a href="https://www.npmjs.com/package/dsh-ops"><img alt="npm downloads" src="https://img.shields.io/npm/dm/dsh-ops?style=flat-square&color=4b6fff"></a>
-  <a href="https://github.com/T-Auto/dsh-ops/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/T-Auto/dsh-ops?style=flat-square&color=eab308"></a>
+  <a href="https://www.npmjs.com/package/@wenaixi/dsh-ops-pure"><img alt="npm" src="https://img.shields.io/npm/v/@wenaixi%2Fdsh-ops-pure?style=flat-square&color=6c5ce7"></a>
+  <a href="https://www.npmjs.com/package/@wenaixi/dsh-ops-pure"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@wenaixi%2Fdsh-ops-pure?style=flat-square&color=4b6fff"></a>
+  <a href="https://github.com/Wenaixi/dsh-ops-pure/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Wenaixi/dsh-ops-pure?style=flat-square&color=eab308"></a>
 </p>
 
-# dsh-ops
+# dsh-ops-pure
 
 以提高token效率为目的，提供新增的ops系列工具并隐藏部分官方工具为方案的插件，低改动面，低侵入性，与其他插件广泛兼容。
 
@@ -46,7 +46,7 @@
 
 ### 官方插件市场
 
-在目标 DSH 应用的插件市场中输入 npm 包名 **`dsh-ops`**，选择自定义地址，输入 `https://mirrors.huaweicloud.com/repository/npm/`，安装后选择启用。目前不推荐用npmmirror安装，有bug。
+在目标 DSH 应用的插件市场中输入 npm 包名 **`@wenaixi/dsh-ops-pure`**，选择自定义地址，输入 `https://mirrors.huaweicloud.com/repository/npm/`，安装后选择启用。目前不推荐用npmmirror安装，有bug。
 
 当然，如果你确定可以连接 npm 官方源那就选择官方源，如果你不确定那就按教程操作。
 
@@ -57,9 +57,9 @@
 #### 安装方法
 
 ```console
-npx --yes dsh-ops@latest install --profile desktop
-npx --yes dsh-ops@latest install --profile web
-npx --yes dsh-ops@latest install --profile tui
+npx --yes @wenaixi/dsh-ops-pure@latest install --profile desktop
+npx --yes @wenaixi/dsh-ops-pure@latest install --profile web
+npx --yes @wenaixi/dsh-ops-pure@latest install --profile tui
 ```
 
 必须显式选择目标 profile；`tui` 映射到 **dsh-TUI 产品的 `dsh-tui` profile**，不是旧的 `tui` 目录。请先初始化目标应用。该入口委托官方 DSH CLI 安装，不另写一套 profile 锁与回滚逻辑。
@@ -71,9 +71,9 @@ npx --yes dsh-ops@latest install --profile tui
 也可以直接使用官方命令：
 
 ```console
-dsh plugin --profile web add dsh-ops
-dsh plugin --profile dsh-tui add dsh-ops
-"<桌面安装目录>\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add dsh-ops
+dsh plugin --profile web add @wenaixi/dsh-ops-pure
+dsh plugin --profile dsh-tui add @wenaixi/dsh-ops-pure
+"<桌面安装目录>\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add @wenaixi/dsh-ops-pure
 ```
 
 普通 DSH CLI 不能管理保留的 `desktop` profile；不要把它与桌面自带入口混淆。
@@ -87,20 +87,20 @@ dsh plugin --profile dsh-tui add dsh-ops
 组件图标导出、profile 刷新及配置/schema 检查见
 [宿主兼容范围与展示元数据](docs/使用指南.md#宿主兼容范围与展示元数据)。
 
-重新运行相同的 `npx --yes dsh-ops@latest install --profile ...`，或用官方 CLI `add dsh-ops@latest`。按应用提示重载；替换已加载代码时重启应用。
+重新运行相同的 `npx --yes @wenaixi/dsh-ops-pure@latest install --profile ...`，或用官方 CLI `add @wenaixi/dsh-ops-pure@latest`。按应用提示重载；替换已加载代码时重启应用。
 
 #### 卸载与查看状态
 
 ```console
-npx --yes dsh-ops@latest status --profile desktop
-npx --yes dsh-ops@latest uninstall --profile desktop
+npx --yes @wenaixi/dsh-ops-pure@latest status --profile desktop
+npx --yes @wenaixi/dsh-ops-pure@latest uninstall --profile desktop
 ```
 
-把 `desktop` 换成 `web` 或 `tui` 即可。也可在市场卸载，或执行官方 `dsh plugin --profile ... remove dsh-ops`。随包二进制由 profile 的包管理器管理；显式 provision 的副本不会随 npm 卸载，先查看 `dsh-ops bash-runtime status`，再用 `dsh-ops bash-runtime remove --dry-run` 预览、`remove --yes` 确认。不要误删系统 shell、其它 profile 或共享缓存。详见[二进制位置与更新清理](docs/升级与卸载.md#二进制位置与更新清理)。
+把 `desktop` 换成 `web` 或 `tui` 即可。也可在市场卸载，或执行官方 `dsh plugin --profile ... remove @wenaixi/dsh-ops-pure`。随包二进制由 profile 的包管理器管理；显式 provision 的副本不会随 npm 卸载，先查看 `@wenaixi/dsh-ops-pure bash-runtime status`，再用 `@wenaixi/dsh-ops-pure bash-runtime remove --dry-run` 预览、`remove --yes` 确认。不要误删系统 shell、其它 profile 或共享缓存。详见[二进制位置与更新清理](docs/升级与卸载.md#二进制位置与更新清理)。
 
-旧版显式 provision 的 `<DSH_HOME>/dsh-ops/` 文件（provision 的 shell，以及早期版本可 provision 的 FastCtx 运行时）需单独清理：`npx --yes dsh-ops@latest uninstall --yes`。已移除的后台组件留下的 `~/.fastctx/` 状态默认不删；需要时显式加 `--purge-fastctx`。
+旧版显式 provision 的 `<DSH_HOME>/dsh-ops/` 文件（provision 的 shell，以及早期版本可 provision 的 FastCtx 运行时）需单独清理：`npx --yes @wenaixi/dsh-ops-pure@latest uninstall --yes`。已移除的后台组件留下的 `~/.fastctx/` 状态默认不删；需要时显式加 `--purge-fastctx`。
 
-组件 bundle 只插入一个 `dsh-ops` 行：其中按预设配置常驻、动态加载、Bash、文件替换与宿主 PowerShell 隐藏，并可通过 `presets` 显式接入自定义消费者。内置与外部预设共用装配流程。旧 `mode-*`、`discovery`、`compat`、`panel`、`tui` 及更早的 `shell`、`file`、`ptc`、`hide-official` 行覆盖须迁入单行；兼容开关已移除，改用各项隐藏开关。见[配置参考](docs/配置参考.md)。
+组件 bundle 只插入一行：其中按预设配置常驻、动态加载、Bash、文件替换与宿主 PowerShell 隐藏，并可通过 `presets` 显式接入自定义消费者。内置与外部预设共用装配流程。旧 `mode-*`、`discovery`、`compat`、`panel`、`tui` 及更早的 `shell`、`file`、`ptc`、`hide-official` 行覆盖须迁入单行；兼容开关已移除，改用各项隐藏开关。见[配置参考](docs/配置参考.md)。
 
 原 `dsh-ops/background` 组件（FastCtx 后台任务）已移除。仍保留该行的 profile 照常加载：该行不发布任何工具，只记录一条警告，可直接删除。
 
@@ -127,7 +127,7 @@ Windows Bash 自检：`dsh-ops ladder` 分别报告映像/祖先路径完整性�
 
 ## 许可证
 
-当前 `dsh-ops` 源码以 **MIT** 许可分发，见 [LICENSE](LICENSE)。`0.3.2` 之前的版本曾内置以 Apache-2.0 许可的 FastCtx 源码；该源码随后台组件一并移除，当前发行版不再包含任何 FastCtx 代码或二进制。FastCtx 的许可文本与上游声明保留在 `licenses/fastctx/`，历史归属见 [NOTICE](NOTICE)。
+当前 `@wenaixi/dsh-ops-pure` 源码以 **MIT** 许可分发，见 [LICENSE](LICENSE)。`0.3.2` 之前的版本曾内置以 Apache-2.0 许可的 FastCtx 源码；该源码随后台组件一并移除，当前发行版不再包含任何 FastCtx 代码或二进制。FastCtx 的许可文本与上游声明保留在 `licenses/fastctx/`，历史归属见 [NOTICE](NOTICE)。
 
 Windows 随包 Niubash 及其 WinuxCmd、Git 等组件分别遵循上游许可证；原始许可证、NOTICE 与来源记录随完整载荷保留。Git Bash 仅保留为显式 legacy 后端与源码路径，不再默认下载其可选包。插件 MIT 许可不替代任何第三方许可；见 [NOTICE](NOTICE) 和[升级与卸载](docs/升级与卸载.md)。
 

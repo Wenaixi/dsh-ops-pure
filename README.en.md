@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/readme/dsh-ops-header.svg" alt="dsh-ops header" width="640">
+  <img src="docs/assets/readme/dsh-ops-header.svg" alt="dsh-ops-pure header" width="640">
 </p>
 
 <p align="center">
@@ -13,13 +13,13 @@
 </div>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/dsh-ops"><img alt="npm" src="https://img.shields.io/npm/v/dsh-ops?style=flat-square&color=6c5ce7"></a>
-  <a href="https://www.npmjs.com/package/dsh-ops"><img alt="npm downloads" src="https://img.shields.io/npm/dm/dsh-ops?style=flat-square&color=4b6fff"></a>
-  <a href="https://github.com/T-Auto/dsh-ops/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/T-Auto/dsh-ops?style=flat-square&color=eab308"></a>
-  <a href="https://upstar.dev/r/T-Auto/dsh-ops"><img alt="Upstar: #2 in JavaScript" src="https://upstar.dev/badge/T-Auto/dsh-ops.svg"></a>
+  <a href="https://www.npmjs.com/package/@wenaixi/dsh-ops-pure"><img alt="npm" src="https://img.shields.io/npm/v/@wenaixi%2Fdsh-ops-pure?style=flat-square&color=6c5ce7"></a>
+  <a href="https://www.npmjs.com/package/@wenaixi/dsh-ops-pure"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@wenaixi%2Fdsh-ops-pure?style=flat-square&color=4b6fff"></a>
+  <a href="https://github.com/Wenaixi/dsh-ops-pure/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Wenaixi/dsh-ops-pure?style=flat-square&color=eab308"></a>
+  <a href="https://upstar.dev/r/Wenaixi/dsh-ops-pure"><img alt="Upstar: #2 in JavaScript" src="https://upstar.dev/badge/Wenaixi/dsh-ops-pure.svg"></a>
 </p>
 
-# dsh-ops
+# dsh-ops-pure
 
 OPS adds bounded file and document tools to DSH. Native mode returns compact, line-numbered text;
 PTC code receives typed Outcome values from the same one-shot Rust worker. Host integration is
@@ -30,7 +30,7 @@ Supported: Windows x64, Linux x64, and macOS 13+ on Apple Silicon or Intel
 
 > [!IMPORTANT]
 > This branch is the **0.5.0 candidate**, not a published release: configuration now uses one
-> `dsh-ops` row. Commands using `@latest` below select the published package; build and pack this
+> single row. Commands using `@latest` below select the published package; build and pack this
 > checkout to evaluate the candidate. See the [changelog](docs/CHANGELOG.md).
 
 - The single row enables the five built-in preset consumers: Standard and Cordis publish resident
@@ -60,7 +60,7 @@ Supported: Windows x64, Linux x64, and macOS 13+ on Apple Silicon or Intel
   **official Niubash 1.5.0 portable payload** and downloads no Git Bash optional package; the
   settings page's **Bash executor** card switches between that payload and a Git Bash/MSYS
   executable you scan or type in (saved as `bashPath`). Linux/macOS use the distribution's own
-  Bash, overridable with `config.bashPath`. `dsh-ops bash-runtime install` remains the path for
+  Bash, overridable with `config.bashPath`. `@wenaixi/dsh-ops-pure bash-runtime install` remains the path for
   installing, repairing and selecting a managed copy. PowerShell stays host-managed; its upgrade
   command previews the standard installation and requires `--yes` to execute.
 
@@ -75,7 +75,7 @@ The name “ops” means general operations, not an operations/SRE product.
 
 ### Official plugin marketplace
 
-In the target DSH application's plugin marketplace, enter the npm package name **`dsh-ops`**, choose a custom registry and enter `https://mirrors.huaweicloud.com/repository/npm/`, install, then enable it. Installing through npmmirror is currently not recommended — it has bugs.
+In the target DSH application's plugin marketplace, enter the npm package name **`@wenaixi/dsh-ops-pure`**, choose a custom registry and enter `https://mirrors.huaweicloud.com/repository/npm/`, install, then enable it. Installing through npmmirror is currently not recommended — it has bugs.
 
 Of course, if you are sure you can reach the official npm registry, pick the official registry; if you are not sure, follow the steps above.
 
@@ -86,9 +86,9 @@ Of course, if you are sure you can reach the official npm registry, pick the off
 #### Installation
 
 ```console
-npx --yes dsh-ops@latest install --profile desktop
-npx --yes dsh-ops@latest install --profile web
-npx --yes dsh-ops@latest install --profile tui
+npx --yes @wenaixi/dsh-ops-pure@latest install --profile desktop
+npx --yes @wenaixi/dsh-ops-pure@latest install --profile web
+npx --yes @wenaixi/dsh-ops-pure@latest install --profile tui
 ```
 
 An explicit target profile is required. `tui` maps to the **dsh-TUI product's `dsh-tui` profile**, not the old `tui` directory. Initialize the target application first. This entry point delegates installation to the official DSH CLI rather than implementing a separate profile lock and rollback logic.
@@ -100,9 +100,9 @@ Add `--dry-run` to an install or uninstall command to preview it. The preview re
 You can also use the official commands directly:
 
 ```console
-dsh plugin --profile web add dsh-ops
-dsh plugin --profile dsh-tui add dsh-ops
-"<desktop installation>\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add dsh-ops
+dsh plugin --profile web add @wenaixi/dsh-ops-pure
+dsh plugin --profile dsh-tui add @wenaixi/dsh-ops-pure
+"<desktop installation>\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add @wenaixi/dsh-ops-pure
 ```
 
 A regular DSH CLI cannot manage the reserved `desktop` profile; do not confuse it with the desktop app's own entry point.
@@ -117,24 +117,24 @@ The supported host surface is the whole 0.3.0-line range **`>=0.3.0-0 <=0.3.99`*
 [host versions and display metadata](docs/usage.md#host-compatibility-and-display-metadata)
 for component icon exports, profile refresh and config/schema checks.
 
-Re-run the same `npx --yes dsh-ops@latest install --profile ...`, or use the official CLI `add dsh-ops@latest`. Reload when the app asks; restart the app when replacing code that is already loaded.
+Re-run the same `npx --yes @wenaixi/dsh-ops-pure@latest install --profile ...`, or use the official CLI `add @wenaixi/dsh-ops-pure@latest`. Reload when the app asks; restart the app when replacing code that is already loaded.
 
 #### Uninstall and status
 
 ```console
-npx --yes dsh-ops@latest status --profile desktop
-npx --yes dsh-ops@latest uninstall --profile desktop
+npx --yes @wenaixi/dsh-ops-pure@latest status --profile desktop
+npx --yes @wenaixi/dsh-ops-pure@latest uninstall --profile desktop
 ```
 
-Replace `desktop` with `web` or `tui` as needed. You can also uninstall from the marketplace, or run the official `dsh plugin --profile ... remove dsh-ops`. Profile uninstall removes plugin dependency references, including the optional Windows Bash payload. Remove separately provisioned Bash with `dsh-ops bash-runtime remove --yes`; this does not delete the system shell, copies in other profiles, or the package manager's shared cache.
+Replace `desktop` with `web` or `tui` as needed. You can also uninstall from the marketplace, or run the official `dsh plugin --profile ... remove @wenaixi/dsh-ops-pure`. Profile uninstall removes plugin dependency references, including the optional Windows Bash payload. Remove separately provisioned Bash with `@wenaixi/dsh-ops-pure bash-runtime remove --yes`; this does not delete the system shell, copies in other profiles, or the package manager's shared cache.
 
-Old files explicitly provisioned by earlier versions under `<DSH_HOME>/dsh-ops/` (provisioned shells, and the FastCtx runtime earlier versions could provision) need separate cleanup: `npx --yes dsh-ops@latest uninstall --yes`. The `~/.fastctx/` state left by the removed background component is not deleted by default; add `--purge-fastctx` when needed.
+Old files explicitly provisioned by earlier versions under `<DSH_HOME>/dsh-ops/` (provisioned shells, and the FastCtx runtime earlier versions could provision) need separate cleanup: `npx --yes @wenaixi/dsh-ops-pure@latest uninstall --yes`. The `~/.fastctx/` state left by the removed background component is not deleted by default; add `--purge-fastctx` when needed.
 
 The former `dsh-ops/background` component (FastCtx background jobs) has been removed. A profile that still has its row keeps loading: the row publishes nothing and logs one warning, and can be deleted.
 
 ## Optional read-only OPS sidebar
 
-Enable `tui.enabled` on the `dsh-ops` row in dsh-TUI and restart to add the OPS sidebar without stealing focus or executing tools. Without `tuiPanels`, only that optional row stays pending. See [Sidebar guide](docs/tui-panel.md). While focused, use `f` to filter, `n`/`p` for local pages and `a` to acknowledge all-session alerts; only bounded retained metadata is browsed, never fetched result pages.
+Enable `tui.enabled` on the single row in dsh-TUI and restart to add the OPS sidebar without stealing focus or executing tools. Without `tuiPanels`, only that optional row stays pending. See [Sidebar guide](docs/tui-panel.md). While focused, use `f` to filter, `n`/`p` for local pages and `a` to acknowledge all-session alerts; only bounded retained metadata is browsed, never fetched result pages.
 
 ## Documentation
 

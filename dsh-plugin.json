@@ -3,7 +3,7 @@
   "manifestVersion": "0.15",
   "id": "dsh-ops.native",
   "name": "@wenaixi/dsh-ops-pure",
-  "version": "0.5.9",
+  "version": "0.1.0",
   "license": "MIT",
   "facets": {
     "host": {
@@ -52,7 +52,7 @@
       {
         "name": "dsh-ops:repository-tooling:mode-standard",
         "order": 3250,
-        "summary": "Standard-preset routing: prefer the resident OPS file tools and ops_bash, replacing read/glob/grep once their OPS counterparts are visible; published only for Standard-preset sessions when the row is on and promptPolicy is enabled."
+        "summary": "Standard-preset routing: prefer the resident pure file tools and bash, replacing read/glob/grep once their pure counterparts are visible; published only for Standard-preset sessions when the row is on and promptPolicy is enabled."
       },
       {
         "name": "dsh-ops:repository-tooling:mode-ptc",
@@ -62,7 +62,7 @@
       {
         "name": "dsh-ops:repository-tooling:mode-cordis",
         "order": 3252,
-        "summary": "Cordis-preset routing: prefer the resident OPS file tools and ops_bash, replacing read/glob/grep once their OPS counterparts are visible; published only for Cordis-preset sessions when the row is on and promptPolicy is enabled."
+        "summary": "Cordis-preset routing: prefer the resident pure file tools and bash, replacing read/glob/grep once their pure counterparts are visible; published only for Cordis-preset sessions when the row is on and promptPolicy is enabled."
       }
     ],
     "x-tool-namespaces": [
