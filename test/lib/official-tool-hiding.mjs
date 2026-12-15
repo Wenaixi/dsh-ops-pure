@@ -5,7 +5,7 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import * as hiding from '../../lib/official-tool-hiding.js'
 import { legacyComponent } from './legacy-component.mjs'
 const { apply } = legacyComponent(hiding)
-import { platformSurface } from '../../lib/official-tool-catalog.js'
+import { OFFICIAL_REPLACEMENTS, platformSurface } from '../../lib/official-tool-catalog.js'
 import { FILE_TOOLS, publicToolName } from '../../lib/policy.js'
 import { assert, test, waitFor } from './harness.mjs'
 import { countSchemaReads, schemaSnapshotOf } from './tools-service.mjs'
@@ -56,8 +56,15 @@ function warningsFrom(ctx) {
   })
   return warnings
 }
-const replacement = (ctx, name) => registerNativeProvider(ctx, [tool(publicToolName(name))], definition => ctx.tools.register(definition))
-const replacements = ctx => Promise.all(FILE_TOOLS.map(name => replacement(ctx, name)))
+// Owned bare tools live at the agent layer, mirroring publication/native.ts
+// (scope=agent); official same-name tools stay global, so the two never collide.
+const replacement = (agentCtx, name) => registerNativeProvider(agentCtx, [tool(publicToolName(name))], definition => agentCtx.tools.register(definition))
+const replacements = agentCtx => Promise.all(FILE_TOOLS.map(name => replacement(agentCtx, name)))
+const replacementIn = replacement
+function ownedReplacements(agent, names = FILE_TOOLS) { return Promise.all(names.map(name => replacement(agent.ctx, name))) }
+// glob/grep map to themselves, so the component skips them: selecting them hides nothing.
+const hideable = name => OFFICIAL_REPLACEMENTS[name] !== undefined && OFFICIAL_REPLACEMENTS[name] !== name
+function hideableSelection(config) { return (config?.replaceTools ?? []).filter(hideable) }
 /**
  * Assemble one model step's prompt.
  *
@@ -99,9 +106,9 @@ export async function officialToolHidingMountChecks() {
     // dispatch; a revert to `tools.schemas` makes `projected` non-zero here.
     const { ctx } = await bootHost()
     try {
-      await replacements(ctx)
       for (const name of ['read', 'glob', 'grep', 'foreign']) ctx.tools.register(tool(name))
       const agent = await mint(ctx, 'reconcile-cost-agent')
+      await ownedReplacements(agent)
       await mount(ctx)
       const spy = projectionSpy(ctx.get('tools'))
       try {
@@ -118,12 +125,12 @@ export async function officialToolHidingMountChecks() {
     // without projecting a schema.
     const { ctx } = await bootHost()
     try {
-      await replacements(ctx)
       for (const name of ['read', 'glob', 'grep', 'foreign']) ctx.tools.register(tool(name))
       await mount(ctx)
       // Minted after the mount, so `agent/created` attaches the scope before any dispatch: the
       // memo is already warm by the time the registration below lands.
       const agent = await mint(ctx, 'warm-memo-agent')
+      await ownedReplacements(agent)
       const spy = projectionSpy(ctx.get('tools'))
       try {
         await execute(ctx, agent, 'foreign')
@@ -146,9 +153,9 @@ export async function officialToolHidingMountChecks() {
     // re-read live, so it already answers the same way here.
     const { ctx } = await bootHost()
     try {
-      await replacement(ctx, 'inspect_local_file')
-      for (const name of ['read', 'foreign']) ctx.tools.register(tool(name))
       const agent = await mint(ctx, 'stale-step-agent')
+      await replacement(agent.ctx, 'inspect_local_file')
+      for (const name of ['read', 'foreign']) ctx.tools.register(tool(name))
       // Captured before the component mounts: no mask has been attempted for this step.
       const stale = await captureToolSet(ctx, agent)
       try {
@@ -179,20 +186,23 @@ export async function officialToolHidingMountChecks() {
   await test('selected replacements remove official schemas and dispatch, preserves unrelated scopes, and lifts on unload', async () => {
     const { ctx } = await bootHost()
     try {
-      await replacements(ctx)
       const retained = platformSurface().retainedCommand
       for (const name of ['read', 'glob', 'grep', retained, 'foreign']) ctx.tools.register(tool(name))
       const existing = await mint(ctx, 'existing-hide-agent')
+      await ownedReplacements(existing)
       await ctx.plugin(inner => inner.provide('agents', { list: () => [existing] }))
       const hiding = await mount(ctx)
       const current = await mint(ctx, 'new-hide-agent')
+      await ownedReplacements(current)
       for (const agent of [existing, current]) {
         const names = scopedToolNames(ctx, agent)
-        for (const name of ['read', 'glob', 'grep']) {
+        for (const name of ['read']) {
           assert.equal(names.includes(name), false)
           assert.equal(ctx.tools.get(name, agent), undefined)
           assert.ok(registryNames(ctx).includes(name))
         }
+        // glob/grep map to themselves, so they stay visible even when selected.
+        for (const name of ['glob', 'grep']) assert.ok(names.includes(name))
         assert.ok(names.includes(retained)); assert.ok(names.includes('foreign'))
         const assembly = await assemble(ctx, agent)
         assert.deepEqual(assembly.tools.map(s => s.name).sort(), names)
@@ -213,11 +223,11 @@ export async function officialToolHidingMountChecks() {
   await test('unselected stock tools stay visible and dispatchable without warning lists', async () => {
     const { ctx } = await bootHost()
     try {
-      await replacements(ctx)
       for (const name of ['read', 'glob', 'grep', ...STOCK_UNSUPPORTED_48]) ctx.tools.register(tool(name))
       const warnings = warningsFrom(ctx)
       await mount(ctx, { replaceTools: ['read'] })
       const agent = await mint(ctx, 'stock-desktop-48')
+      await ownedReplacements(agent)
       const names = (await assemble(ctx, agent)).tools.map(schema => schema.name)
       for (const name of ['glob', 'grep', ...STOCK_UNSUPPORTED_48]) {
         assert.ok(names.includes(name), name)
@@ -229,17 +239,18 @@ export async function officialToolHidingMountChecks() {
     } finally { await shutdown(ctx) }
   })
   await test('each selected tool needs only its own reviewed counterpart', async () => {
-    for (const [official, replacement] of [['read', 'inspect_local_file'], ['glob', 'glob'], ['grep', 'grep']]) {
+    for (const [official, counterpart] of [['read', 'inspect_local_file'], ['glob', 'glob'], ['grep', 'grep']]) {
       const { ctx } = await bootHost()
       try {
-        await registerNativeProvider(ctx, [tool(publicToolName(replacement))], definition => ctx.tools.register(definition))
         for (const name of ['read', 'glob', 'grep', 'write', 'edit', 'foreign']) ctx.tools.register(tool(name))
         await mount(ctx, { replaceTools: [official] })
         const agent = await mint(ctx, 'one-selection-' + official)
+        await replacement(agent.ctx, counterpart)
         const names = (await assemble(ctx, agent)).tools.map(schema => schema.name)
         for (const name of ['read', 'glob', 'grep', 'write', 'edit', 'foreign']) {
-          assert.equal(names.includes(name), name !== official, name)
-          assert.equal((await execute(ctx, agent, name)).isError, name === official, name)
+          const expectHidden = name === official && hideable(name)
+          assert.equal(names.includes(name), !expectHidden, name)
+          assert.equal((await execute(ctx, agent, name)).isError, expectHidden, name)
         }
       } finally { await shutdown(ctx) }
     }
@@ -247,11 +258,11 @@ export async function officialToolHidingMountChecks() {
   await test('a missing selected counterpart restores every mask and fails closed', async () => {
     const { ctx } = await bootHost()
     try {
-      await replacement(ctx, 'glob')
-      for (const name of ['read', 'glob', 'foreign', 'ops_read']) ctx.tools.register(tool(name))
+      for (const name of ['read', 'glob', 'foreign']) ctx.tools.register(tool(name))
       await mount(ctx, { replaceTools: ['read', 'glob'] })
       const agent = await mint(ctx, 'missing-selection')
-      await assert.rejects(() => assemble(ctx, agent), /read -> ops_inspect_local_file.*remove the selection from replaceTools/)
+      await replacement(agent.ctx, 'glob')
+      await assert.rejects(() => assemble(ctx, agent), /read -> inspect_local_file.*remove the selection from replaceTools/)
       for (const name of ['read', 'glob', 'foreign']) assert.ok(scopedToolNames(ctx, agent).includes(name))
       assert.equal((await execute(ctx, agent, 'foreign')).isError, true)
     } finally { await shutdown(ctx) }
@@ -259,15 +270,16 @@ export async function officialToolHidingMountChecks() {
   await test('replacement withdrawal restores official tools but blocks the turn until readiness returns', async () => {
     const { ctx } = await bootHost()
     try {
-      const disposers = await replacements(ctx)
       ctx.tools.register(tool('read'))
       await mount(ctx)
       const agent = await mint(ctx, 'live-readiness')
-      assert.equal(scopedToolNames(ctx, agent).includes('read'), false)
+      const disposers = await ownedReplacements(agent)
+      await waitFor(() => !scopedToolNames(ctx, agent).includes('read'))
+      await assemble(ctx, agent)
       disposers[0]()
       assert.ok(scopedToolNames(ctx, agent).includes('read'))
-      await assert.rejects(() => assemble(ctx, agent), /missing OPS surface:.*ops_inspect_local_file/)
-      await replacement(ctx, FILE_TOOLS[0])
+      await assert.rejects(() => assemble(ctx, agent), /missing OPS surface:.*inspect_local_file/)
+      await replacement(agent.ctx, FILE_TOOLS[0])
       await waitFor(() => !scopedToolNames(ctx, agent).includes('read'))
       await assemble(ctx, agent)
       // Unselected write stays visible without affecting selected read readiness.
@@ -282,9 +294,9 @@ export async function officialToolHidingMountChecks() {
   await test('own-scope official registration cannot be silently hidden by an inherited restriction', async () => {
     const { ctx } = await bootHost()
     try {
-      await replacements(ctx)
       await mount(ctx)
       const agent = await mint(ctx, 'own-official')
+      await ownedReplacements(agent)
       agent.ctx.tools.register(tool('read'))
       await assert.rejects(() => assemble(ctx, agent), /unknown global tool|cannot hide own-scope/)
       assert.equal((await execute(ctx, agent, 'read')).isError, true)
@@ -294,11 +306,11 @@ export async function officialToolHidingMountChecks() {
   await test('the unselected PTC transport stays visible without warnings', async () => {
     const { ctx } = await bootHost()
     try {
-      await replacements(ctx)
       ctx.provide('ptcRuntime', { language: 'typescript' })
       const warnings = warningsFrom(ctx)
       await mount(ctx)
       const agent = await mint(ctx, 'transport-not-exempt')
+      await ownedReplacements(agent)
       const lift = selectExecutor(agent.ctx, 'ptc')
       const assembly = await assemble(ctx, agent)
       assert.ok(assembly.tools.some(schema => schema.name === 'run_code'))
@@ -353,12 +365,15 @@ export async function officialToolHidingMountChecks() {
   await test('a root that loses its OPS surface does not stop a healthy root', async () => {
     const { ctx } = await bootHost()
     try {
-      await replacements(ctx); ctx.tools.register(tool('read')); ctx.tools.register(tool('foreign'))
+      ctx.tools.register(tool('read')); ctx.tools.register(tool('foreign'))
       await mount(ctx)
       const a = await mint(ctx, 'independent-a'), b = await mint(ctx, 'independent-b')
+      await ownedReplacements(a)
+      const ownedB = await ownedReplacements(b)
+      await waitFor(() => !scopedToolNames(ctx, a).includes('read') && !scopedToolNames(ctx, b).includes('read'))
       await assemble(ctx, a); await assemble(ctx, b)
-      const lift = b.ctx.tools.restrict({ deny: [publicToolName('inspect_local_file')] })
-      await assert.rejects(() => assemble(ctx, b), /missing OPS surface:.*ops_inspect_local_file/)
+      for (const disposeOwned of ownedB) disposeOwned()
+      await assert.rejects(() => assemble(ctx, b), /missing OPS surface:.*inspect_local_file/)
       assert.equal((await execute(ctx, b, 'foreign')).isError, true)
       assert.ok(scopedToolNames(ctx, b).includes('read'), 'failed root has no partial mask')
       assert.equal(scopedToolNames(ctx, a).includes('read'), false)
@@ -368,7 +383,7 @@ export async function officialToolHidingMountChecks() {
       assert.equal((await execute(ctx, a, 'foreign')).isError, false)
       unsubscribe()
       assert.equal(registryChanges, 0, 'an unchanged blocked sibling must not republish healthy restrictions')
-      lift()
+      await ownedReplacements(b)
       await assemble(ctx, b)
       assert.equal(scopedToolNames(ctx, b).includes('read'), false)
     } finally { await shutdown(ctx) }
@@ -376,10 +391,12 @@ export async function officialToolHidingMountChecks() {
   await test('a failed child is blocked without stopping its healthy parent or unrelated root', async () => {
     const { ctx } = await bootHost()
     try {
-      await replacements(ctx); ctx.tools.register(tool('read')); ctx.tools.register(tool('foreign'))
+      ctx.tools.register(tool('read')); ctx.tools.register(tool('foreign'))
       const hiding = await mount(ctx)
       const parent = await mint(ctx, 'independent-parent')
+      await ownedReplacements(parent)
       const other = await mint(ctx, 'independent-root')
+      await ownedReplacements(other)
       const child = await mint(ctx, 'independent-child', parent)
       child.ctx.tools.register(tool('read'))
       await assert.rejects(() => assemble(ctx, child), /cannot hide own-scope/)
@@ -399,12 +416,13 @@ export async function officialToolHidingMountChecks() {
   await test('inherited masks cannot conceal a child missing an OPS replacement', async () => {
     const { ctx } = await bootHost()
     try {
-      await replacements(ctx); ctx.tools.register(tool('read')); ctx.tools.register(tool('foreign'))
+      ctx.tools.register(tool('read')); ctx.tools.register(tool('foreign'))
       await mount(ctx)
       const parent = await mint(ctx, 'ready-parent')
+      await ownedReplacements(parent)
       const child = await mint(ctx, 'filtered-child', parent)
       const lift = child.ctx.tools.restrict({ deny: [publicToolName('inspect_local_file')] })
-      await assert.rejects(() => assemble(ctx, child), /missing OPS surface:.*ops_inspect_local_file/)
+      await assert.rejects(() => assemble(ctx, child), /missing OPS surface:.*inspect_local_file/)
       assert.equal((await execute(ctx, child, 'foreign')).isError, true)
       await assemble(ctx, parent)
       assert.equal(scopedToolNames(ctx, parent).includes('read'), false)
@@ -430,15 +448,15 @@ export async function officialToolHidingMountChecks() {
     const { ctx } = await bootHost()
     try {
       const removeForeign = ctx.tools.register(tool(publicToolName('inspect_local_file')))
-      await replacement(ctx, 'read_files')
       for (const name of ['read', 'foreign']) ctx.tools.register(tool(name))
       await mount(ctx, { replaceTools: ['read'] })
       const agent = await mint(ctx, 'foreign-read-counterpart')
-      await assert.rejects(() => assemble(ctx, agent), /missing OPS surface: read -> ops_inspect_local_file/)
+      await replacement(agent.ctx, 'read_files')
+      await assert.rejects(() => assemble(ctx, agent), /missing OPS surface: read -> inspect_local_file/)
       assert.ok(scopedToolNames(ctx, agent).includes('read'))
       assert.equal((await execute(ctx, agent, 'foreign')).isError, true)
       removeForeign()
-      const removeOwned = await replacement(ctx, 'inspect_local_file')
+      const removeOwned = await replacement(agent.ctx, 'inspect_local_file')
       await assemble(ctx, agent)
       assert.equal(scopedToolNames(ctx, agent).includes('read'), false)
       removeOwned()
@@ -450,10 +468,10 @@ export async function officialToolHidingMountChecks() {
   await test('a byte-identical foreign child shadow invalidates owned readiness without harming siblings', async () => {
     const { ctx } = await bootHost()
     try {
-      await replacement(ctx, 'inspect_local_file')
       for (const name of ['read', 'foreign']) ctx.tools.register(tool(name))
       await mount(ctx, { replaceTools: ['read'] })
       const parent = await mint(ctx, 'identity-parent')
+      await replacement(parent.ctx, 'inspect_local_file')
       const child = await mint(ctx, 'identity-child', parent)
       const sibling = await mint(ctx, 'identity-sibling', parent)
       const original = ctx.get('tools').get(publicToolName('inspect_local_file'), child)
@@ -461,7 +479,7 @@ export async function officialToolHidingMountChecks() {
       const removeShadow = child.ctx.tools.register({ ...original })
       assert.equal(schemaSnapshotOf(ctx.get('tools'), child), before, 'schema bytes stay identical despite foreign ownership')
       assert.notEqual(ctx.get('tools').get(original.name, child), original)
-      await assert.rejects(() => assemble(ctx, child), /READINESS_BLOCKED.*ops_inspect_local_file/)
+      await assert.rejects(() => assemble(ctx, child), /READINESS_BLOCKED.*inspect_local_file/)
       assert.equal((await execute(ctx, child, 'foreign')).isError, true)
       for (const healthy of [parent, sibling]) {
         await assemble(ctx, healthy)
@@ -490,15 +508,16 @@ export async function officialToolHidingMountChecks() {
       })
       await mount(ctx, { replaceTools: ['read'] })
       const agent = await mint(ctx, 'schema-without-registration')
-      await assert.rejects(() => assemble(ctx, agent), /missing OPS surface: read -> ops_inspect_local_file/)
+      await assert.rejects(() => assemble(ctx, agent), /missing OPS surface: read -> inspect_local_file/)
     } finally { await shutdown(ctx) }
   })
   await test('waterfall tool arrays cannot override the host-owned admitted surface', async () => {
     const { ctx } = await bootHost()
     try {
-      await replacements(ctx); ctx.tools.register(tool('read'))
+      ctx.tools.register(tool('read'))
       await mount(ctx)
       const agent = await mint(ctx, 'assembly-verification')
+      await ownedReplacements(agent)
       ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
         const result = await next()
         result.tools = [{ name: 'read', description: 'injected', parameters: {} }]
@@ -514,7 +533,7 @@ export async function officialToolHidingMountChecks() {
   await test('a host that appends tools after assembly still verifies the visible surface', async () => {
     const { ctx } = await bootHost()
     try {
-      await replacements(ctx); ctx.tools.register(tool('read')); ctx.tools.register(tool('foreign'))
+      ctx.tools.register(tool('read')); ctx.tools.register(tool('foreign'))
       // 0.2.1 hands the waterfall a presentation and attaches the tool array
       // afterwards; the guard must still prove the official tools are hidden.
       ctx.on('system-prompt/assemble', async (assembly, _context, next) => {
@@ -524,6 +543,7 @@ export async function officialToolHidingMountChecks() {
       })
       await mount(ctx)
       const agent = await mint(ctx, 'presentation-payload')
+      await ownedReplacements(agent)
       const assembly = await assemble(ctx, agent)
       assert.equal(assembly.tools.some(entry => entry.name === 'read'), false, 'replacement surface is published')
       assert.equal((await execute(ctx, agent, 'foreign')).isError, false)
@@ -560,7 +580,6 @@ export async function officialToolHidingMountChecks() {
     const { ctx } = await bootHost()
     try {
       ctx.provide('ptcRuntime', { language: 'typescript' })
-      await replacements(ctx)
       for (const name of ['read', 'glob', 'grep', 'foreign']) ctx.tools.register(tool(name))
       ctx.on('system-prompt/assemble', async (assembly, _context, next) => {
         const tools = assembly.tools
@@ -569,10 +588,11 @@ export async function officialToolHidingMountChecks() {
       })
       await mount(ctx)
       const agent = await mint(ctx, 'ptc-deferred-after-assembly')
+      await ownedReplacements(agent)
       const lift = selectExecutor(agent.ctx, 'ptc')
       const assembly = await assemble(ctx, agent)
       assert.ok(assembly.tools.some(entry => entry.name === 'run_code'), 'the transport survives the deferred array')
-      assert.equal(scopedToolNames(ctx, agent).includes('read'), false, 'the replacement mask still applies')
+      await waitFor(() => !scopedToolNames(ctx, agent).includes('read'), { what: 'the replacement mask' })
       lift()
     } finally { await shutdown(ctx) }
   })
@@ -593,9 +613,10 @@ export async function officialToolHidingMountChecks() {
   await test('a fail-once prompt provider blocks only that assembly and recovers on the next request', async () => {
     const { ctx } = await bootHost()
     try {
-      await replacements(ctx); ctx.tools.register(tool('read')); ctx.tools.register(tool('foreign'))
+      ctx.tools.register(tool('read')); ctx.tools.register(tool('foreign'))
       await mount(ctx)
       const a = await mint(ctx, 'transient-a'), b = await mint(ctx, 'transient-b')
+      await ownedReplacements(a); await ownedReplacements(b)
       await assemble(ctx, a); await assemble(ctx, b)
       let failOnce = true
       ctx.on('system-prompt/assemble', (assembly, context, next) => {
@@ -615,9 +636,10 @@ export async function officialToolHidingMountChecks() {
   await test('agent disposal lifts restrictions and remount does not retain old masks', async () => {
     const { ctx } = await bootHost()
     try {
-      await replacements(ctx); ctx.tools.register(tool('read'))
+      ctx.tools.register(tool('read'))
       const first = await mount(ctx)
       const agent = await mint(ctx, 'disposal')
+      await ownedReplacements(agent)
       assert.equal(scopedToolNames(ctx, agent).includes('read'), false)
       await ctx.serial('agent/disposed', { agent })
       assert.ok(scopedToolNames(ctx, agent).includes('read'))
@@ -677,10 +699,10 @@ export async function officialToolHidingMountChecks() {
   await test('changing selection through remount restores deselected tools', async () => {
     const { ctx } = await bootHost()
     try {
-      await replacements(ctx)
       for (const name of ['read', 'glob', 'grep']) ctx.tools.register(tool(name))
       const first = await mount(ctx, { replaceTools: ['read'] })
       const agent = await mint(ctx, 'changed-selection')
+      await ownedReplacements(agent)
       assert.equal(scopedToolNames(ctx, agent).includes('read'), false)
       await first.dispose()
       await mount(ctx, { replaceTools: ['glob'] })
@@ -688,7 +710,8 @@ export async function officialToolHidingMountChecks() {
       const names = (await assemble(ctx, agent)).tools.map(schema => schema.name)
       assert.ok(names.includes('read'))
       assert.ok(names.includes('grep'))
-      assert.equal(names.includes('glob'), false)
+      // glob maps to itself, so selecting it still hides nothing.
+      assert.ok(names.includes('glob'))
       assert.equal((await execute(ctx, agent, 'read')).isError, false)
     } finally { await shutdown(ctx) }
   })

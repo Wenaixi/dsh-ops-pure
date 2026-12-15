@@ -20,7 +20,7 @@ await test('invalid configuration names its key or unsupported selection', () =>
   for (const replaceTools of [null, true, 'read', {}, 1]) {
     assert.throws(() => resolveHidingConfig({ replaceTools }), /replaceTools must be an array/)
   }
-  for (const tool of ['write', 'edit', 'str_replace_editor', 'bash', 'ops_read', 'run_code', 'toString', '', null, {}]) {
+  for (const tool of ['write', 'edit', 'str_replace_editor', 'bash', 'inspect_local_file', 'run_code', 'toString', '', null, {}]) {
     assert.throws(() => resolveHidingConfig({ replaceTools: [tool] }), /replaceTools contains unsupported tool/)
   }
   assert.throws(() => resolveHidingConfig({ replacementTools: ['read'] }), error => error instanceof ConfigError && /unknown hiding key: replacementTools/.test(error.message))
@@ -32,7 +32,7 @@ await test('legacy blanket settings are validated but never authorize replacemen
   }
   assert.throws(() => resolveHidingConfig({ strict: false }), /strict/)
   assert.throws(() => resolveHidingConfig({ scope: 'all' }), /scope/)
-  for (const value of ['read', [''], ['ops_read']]) {
+  for (const value of ['read', [''], ['inspect_local_file']]) {
     assert.throws(() => resolveHidingConfig({ additionalOfficialTools: value }), /additionalOfficialTools/)
   }
 })
@@ -70,7 +70,7 @@ await test('the merged row declares per-preset replacement preferences without a
   }
 })
 await test('only reviewed read workflows have mappings; mutation and transport tools do not', () => {
-  assert.deepEqual(OFFICIAL_REPLACEMENTS, { read: 'ops_inspect_local_file', glob: 'ops_glob', grep: 'ops_grep' })
+  assert.deepEqual(OFFICIAL_REPLACEMENTS, { read: 'inspect_local_file', glob: 'glob', grep: 'grep' })
   assert.ok(Object.isFrozen(OFFICIAL_REPLACEMENTS))
 })
 await test('both component references list the reviewed mappings and explain deliberate workflow differences', () => {
