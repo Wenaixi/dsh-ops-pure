@@ -1,0 +1,263 @@
+name: Pure publish
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: pure-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native:
+    name: Build native runtime (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, target: win32-x64, triple: x86_64-pc-windows-msvc }
+          - { runner: ubuntu-24.04, target: linux-x64, triple: x86_64-unknown-linux-musl }
+          - { runner: macos-latest, target: darwin-arm64, triple: aarch64-apple-darwin }
+          - { runner: macos-15-intel, target: darwin-x64, triple: x86_64-apple-darwin }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: '3'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          cache: 'false'
+          rust-targets: ${{ matrix.triple }}
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
+      - name: Build the plugin
+        run: npm run build
+      - name: Build the native worker
+        shell: bash
+        run: cargo build --release --locked --manifest-path native/Cargo.toml --target ${{ matrix.triple }}
+      - name: Stage the runtime with its provenance receipt
+        shell: bash
+        run: node bin/native-runtime.mjs stage --platform ${{ matrix.target }} --input native/target/${{ matrix.triple }}/release
+      - name: Verify the Linux worker is statically linked
+        if: matrix.target == 'linux-x64'
+        shell: bash
+        run: file runtime/linux-x64/dsh-ops-worker | grep -Eq 'statically linked|static-pie linked'
+      - name: Windows IPC + Niubash payload
+        if: matrix.target == 'win32-x64'
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'ops-publish-legacy-bash'
+          $env:DSH_HOME = $fixture
+          New-Item -ItemType Directory -Path $fixture -Force | Out-Null
+          node --input-type=module -e "import fs from 'node:fs'; import { SHELL_UPSTREAM_PINS } from './lib/shells/pins.js'; fs.writeFileSync(process.env.DSH_HOME + '/pins.json', JSON.stringify(SHELL_UPSTREAM_PINS.filter(pin => pin.name === 'bash')))"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node bin/dsh-ops.mjs provision-shells --bash --pin "$fixture/pins.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:DSH_OPS_TEST_BASH = node --input-type=module -e "import { pinnedBashExecutable } from './lib/shells/pinned.js'; console.log(pinnedBashExecutable())"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build:bash-ipc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run stage:niubash
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.target }}
+          path: runtime/${{ matrix.target }}/
+          if-no-files-found: error
+          retention-days: 7
+
+  gate:
+    name: Verify closure, gate and assemble
+    needs: native
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      checks: read
+    env:
+      DIST: dist-release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          cache: 'false'
+      - name: Refuse a moved tag
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          peeled=$(git ls-remote origin "refs/tags/$GITHUB_REF_NAME^{}" | cut -f1)
+          built=$(git rev-parse HEAD)
+          if [ "$peeled" != "$built" ]; then
+            echo "::error::tag $GITHUB_REF_NAME moved ($peeled != $built); publishing is immutable"
+            exit 1
+          fi
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
+      - name: Check the tag against the package version
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME does not match package version v$version" }
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-win32-x64
+          path: runtime/win32-x64
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-linux-x64
+          path: runtime/linux-x64
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-darwin-arm64
+          path: runtime/darwin-arm64
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-darwin-x64
+          path: runtime/darwin-x64
+      - name: Prepare the host worker for functional suites
+        shell: bash
+        run: cargo build --release --locked --manifest-path native/Cargo.toml
+      - name: Build plugin and acquire explicit legacy Bash fixture
+        shell: pwsh
+        run: |
+          npm run build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $fixture = Join-Path $env:RUNNER_TEMP 'ops-publish-gate-legacy-bash'
+          $env:DSH_HOME = $fixture
+          New-Item -ItemType Directory -Path $fixture -Force | Out-Null
+          node --input-type=module -e "import fs from 'node:fs'; import { SHELL_UPSTREAM_PINS } from './lib/shells/pins.js'; fs.writeFileSync(process.env.DSH_HOME + '/pins.json', JSON.stringify(SHELL_UPSTREAM_PINS.filter(pin => pin.name === 'bash')))"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node bin/dsh-ops.mjs provision-shells --bash --pin "$fixture/pins.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $bash = node --input-type=module -e "import { pinnedBashExecutable } from './lib/shells/pinned.js'; console.log(pinnedBashExecutable())"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "DSH_OPS_TEST_BASH=$bash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "DSH_OPS_TEST_NIUBASH=$env:GITHUB_WORKSPACE/runtime/win32-x64/niubash/niu.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Release gate (same gate as CI, plus the release closure)
+        shell: bash
+        run: |
+          node scripts/verify-gate.mjs --skip-install
+          node bin/check-release.mjs
+      - name: Assemble and pack the publish directory
+        run: node scripts/build-platform-packages.mjs --dist "$env:DIST"
+      - name: Check the assembled artifacts
+        run: node scripts/build-platform-packages.mjs check --dist "$env:DIST"
+      - name: Pack pure variants (scoped + bare)
+        shell: bash
+        run: |
+          npm pack --ignore-scripts --pack-destination dist-release
+          VARIANT_TGZ=$(node scripts/pack-variant.mjs dsh-ops-pure | tail -1)
+          cp "$VARIANT_TGZ" dist-release/
+          ls -la dist-release/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-dist
+          path: dist-release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish to npm and GitHub Release
+    needs: gate
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@11
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-dist
+          path: dist-release
+      - name: Resolve version and tag
+        id: ver
+        shell: bash
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Publish scoped package to npm (idempotent)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        shell: bash
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          if npm view "@wenaixi/dsh-ops-pure@$VERSION" version >/dev/null 2>&1; then
+            echo "@wenaixi/dsh-ops-pure@$VERSION already on npm; skipping"
+            exit 0
+          fi
+          TGZ=$(ls dist-release/*wenaixi*dsh-ops-pure*${VERSION}*.tgz dist-release/*dsh-ops-pure*${VERSION}*.tgz 2>/dev/null | while read f; do case "$f" in *wenaixi*) echo "$f";; esac; done | head -1)
+          [ -n "$TGZ" ] || TGZ=$(ls dist-release/*.tgz | head -1)
+          echo "publishing scoped tarball: $TGZ"
+          if npm publish "$TGZ" --provenance --access public; then
+            exit 0
+          fi
+          echo "OIDC publish failed; retrying with NPM_TOKEN" >&2
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::error::no NPM_TOKEN secret and OIDC unavailable"
+            exit 1
+          fi
+          npm publish "$TGZ" --access public
+      - name: Publish bare package to npm (idempotent)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        shell: bash
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          if npm view "dsh-ops-pure@$VERSION" version >/dev/null 2>&1; then
+            echo "dsh-ops-pure@$VERSION already on npm; skipping"
+            exit 0
+          fi
+          TGZ=$(ls dist-release/dsh-ops-pure-${VERSION}.tgz 2>/dev/null | head -1)
+          echo "publishing bare tarball: $TGZ"
+          if npm publish "$TGZ" --provenance --access public; then
+            exit 0
+          fi
+          echo "OIDC publish failed; retrying with NPM_TOKEN" >&2
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::error::no NPM_TOKEN secret and OIDC unavailable"
+            exit 1
+          fi
+          npm publish "$TGZ" --access public
+      - name: Create or refresh GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          NOTES=$(mktemp)
+          node --input-type=module -e "
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const text = readFileSync('docs/CHANGELOG.md', 'utf-8');
+          const version = JSON.parse(readFileSync('package.json', 'utf-8')).version;
+          const re = new RegExp('^## \\\[' + version.replaceAll('.', '\\\\.') + '\\\]\\\\s*-.*?(?=^## \\\\[|\\\\z)', 'ms');
+          const m = text.match(re);
+          writeFileSync('$NOTES', m ? m[0] : '详细更新内容见 docs/CHANGELOG.md');
+          " || echo "详细更新内容见 docs/CHANGELOG.md" > "$NOTES"
+          ASSETS=($(find dist-release -maxdepth 2 -type f | sort))
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber -R "${{ github.repository }}"
+          else
+            gh release create "$TAG" "${ASSETS[@]}" --title "$TAG" --notes-file "$NOTES" -R "${{ github.repository }}"
+          fi
