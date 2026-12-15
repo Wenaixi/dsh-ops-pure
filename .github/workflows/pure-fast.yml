@@ -1,0 +1,81 @@
+name: Pure fast build
+
+on:
+  push:
+    branches: [release/0.5.9-range]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pure-fast-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: Fast native (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, target: win32-x64, triple: x86_64-pc-windows-msvc }
+          - { runner: ubuntu-24.04, target: linux-x64, triple: x86_64-unknown-linux-musl }
+          - { runner: macos-latest, target: darwin-arm64, triple: aarch64-apple-darwin }
+          - { runner: macos-15-intel, target: darwin-x64, triple: x86_64-apple-darwin }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: '3'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          rust-targets: ${{ matrix.triple }}
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
+      - name: Build the plugin
+        run: npm run build
+      - name: Validate manifest
+        run: node scripts/validate-manifest.mjs
+      - name: Build the native worker
+        shell: bash
+        run: cargo build --release --locked --manifest-path native/Cargo.toml --target ${{ matrix.triple }}
+      - name: Stage the runtime
+        shell: bash
+        run: node bin/native-runtime.mjs stage --platform ${{ matrix.target }} --input native/target/${{ matrix.triple }}/release
+      - name: Linux static check
+        if: matrix.target == 'linux-x64'
+        shell: bash
+        run: file runtime/linux-x64/dsh-ops-worker | grep -Eq 'statically linked|static-pie linked'
+      - name: Windows IPC + Niubash payload
+        if: matrix.target == 'win32-x64'
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'ops-fast-legacy-bash'
+          $env:DSH_HOME = $fixture
+          New-Item -ItemType Directory -Path $fixture -Force | Out-Null
+          node --input-type=module -e "import fs from 'node:fs'; import { SHELL_UPSTREAM_PINS } from './lib/shells/pins.js'; fs.writeFileSync(process.env.DSH_HOME + '/pins.json', JSON.stringify(SHELL_UPSTREAM_PINS.filter(pin => pin.name === 'bash')))"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node bin/dsh-ops.mjs provision-shells --bash --pin "$fixture/pins.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:DSH_OPS_TEST_BASH = node --input-type=module -e "import { pinnedBashExecutable } from './lib/shells/pinned.js'; console.log(pinnedBashExecutable())"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build:bash-ipc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run stage:niubash
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Pack pure tarballs (scoped + bare variant)
+        shell: bash
+        run: |
+          npm pack --ignore-scripts --pack-destination .
+          node scripts/pack-variant.mjs dsh-ops-pure
+          ls -la ./*.tgz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pure-fast-${{ matrix.target }}
+          path: |
+            runtime/${{ matrix.target }}/
+            ./*.tgz
+          if-no-files-found: error
+          retention-days: 7
