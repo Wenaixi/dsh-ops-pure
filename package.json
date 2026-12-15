@@ -1,16 +1,16 @@
 {
-  "name": "dsh-ops",
+  "name": "@wenaixi/dsh-ops-pure",
   "version": "0.5.9",
   "publishConfig": {
     "access": "public"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/T-Auto/dsh-ops.git"
+    "url": "git+https://github.com/Wenaixi/dsh-ops-pure.git"
   },
-  "homepage": "https://github.com/T-Auto/dsh-ops#readme",
+  "homepage": "https://github.com/Wenaixi/dsh-ops-pure#readme",
   "bugs": {
-    "url": "https://github.com/T-Auto/dsh-ops/issues"
+    "url": "https://github.com/Wenaixi/dsh-ops-pure/issues"
   },
   "os": [
     "win32",
@@ -144,7 +144,7 @@
     }
   },
   "bin": {
-    "dsh-ops": "bin/dsh-ops.mjs"
+    "dsh-ops-pure": "bin/dsh-ops.mjs"
   },
   "dsh": {
     "bundle": {

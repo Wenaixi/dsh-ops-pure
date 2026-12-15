@@ -37,7 +37,7 @@ export interface GroupSpec {
 }
 
 /** The row id the single bundle row declares. */
-export const ROW_ID = 'dsh-ops'
+export const ROW_ID = '@wenaixi/dsh-ops-pure'
 
 /** Draft values, keyed by `section.key`. */
 export type RowDraft = Record<string, boolean>

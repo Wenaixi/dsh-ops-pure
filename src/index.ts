@@ -18,7 +18,7 @@ import { registerOpsPtcPreset } from './presets/ops-ptc/register.js'
 import { assertHostFloor } from './adapter/dsh/host-floor.js'
 export { Config } from './settings/merged.js'
 export { applyComponent } from './legacy/host.js'
-export const name = 'dsh-ops'
+export const name = '@wenaixi/dsh-ops-pure'
 
 /**
  * Package-root entry: the single row the bundle inserts.

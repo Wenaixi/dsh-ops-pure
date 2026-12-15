@@ -16,7 +16,7 @@ import type { LocaleKey } from './row-schema.js'
 import type { Translator } from './locales.js'
 
 /** This plugin's package name; the detail slot is mounted for every plugin. */
-const PACKAGE = 'dsh-ops'
+const PACKAGE = '@wenaixi/dsh-ops-pure'
 /** The companion plugin this page can install; the only spec it is allowed to pass. */
 const PWSH7 = 'dsh-win-pwsh7'
 
