@@ -1,0 +1,69 @@
+name: Pure fast win
+
+on:
+  push:
+    branches: [release/0.5.9-range]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pure-fast-win-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  win:
+    name: Fast win32
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: '3'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          rust-targets: x86_64-pc-windows-msvc
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
+      - name: Build the plugin
+        run: npm run build
+      - name: Validate manifest
+        run: node scripts/validate-manifest.mjs
+      - name: Build the native worker
+        shell: bash
+        run: cargo build --release --locked --manifest-path native/Cargo.toml --target x86_64-pc-windows-msvc
+      - name: Stage the runtime
+        shell: bash
+        run: node bin/native-runtime.mjs stage --platform win32-x64 --input native/target/x86_64-pc-windows-msvc/release
+      - name: Windows IPC + Niubash payload
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'ops-fastwin-legacy-bash'
+          $env:DSH_HOME = $fixture
+          New-Item -ItemType Directory -Path $fixture -Force | Out-Null
+          node --input-type=module -e "import fs from 'node:fs'; import { SHELL_UPSTREAM_PINS } from './lib/shells/pins.js'; fs.writeFileSync(process.env.DSH_HOME + '/pins.json', JSON.stringify(SHELL_UPSTREAM_PINS.filter(pin => pin.name === 'bash')))"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node bin/dsh-ops.mjs provision-shells --bash --pin "$fixture/pins.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:DSH_OPS_TEST_BASH = node --input-type=module -e "import { pinnedBashExecutable } from './lib/shells/pinned.js'; console.log(pinnedBashExecutable())"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build:bash-ipc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run stage:niubash
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Pack pure tarballs (scoped + bare variant)
+        shell: bash
+        run: |
+          npm pack --ignore-scripts --pack-destination .
+          VARIANT_TGZ=$(node scripts/pack-variant.mjs dsh-ops-pure | tail -1)
+          cp "$VARIANT_TGZ" ./
+          ls -la ./*.tgz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pure-win32
+          path: |
+            runtime/win32-x64/
+            ./*.tgz
+          if-no-files-found: error
+          retention-days: 7
