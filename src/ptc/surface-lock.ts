@@ -27,7 +27,11 @@
  */
 import type { Agent } from '../adapter/dsh/types.js'
 import { toolNameView } from '../adapter/dsh/tools-compat.js'
-import { TOOL_PREFIX } from '../policy.js'
+import { CAPABILITIES } from '../capabilities/registry.js'
+import { publicToolName } from '../policy.js'
+
+/** Bare public names this package owns; the lock keeps these visible. */
+const OWNED_PUBLIC_NAMES = new Set<string>([...CAPABILITIES.map(entry => publicToolName(entry.rawName)), publicToolName('status')])
 
 /** The restriction surface this module needs; narrowed because the host ships no types for it. */
 interface RestrictionRuntime {
@@ -140,7 +144,7 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_OFFICIAL_TOOLS, ...keep()])
     visible.delete(RESERVED)
     const deny = [...restrictable]
-      .filter(name => name !== RESERVED && !name.startsWith(TOOL_PREFIX) && !visible.has(name))
+      .filter(name => name !== RESERVED && !OWNED_PUBLIC_NAMES.has(name) && !visible.has(name))
       .sort()
     const signature = deny.join('\u0000')
     if (installed === signature) { lastNotice = undefined; return }

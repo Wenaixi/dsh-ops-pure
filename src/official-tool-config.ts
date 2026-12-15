@@ -2,6 +2,10 @@
 import { ConfigError } from './config-error.js'
 import { OFFICIAL_REPLACEMENTS } from './official-tool-catalog.js'
 import type { OfficialReplacement } from './official-tool-catalog.js'
+import { CAPABILITIES } from './capabilities/registry.js'
+
+const OWNED_RAW_NAMES = new Set<string>(CAPABILITIES.map(entry => entry.rawName))
+const IDENTITY_REPLACEMENT_NAMES = new Set<string>(Object.entries(OFFICIAL_REPLACEMENTS).filter(([official, counterpart]) => official === counterpart).map(([official]) => official))
 export interface HidingConfig { replaceTools: OfficialReplacement[] }
 export function resolveHidingConfig(raw: unknown = {}): HidingConfig {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new ConfigError('hiding config must be an object')
@@ -14,8 +18,8 @@ export function resolveHidingConfig(raw: unknown = {}): HidingConfig {
     throw new ConfigError('scope is a legacy key and must be takeover, extended or off')
   }
   const aliases = input.additionalOfficialTools ?? []
-  if (!Array.isArray(aliases) || aliases.some(n => typeof n !== 'string' || !/^[A-Za-z0-9_-]+$/.test(n) || n.startsWith('ops_'))) {
-    throw new ConfigError('additionalOfficialTools must be an array of official tool names (not ops_* replacements)')
+  if (!Array.isArray(aliases) || aliases.some(n => typeof n !== 'string' || !/^[A-Za-z0-9_-]+$/.test(n) || (OWNED_RAW_NAMES.has(n) && !IDENTITY_REPLACEMENT_NAMES.has(n)))) {
+    throw new ConfigError('additionalOfficialTools must be an array of official tool names (not owned replacements)')
   }
   const selected = input.replaceTools === undefined ? [] : input.replaceTools
   if (!Array.isArray(selected)) throw new ConfigError('replaceTools must be an array of reviewed official tool names')

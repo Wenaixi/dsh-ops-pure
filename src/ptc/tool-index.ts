@@ -1,8 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { capability, FILE_TOOLS, PTC_TOOLS } from '../capabilities/registry.js'
+import { capability, FILE_TOOLS, PTC_TOOLS, CAPABILITIES } from '../capabilities/registry.js'
+import { RAW_OFFICIAL_REPLACEMENTS } from '../capabilities/replacements.js'
 import { dshHome } from '../paths.js'
 import { PACKAGE_ROOT } from './runtime.js'
+import { publicToolName } from '../policy.js'
+
+const OWNED_PUBLIC_NAMES = new Set<string>(CAPABILITIES.map(entry => publicToolName(entry.rawName)))
+const IDENTITY_REPLACEMENT_NAMES = new Set<string>(Object.entries(RAW_OFFICIAL_REPLACEMENTS).filter(([official, raw]) => official === publicToolName(raw)).map(([official]) => official))
 
 export interface ToolIndexConfig { userFile?: string
   /**
@@ -88,7 +93,7 @@ export function isIndexedToolId(value: unknown): value is string {
 export const HOST_TOOL_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/u
 /** Narrow an unknown value to a host tool name this catalog accepts. */
 export function isHostToolName(value: unknown): value is string {
-  return typeof value === 'string' && HOST_TOOL_NAME.test(value) && value !== 'run_code' && !value.startsWith('ops_')
+  return typeof value === 'string' && HOST_TOOL_NAME.test(value) && value !== 'run_code' && !(OWNED_PUBLIC_NAMES.has(value) && !IDENTITY_REPLACEMENT_NAMES.has(value))
 }
 
 /**

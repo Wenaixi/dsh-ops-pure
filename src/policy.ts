@@ -16,7 +16,7 @@ export const MODE_SECTION_ORDERS: Readonly<Record<string, number>> = Object.free
  * @returns the section name.
  */
 export function modeSectionName(suffix: string): string { return `${TOOLING_SECTION}:${suffix}` }
-export const TOOL_PREFIX = 'ops_'
+export const TOOL_PREFIX = ''
 // The plugin's second layer executes POSIX commands; pwsh7 uses the host tool.
 export function publicToolName(rawName: string) { return `${TOOL_PREFIX}${rawName}` }
 export const BASH_TOOL = publicToolName(IN_PROCESS_TOOLS[0])

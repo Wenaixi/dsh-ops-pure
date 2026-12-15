@@ -1,8 +1,18 @@
 import { DISCOVERY_TERMS } from '../capabilities/discovery.js'
 import { ranked } from './ranking.js'
 import { migrateRawName } from '../compat/alias.js'
-import { TOOL_PREFIX, publicToolName } from '../policy.js'
+import { publicToolName } from '../policy.js'
+import { CAPABILITIES } from '../capabilities/registry.js'
 import type { DiscoverableName } from './config.js'
+
+const OWNED_RAW_NAMES = new Set<string>(CAPABILITIES.map(entry => entry.rawName))
+
+/** Normalize a `select:` target against the owned bare-name set; non-owned names stay verbatim. */
+function normalizeSelectTarget(target: string): string {
+  const legacyStripped = target.startsWith('ops_') ? target.slice(4) : target
+  const migrated = migrateRawName(legacyStripped)
+  return OWNED_RAW_NAMES.has(migrated) ? publicToolName(migrated) : target
+}
 
 export interface DiscoveryRequest { query: string, maxResults: number }
 export function parseRequest(raw: unknown): DiscoveryRequest | string {
@@ -19,7 +29,7 @@ export function search(query: string, pool: readonly DiscoverableName[], maximum
     const wanted = query.slice(7).trim()
     // Saved prompts and long sessions can still spell a pre-rename public name; migrate before
     // comparing so a selection keeps resolving instead of silently matching nothing.
-    const target = wanted.startsWith(TOOL_PREFIX) ? publicToolName(migrateRawName(wanted.slice(TOOL_PREFIX.length))) : wanted
+    const target = normalizeSelectTarget(wanted)
     return pool.filter(name => publicToolName(name) === target).slice(0, maximum)
   }
   return ranked(query, pool, name => publicToolName(name), name => DISCOVERY_TERMS[name], maximum)

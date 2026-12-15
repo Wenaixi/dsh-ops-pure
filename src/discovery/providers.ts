@@ -2,6 +2,9 @@
 import type { Context, Agent, ToolDefinition, ToolExecution } from '../adapter/dsh/types.js'
 import { loadScopes } from '../adapter/dsh/host.js'
 import { rootOf } from '../adapter/dsh/root.js'
+import { CAPABILITIES } from '../capabilities/registry.js'
+
+const OWNED_RAW_NAMES = new Set<string>(CAPABILITIES.map(entry => entry.rawName))
 export interface NativeCapability {
   definition: ToolDefinition
   search: string
@@ -64,7 +67,7 @@ export async function prepareProviders(ctx: Context): Promise<void> {
 /** Use the returned disposer (also bound to ctx) for capability updates, unload and reload. */
 export async function registerNativeCapability(ctx: Context, capability: NativeCapability): Promise<() => void> {
   const { definition } = capability
-  if (!definition || !/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/u.test(definition.name) || definition.name.startsWith('ops_') || definition.name === 'run_code') throw new Error('External Native capability needs its own non-reserved tool name')
+  if (!definition || !/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/u.test(definition.name) || OWNED_RAW_NAMES.has(definition.name) || definition.name === 'run_code') throw new Error('External Native capability needs its own non-reserved tool name')
   if (!definition.description?.trim() || !definition.parameters || !definition.output?.schema || typeof definition.output.render !== 'function'
     || typeof definition.execute !== 'function' || typeof capability.authorize !== 'function' || typeof capability.search !== 'string' || !capability.search.trim()) throw new Error('Native capability requires description, parameters, result contract, search, execute and authorize')
   if (capability.discoverable !== undefined && typeof capability.discoverable !== 'function') throw new Error('discoverable must be a side-effect-free function')

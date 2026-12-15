@@ -2,9 +2,11 @@
 import { ConfigError, resolveConfig, type ResolvedConfig } from '../config.js'
 import { resolveDiscoveryConfig, type DiscoveryConfig } from '../discovery/config.js'
 import { NATIVE_RESIDENT_RAW } from '../capabilities/profiles.js'
-import { NATIVE_FILE_TOOLS, type FileToolName } from '../capabilities/registry.js'
+import { NATIVE_FILE_TOOLS, type FileToolName, CAPABILITIES } from '../capabilities/registry.js'
 import { migrateRawNames } from '../compat/alias.js'
 import { parsePtcConfig, type DisclosurePolicy, type PtcConfig } from '../ptc/config.js'
+
+const OWNED_RAW_NAMES = new Set<string>(CAPABILITIES.map(entry => entry.rawName))
 
 export type IntegrationProfile = 'native' | 'ptc' | 'discovery' | 'shell'
 export interface IntegrationOptions {
@@ -105,7 +107,7 @@ export function resolveIntegrationConfig(raw: unknown): IntegrationConfig {
   if (presentation === 'ptc' && ptc.alwaysLoaded.some(tool => !ptc.allowedTools.includes(tool))) throw new ConfigError('alwaysLoaded must be in allowedTools')
   const externalNames = (key: string): string[] => {
     const value = input[key] ?? []
-    if (!Array.isArray(value) || value.some(name => typeof name !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/u.test(name) || name.startsWith('ops_') || name === 'run_code')) throw new ConfigError(`${key} must contain non-reserved external tool names`)
+    if (!Array.isArray(value) || value.some(name => typeof name !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/u.test(name) || OWNED_RAW_NAMES.has(name) || name === 'run_code')) throw new ConfigError(`${key} must contain non-reserved external tool names`)
     return [...new Set(value as string[])]
   }
   const externalTools = externalNames('externalTools'), externalAlwaysLoaded = externalNames('externalAlwaysLoaded'), externalDisabled = externalNames('externalDisabled')

@@ -20,9 +20,9 @@ const RUNTIME_COMPONENTS = new Set(['mode-minimal', 'mode-standard', 'mode-ptc',
 function declaredTools(component) {
   if (component === 'discovery') return DISCOVERY_CAPABILITIES.map(entry => publicToolName(entry.rawName))
   if (component === 'panel' || component === 'tui') return []
-  if (component === 'mode-minimal') return ['ops_bash']
+  if (component === 'mode-minimal') return ['bash']
   if (component === 'mode-standard' || component === 'mode-cordis') {
-    return [...residentTools(component === 'mode-standard' ? 'standard' : 'cordis'), 'ops_bash'].sort()
+    return [...residentTools(component === 'mode-standard' ? 'standard' : 'cordis'), 'bash'].sort()
   }
   return undefined
 }
@@ -35,7 +35,7 @@ export function componentChecks(components, platform = process.platform) {
   const row = components[0]
   check(row?.id === 'dsh-ops' && row?.entry === 'dsh-ops', 'the declaration uses the package entry')
   check(row?.defaultEnabled === true, 'the declaration ships enabled')
-  const expected = [...new Set([...CAPABILITIES.map(entry => publicToolName(entry.rawName)), 'ops_load_sdk', 'ops_bash'])].sort()
+  const expected = [...new Set([...CAPABILITIES.map(entry => publicToolName(entry.rawName)), 'load_sdk', 'bash'])].sort()
   check(isDeepStrictEqual([...(row?.tools ?? [])].sort(), expected), 'tool declaration matches the catalogue projection')
   check(Array.isArray(row?.targets) && row.targets.length > 0, 'target declaration covers a runtime matrix')
   void platform
