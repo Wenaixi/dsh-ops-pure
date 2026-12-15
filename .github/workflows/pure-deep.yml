@@ -1,0 +1,95 @@
+name: Pure deep validation
+
+on:
+  push:
+    branches: [release/0.5.9-range]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pure-deep-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: validate (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: linux-x64, timeout: 20, worker_target: x86_64-unknown-linux-musl }
+          - { runner: macos-latest, target: darwin-arm64, timeout: 20 }
+          - { runner: macos-15-intel, target: darwin-x64, timeout: 30 }
+          - { runner: windows-latest, target: win32-x64, timeout: 30 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout }}
+    env:
+      DSH_OPS_SUITE_TIMEOUT_MS: '300000'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          rust-targets: ${{ matrix.worker_target }}
+      - name: Linux ACL test dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y acl
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
+      - name: Functional gate (skips, suite inventory, packed artifact)
+        shell: bash
+        env:
+          WORKER_TARGET: ${{ matrix.worker_target }}
+        run: node scripts/verify-gate.mjs --skip-install --target ${{ matrix.target }} ${WORKER_TARGET:+--worker-target "$WORKER_TARGET"}
+      - name: Assert the Linux worker is statically linked
+        if: runner.os == 'Linux'
+        shell: bash
+        run: file runtime/linux-x64/dsh-ops-worker | grep -Eq 'statically linked|static-pie linked'
+      - name: UNC directory regression
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path 'C:\dsh-ops-unc' | Out-Null
+          $env:DSH_OPS_UNC_TEST_ROOT = '\\localhost\C$\dsh-ops-unc'
+          cargo test --locked --manifest-path native/Cargo.toml -p ops-search unc_directory -- --ignored --nocapture
+      - name: Check shell payload platform filtering
+        if: runner.os != 'Windows'
+        shell: bash
+        run: node -e "const fs=require('fs');for(const n of ['bash','pwsh'])if(fs.existsSync('node_modules/@dsh-ops/'+n+'-win32-x64'))throw Error('Windows shell installed on POSIX')"
+      - name: Manifest + typecheck (pure package)
+        shell: bash
+        run: |
+          node scripts/build.mjs
+          node scripts/validate-manifest.mjs
+          npm run typecheck
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pure-native-${{ matrix.target }}
+          path: runtime/${{ matrix.target }}/
+          if-no-files-found: warn
+          retention-days: 7
+
+  node-floor:
+    name: node-floor
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, node: '24.22.3' }
+          - { runner: ubuntu-latest, node: '24' }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ matrix.node }}
+          rust: 'false'
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
+      - name: Build plugin
+        run: npm run build
