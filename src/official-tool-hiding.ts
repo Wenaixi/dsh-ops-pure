@@ -36,7 +36,11 @@ const blocked = (detail: string): string => `READINESS_BLOCKED (EXECUTOR_UNAVAIL
 
 export function apply(root: Context, raw?: unknown): void {
   if (retiredLegacyRow(root, 'hide-official')) return
-  const { replaceTools }: { replaceTools: OfficialReplacement[] } = resolveHidingConfig(raw)
+  const { replaceTools: rawReplaceTools }: { replaceTools: OfficialReplacement[] } = resolveHidingConfig(raw)
+  // Identity replacements (glob/grep) name the official tool itself; leaving them
+  // in the selected set would make readiness/leak checks judge a name against
+  // itself. Mirrors consumer/replacements.ts.
+  const replaceTools = rawReplaceTools.filter(tool => OFFICIAL_REPLACEMENTS[tool] !== tool)
   // Empty and legacy-only rows install no hooks and cannot block a session.
   if (!replaceTools.length) return
   const selected = new Set<string>(replaceTools)

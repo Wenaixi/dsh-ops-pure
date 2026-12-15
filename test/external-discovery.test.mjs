@@ -42,16 +42,16 @@ await test('pure external Native discovery needs no worker, file, shell, subproc
     const unrelated = await mint('external-other', 'other-preset')
     assert.deepEqual(names(unrelated), [])
     const first = await ctx.get('systemPrompt').assemble({ scope: a, agent: a, ...admissionCarrier(ctx.get('tools'), a.prepared.toolSet) })
-    const selected = await call(ctx, a, 'ops_discover_tools', { query: 'select:acme_lookup' })
+    const selected = await call(ctx, a, 'discover_tools', { query: 'select:acme_lookup' })
     assert.deepEqual(selected.value.activated, ['acme_lookup']); assert.equal(actions, 0)
     assert.equal(names(a).includes('acme_lookup'), false)
     await commit(ctx, a)
     assert.equal(names(a).includes('acme_lookup'), true)
     assert.equal(names(b).includes('acme_lookup'), false); assert.equal(names(child).includes('acme_lookup'), false)
     assert.equal(names(childOther).includes('acme_lookup'), false)
-    await call(ctx, child, 'ops_discover_tools', { query: 'select:acme_lookup' }); await commit(ctx, child)
+    await call(ctx, child, 'discover_tools', { query: 'select:acme_lookup' }); await commit(ctx, child)
     assert.ok(names(child).includes('acme_lookup'), 'a child may independently select the same provider')
-    assert.deepEqual(first.tools.map(tool => tool.name).sort(), ['ops_discover_tools', 'ops_status'])
+    assert.deepEqual(first.tools.map(tool => tool.name).sort(), ['discover_tools', 'status'])
     assert.equal((await call(ctx, a, 'acme_lookup')).value.value, 'owned'); assert.equal(actions, 1)
     const stale = ctx.get('tools').get('acme_lookup', a)
     assert.equal((await stale.execute({}, { agent: b, signal: new AbortController().signal })).status, 'rejected')
@@ -62,13 +62,13 @@ await test('unload drops pending/active tokens; reinstalling the same name requi
   try {
     const remove = await registerNativeCapability(ctx, capability())
     const a = await mint('reload-a')
-    await call(ctx, a, 'ops_discover_tools', { query: 'select:acme_lookup' }); await commit(ctx, a)
+    await call(ctx, a, 'discover_tools', { query: 'select:acme_lookup' }); await commit(ctx, a)
     const stale = ctx.get('tools').get('acme_lookup', a)
     remove(); await waitFor(() => !names(a).includes('acme_lookup'))
     assert.equal((await stale.execute({}, { agent: a, signal: new AbortController().signal })).status, 'rejected')
     await registerNativeCapability(ctx, capability(async () => ({ value: 'new' })))
     await commit(ctx, a); assert.equal(names(a).includes('acme_lookup'), false)
-    await call(ctx, a, 'ops_discover_tools', { query: 'select:acme_lookup' }); await commit(ctx, a)
+    await call(ctx, a, 'discover_tools', { query: 'select:acme_lookup' }); await commit(ctx, a)
     assert.equal((await call(ctx, a, 'acme_lookup')).value.value, 'new')
   } finally { await shutdown(ctx) }
 }))
@@ -85,7 +85,7 @@ await test('late providers, allow/disable controls, provider authorization and c
     admissions = 0; authorized = true; assert.equal((await call(ctx, a, 'acme_lookup')).value.value, 'ok')
     assert.equal(admissions, 1, 'one provider-owned invocation owes exactly one authorization')
     await assert.rejects(registerNativeCapability(ctx, capability()), /already has a provider/)
-    await assert.rejects(registerNativeCapability(ctx, { ...capability(), definition: { ...capability().definition, name: 'ops_fake' } }), /non-reserved/)
+    await assert.rejects(registerNativeCapability(ctx, { ...capability(), definition: { ...capability().definition, name: 'bash' } }), /non-reserved/)
   } finally { await shutdown(ctx) }
 }))
 await test('disabled providers and pending old instances never become active after reinstall', () => withTempDir('external-disabled', async cwd => {
@@ -93,14 +93,14 @@ await test('disabled providers and pending old instances never become active aft
   try {
     await registerNativeCapability(ctx, capability())
     const a = await mint('disabled-a')
-    assert.deepEqual((await call(ctx, a, 'ops_discover_tools', { query: 'select:acme_lookup' })).value.activated, [])
+    assert.deepEqual((await call(ctx, a, 'discover_tools', { query: 'select:acme_lookup' })).value.activated, [])
     await commit(ctx, a); assert.equal(names(a).includes('acme_lookup'), false)
   } finally { await shutdown(ctx) }
   const second = await setup(cwd)
   try {
     const remove = await registerNativeCapability(second.ctx, capability())
     const a = await second.mint('pending-a')
-    await call(second.ctx, a, 'ops_discover_tools', { query: 'select:acme_lookup' })
+    await call(second.ctx, a, 'discover_tools', { query: 'select:acme_lookup' })
     remove(); await registerNativeCapability(second.ctx, capability())
     await commit(second.ctx, a); assert.equal(second.names(a).includes('acme_lookup'), false)
   } finally { await shutdown(second.ctx) }
@@ -137,8 +137,8 @@ await test('one session preset switch preserves other sessions active and pendin
   try {
     await registerNativeCapability(ctx, capability())
     const switched = await mint('switch'), active = await mint('active'), pending = await mint('pending')
-    await call(ctx, active, 'ops_discover_tools', { query: 'select:acme_lookup' }); await commit(ctx, active)
-    await call(ctx, pending, 'ops_discover_tools', { query: 'select:acme_lookup' })
+    await call(ctx, active, 'discover_tools', { query: 'select:acme_lookup' }); await commit(ctx, active)
+    await call(ctx, pending, 'discover_tools', { query: 'select:acme_lookup' })
     const retained = ctx.get('tools').get('acme_lookup', active)
     switched.session.header.agentPreset = 'other-preset'
     await ctx.serial('session/event', switched.session, { type: 'agent-preset/selected' })

@@ -34,13 +34,13 @@ await test('the lock hides every profile tool the keep list does not name', asyn
   await ctx.fiber.dispose()
 })
 
-await test('the official host tools and every ops_ name survive the lockdown', async () => {
-  const { ctx, agent, names } = await scopeFixture([...LOCK_OFFICIAL_TOOLS, 'webctl_tools', 'ops_status', 'ops_bash'])
+await test('the official host tools and every bare owned name survive the lockdown', async () => {
+  const { ctx, agent, names } = await scopeFixture([...LOCK_OFFICIAL_TOOLS, 'webctl_tools', 'status', 'bash'])
   const lock = mountSurfaceLock(agent, () => [], () => {})
   // Replacing the host's file tools is a separate row's decision; the lock only hides
   // other plugins, so a compact session keeps touching files while every plugin's
   // schema stays out of the SDK.
-  assert.deepEqual(await names(), [...LOCK_OFFICIAL_TOOLS, 'ops_bash', 'ops_status'].sort())
+  assert.deepEqual(await names(), [...LOCK_OFFICIAL_TOOLS, 'bash', 'status'].sort())
   lock.dispose()
   await ctx.fiber.dispose()
 })

@@ -298,10 +298,10 @@ await test('a reported sandbox mode keeps only its own tier', () => {
 })
 
 await test('a loader-less scope keeps the sandbox tier and drops the load step together', () => {
-  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['ops_glob'], loadable: [], sandbox: 'read-only', outputMode: 'return' })
+  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['glob'], loadable: [], sandbox: 'read-only', outputMode: 'return' })
   assert.match(rendered, /## Sandbox permissions - current mode: read-only/)
   assert.equal(rendered.includes('ops_load_sdk'), false, 'the load step is still gone')
-  assert.ok(rendered.includes('ops_glob'), 'the published surface is still listed')
+  assert.ok(rendered.includes('`glob`'), 'the published surface is still listed')
 })
 
 await test('a drifted sandbox anchor inserts the tier instead of silently dropping it', () => {
@@ -313,7 +313,7 @@ await test('a drifted sandbox anchor inserts the tier instead of silently droppi
 })
 
 await test('a loader-less scope is never taught to load', () => {
-  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['ops_glob', 'ops_grep'], loadable: [], outputMode: 'return' })
+  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['glob', 'grep'], loadable: [], outputMode: 'return' })
   // The defect this guards: the lesson named a call that cannot succeed in this scope.
   assert.equal(rendered.includes('ops_load_sdk'), false, 'the unreachable loader is gone')
   assert.equal(rendered.includes(LOAD_SECTION_HEADING), false, 'the load section is replaced')
@@ -323,7 +323,7 @@ await test('a loader-less scope is never taught to load', () => {
   assert.equal(rendered.includes('separate program'), false, 'no load entry is advertised')
   assert.ok(rendered.includes('Run independent calls under Promise.all'), 'the shared split lesson survives')
   assert.ok(rendered.includes('## Step 3 - call what is published'), 'the step that remains is named')
-  assert.ok(rendered.includes('ops_glob') && rendered.includes('ops_grep'), 'the resident names are listed instead')
+  assert.ok(rendered.includes('`glob`') && rendered.includes('`grep`'), 'the resident names are listed instead')
   // Everything shared with the loader path survives verbatim: the lesson is not truncated.
   for (const kept of ['# Batch tool calls', '## Step 1 - split by dependency', '## Step 2 - reconcile', '## Common mistakes', '// plan:']) {
     assert.ok(rendered.includes(kept), kept)
@@ -337,10 +337,10 @@ await test('a narrow or read-only surface narrows the lists, never the shipped t
   // the lists the scope composes, it does not rewrite the examples. Pinned because the
   // documented limit is deliberate, not an oversight.
   const text = loadBatchingGuidance()
-  const narrow = renderBatchingGuidance(text, { loader: false, resident: ['ops_read_files'], loadable: [], sandbox: 'read-only', outputMode: 'neutral' })
+  const narrow = renderBatchingGuidance(text, { loader: false, resident: ['read_files'], loadable: [], sandbox: 'read-only', outputMode: 'neutral' })
   const step = narrow.slice(narrow.indexOf('## Step 3 - call what is published'))
   const list = step.slice(0, step.indexOf('\n## '))
-  assert.ok(list.includes('ops_read_files'), 'the list names what this scope publishes')
+  assert.ok(list.includes('`read_files`'), 'the list names what this scope publishes')
   assert.equal(list.includes('ops_edit_file'), false, 'the composed list omits an unreachable write API')
   const trajectory = text.slice(text.indexOf('## Trajectory 3'), text.indexOf('## Trajectory 4'))
   assert.ok(trajectory.includes('tools.ops_edit_file({'), 'the shipped trajectory is a write example')
@@ -356,13 +356,13 @@ await test('a scope that publishes nothing says so', () => {
 
 await test('the replacement survives a resident list that names the loader', () => {
   // The list is generated after the filter, so the filter can never eat it.
-  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['ops_load_sdk', 'ops_glob'], loadable: [], outputMode: 'return' })
-  assert.ok(rendered.includes('ops_load_sdk') && rendered.includes('ops_glob'), 'the list is rendered whole')
+  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['load_sdk', 'glob'], loadable: [], outputMode: 'return' })
+  assert.ok(rendered.includes('`load_sdk`') && rendered.includes('`glob`'), 'the list is rendered whole')
 })
 
 await test('a drifted file keeps its structure when the anchor is gone', () => {
   const drifted = '# Batch tool calls\n\nintro\n## Step 1 - split by dependency\nbody mentions ops_load_sdk once\n'
-  const out = renderBatchingGuidance(drifted, { loader: false, resident: ['ops_glob'], loadable: [], outputMode: 'return' })
+  const out = renderBatchingGuidance(drifted, { loader: false, resident: ['glob'], loadable: [], outputMode: 'return' })
   assert.ok(out.startsWith('# Batch tool calls'), 'the H1 stays first')
   assert.ok(out.indexOf('call what is published') < out.indexOf('## Step 1'), 'the step precedes the first section')
   assert.equal(out.includes('ops_load_sdk'), false, 'no unreachable mention survives')
@@ -372,7 +372,7 @@ await test('a renamed load section does not survive beside its replacement', () 
   // A drifted file keeps the old lesson under a different heading; two contradicting
   // Step 3 sections would teach both loading and direct calls.
   const drifted = '# Batch tool calls\n\nintro\n## Step 3 - loading tools\nload prose here\n## Step 1 - split\nbody\n'
-  const out = renderBatchingGuidance(drifted, { loader: false, resident: ['ops_glob'], loadable: [], outputMode: 'return' })
+  const out = renderBatchingGuidance(drifted, { loader: false, resident: ['glob'], loadable: [], outputMode: 'return' })
   assert.equal((out.match(/## Step 3/g) ?? []).length, 1, 'exactly one Step 3 remains')
   assert.equal(out.includes('load prose here'), false, 'the old load section is dropped')
   assert.ok(out.startsWith('# Batch tool calls'), 'the H1 stays first')
@@ -382,7 +382,7 @@ await test('a fenced example that teaches loading is dropped whole', () => {
   // Deleting one line inside a fence would leave a half example that calls a name the
   // scope cannot reach, so the whole block goes with it.
   const drifted = '# Batch tool calls\n\nintro\n```js\nconst sdk = await tools.ops_load_sdk({ tools: ["edit_file"] })\nawait sdk.ops_edit_file({ path: "a" })\n```\n## Step 1 - split\nbody\n'
-  const out = renderBatchingGuidance(drifted, { loader: false, resident: ['ops_glob'], loadable: [], outputMode: 'return' })
+  const out = renderBatchingGuidance(drifted, { loader: false, resident: ['glob'], loadable: [], outputMode: 'return' })
   assert.equal(out.includes('sdk.ops_edit_file'), false, 'the dangling call does not survive')
   assert.equal(out.includes('ops_load_sdk'), false, 'the load call does not survive')
   assert.equal((out.match(/```/g) ?? []).length, 0, 'no half-open fence is left behind')
@@ -391,7 +391,7 @@ await test('a fenced example that teaches loading is dropped whole', () => {
 await test('only a heading that means loading loses its section', () => {
   // A substring match would swallow "Payload" and drop a valid section with it.
   const drifted = '# Batch tool calls\n## Payload budget\nkeep me\n## Step 3 - loading tools\nload prose\n'
-  const out = renderBatchingGuidance(drifted, { loader: false, resident: ['ops_glob'], loadable: [], outputMode: 'return' })
+  const out = renderBatchingGuidance(drifted, { loader: false, resident: ['glob'], loadable: [], outputMode: 'return' })
   assert.ok(out.includes('## Payload budget'), 'the ordinary section survives')
   assert.ok(out.includes('keep me'), 'its body survives too')
   assert.equal(out.includes('load prose'), false, 'the load section still goes')
@@ -400,7 +400,7 @@ await test('only a heading that means loading loses its section', () => {
 await test('a heading inside a fence is example text, not a boundary', () => {
   // The fenced line must not cut the load section short, or half of it survives.
   const drifted = '# Batch tool calls\n## Step 3 - load before you call\nprose one\n```\n## not a heading\n```\nprose two\n## Trajectory 1 - next\nbody\n'
-  const out = renderBatchingGuidance(drifted, { loader: false, resident: ['ops_glob'], loadable: [], outputMode: 'return' })
+  const out = renderBatchingGuidance(drifted, { loader: false, resident: ['glob'], loadable: [], outputMode: 'return' })
   assert.equal(out.includes('prose two'), false, 'the whole section is replaced')
   assert.ok(out.includes('## Trajectory 1 - next'), 'the next real section is kept')
 })
@@ -408,7 +408,7 @@ await test('a heading inside a fence is example text, not a boundary', () => {
 await test('a fenced copy of the heading is not the anchor', () => {
   // Taking the quoted line for the anchor would slice the document inside the fence.
   const drifted = '# Batch tool calls\n```\n## Step 3 - load before you call\n```\nreal prose\n'
-  const out = renderBatchingGuidance(drifted, { loader: false, resident: ['ops_glob'], loadable: [], outputMode: 'return' })
+  const out = renderBatchingGuidance(drifted, { loader: false, resident: ['glob'], loadable: [], outputMode: 'return' })
   assert.ok(out.includes('real prose'), 'the real body survives the fallback')
   assert.ok(out.startsWith('# Batch tool calls'), 'the H1 stays first')
 })
@@ -428,8 +428,8 @@ await test('a loader-less scope whose only file API is inspect states the paths 
   // The acceptance case: with no loader, no listing and no search, a directory cannot be
   // probed, so the lesson must say where the paths come from instead of letting the model
   // spend a round trip on a call that cannot succeed.
-  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['ops_inspect_local_file', 'ops_stat'], loadable: [], outputMode: 'return' })
-  assert.ok(rendered.includes('ops_inspect_local_file'), 'the resident reader is listed')
+  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['inspect_local_file', 'stat'], loadable: [], outputMode: 'return' })
+  assert.ok(rendered.includes('`inspect_local_file`'), 'the resident reader is listed')
   assert.match(rendered, /rejects directories/, 'the directory rejection is stated')
   assert.match(rendered, /concrete file paths/, 'the exact-path requirement is stated')
   assert.equal(rendered.includes('ops_load_sdk'), false, 'the loader stays gone')
@@ -437,19 +437,19 @@ await test('a loader-less scope whose only file API is inspect states the paths 
 
 await test('the path statement stays silent while a listing or search API is published', () => {
   // A scope that can list or search discovers paths itself; the caveat would read as noise.
-  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['ops_glob', 'ops_inspect_local_file'], loadable: [], outputMode: 'return' })
+  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['glob', 'inspect_local_file'], loadable: [], outputMode: 'return' })
   assert.doesNotMatch(rendered, /rejects directories/, 'a scope that can list needs no caveat')
-  assert.ok(rendered.includes('ops_glob') && rendered.includes('ops_inspect_local_file'), 'the published pair is listed')
+  assert.ok(rendered.includes('`glob`') && rendered.includes('`inspect_local_file`'), 'the published pair is listed')
 })
 
 await test('a scope with the directory API is taught to choose a tool, not to load one', () => {
   // The ops-ptc preset publishes the JSON directory instead of a loader, so its Step 3
   // must name the directory APIs. This is the PR's only new model-facing branch, and it
   // shipped without an assertion: reverting it left every other suite green.
-  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['ops_discover_tool', 'ops_tool_info'], loadable: [], outputMode: 'return' })
+  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['discover_tool', 'tool_info'], loadable: [], outputMode: 'return' })
   assert.ok(rendered.includes('## Step 3 - choose a tool'), 'the directory step is rendered')
-  assert.ok(rendered.includes('ops_discover_tool'), 'the search API is named')
-  assert.ok(rendered.includes('ops_tool_info'), 'the description API is named')
+  assert.ok(rendered.includes('discover_tool'), 'the search API is named')
+  assert.ok(rendered.includes('tool_info'), 'the description API is named')
   // Exactly one Step 3 may survive: two of them would teach a search step and a direct
   // call at once, and the model would have no rule for choosing between them.
   assert.equal(rendered.includes('## Step 3 - call what is published'), false, 'the direct-call step is not rendered')
@@ -460,7 +460,7 @@ await test('a scope with the directory API is taught to choose a tool, not to lo
 await test('a scope without the directory API is never told to choose a tool', () => {
   // The reverse direction: an ordinary resident-only scope must not advertise a search
   // step it cannot take, or the model spends a round trip on an unpublished call.
-  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['ops_glob', 'ops_grep'], loadable: [], outputMode: 'return' })
+  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['glob', 'grep'], loadable: [], outputMode: 'return' })
   assert.equal(rendered.includes('choose a tool'), false, 'no directory step without the directory API')
   assert.ok(rendered.includes('## Step 3 - call what is published'), 'the direct-call step is rendered instead')
 })

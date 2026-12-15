@@ -136,7 +136,7 @@ export interface GuidanceSurface {
 
 /** The file-work APIs the guidance names, in the order it names them. */
 const FILE_APIS: readonly string[] = Object.freeze([
-  'ops_glob', 'ops_grep', 'ops_read_files', 'ops_inspect_local_file', 'ops_edit_file',
+  publicToolName('glob'), publicToolName('grep'), publicToolName('read_files'), publicToolName('inspect_local_file'), publicToolName('edit_file'),
 ])
 
 /**
@@ -152,7 +152,9 @@ function fileWorkHint(names: readonly string[]): string {
   const usable = FILE_APIS.filter(name => names.includes(name))
   if (usable.length === 0) return 'No OPS file API is available here: do file work with the official tools.'
   if (usable.length === FILE_APIS.length) {
-    return 'List with `ops_glob`, search with `ops_grep`, read with `ops_read_files` or `ops_inspect_local_file`, edit with `ops_edit_file`.'
+    return 'List with `' + publicToolName('glob') + '`, search with `' + publicToolName('grep')
+      + '`, read with `' + publicToolName('read_files') + '` or `' + publicToolName('inspect_local_file')
+      + '`, edit with `' + publicToolName('edit_file') + '`.'
   }
   return 'Do file work with the APIs this scope publishes: `' + usable.join('`, `') + '`.'
 }
@@ -254,10 +256,10 @@ export const LOAD_PROSE_ANCHOR = 'SDK loading'
  * @returns the caveat lines, empty when a listing or search API is published.
  */
 function exactPathNote(resident: readonly string[]): string[] {
-  if (!resident.includes('ops_inspect_local_file') || resident.includes('ops_glob') || resident.includes('ops_grep')) return []
+  if (!resident.includes(publicToolName('inspect_local_file')) || resident.includes(publicToolName('glob')) || resident.includes(publicToolName('grep'))) return []
   return [
     '',
-    'File work here has no listing and no search API: `ops_inspect_local_file` reads one',
+    'File work here has no listing and no search API: `' + publicToolName('inspect_local_file') + '` reads one',
     'file by its exact path and rejects directories, so call it with concrete file paths',
     'you already know.',
   ]
@@ -810,10 +812,10 @@ export function noticeText(category: BatchingCategory, surface: GuidanceSurface)
       fileWorkHint(available),
       surface.loader
         ? coversFiles
-          ? 'Use the APIs in the current SDK; load only missing names with `tools.ops_load_sdk` for the next program.'
+          ? 'Use the APIs in the current SDK; load only missing names with `tools.' + publicToolName('load_sdk') + '` for the next program.'
           : fileUsable === 0
             ? 'The loadable pool holds no file API either, so loading adds nothing here.'
-            : 'Load only names this scope publishes with `tools.ops_load_sdk` for the next program; an API outside that pool is not reachable.'
+            : 'Load only names this scope publishes with `tools.' + publicToolName('load_sdk') + '` for the next program; an API outside that pool is not reachable.'
         : fileUsable === 0
           ? 'There is no loader here, and retrying a name will not publish one.'
           : 'There is no loader here: call those APIs directly in the next program.',

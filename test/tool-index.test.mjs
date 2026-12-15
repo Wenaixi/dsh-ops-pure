@@ -37,7 +37,13 @@ await test('a version 2 catalog may name a host tool, but never a reserved or OP
   assert.equal(parseToolIndex({ version: 1, tools: [{ id: 'g', name: 'G', description: 'g', executor: 'glob' }] }, 'fixture')[0].kind, 'executor')
   const rejects = (entry, pattern) => assert.throws(() => parseToolIndex({ version: 2, tools: [{ id: 'x', name: 'X', description: 'x', ...entry }] }, 'fixture'), pattern)
   rejects({ kind: 'host' }, /target is not a host tool name/u)
-  rejects({ kind: 'host', target: 'ops_grep' }, /target is not a host tool name/u)
+  // Bare owned names are reserved for this package, so a catalog may not claim one
+  // as a host tool. Identity replacements (glob/grep) are the exception: their
+  // public name is also the official host name, so naming them stays allowed.
+  rejects({ kind: 'host', target: 'bash' }, /target is not a host tool name/u)
+  for (const identity of ['glob', 'grep']) {
+    assert.equal(parseToolIndex({ version: 2, tools: [{ id: 'x', name: 'X', description: 'x', kind: 'host', target: identity }] }, 'fixture')[0].executor, identity)
+  }
   rejects({ kind: 'host', target: 'run_code' }, /target is not a host tool name/u)
   rejects({ kind: 'host', target: 'webctl_tools', executor: 'grep' }, /must use target, not executor/u)
   rejects({ kind: 'executor', target: 'webctl_tools', executor: 'grep' }, /must use executor, not target/u)
