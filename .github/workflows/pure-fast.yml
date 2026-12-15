@@ -31,6 +31,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
+          cache: 'false'
           rust-targets: ${{ matrix.triple }}
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
@@ -65,17 +66,87 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run stage:niubash
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Pack pure tarballs (scoped + bare variant)
-        shell: bash
-        run: |
-          npm pack --ignore-scripts --pack-destination .
-          node scripts/pack-variant.mjs dsh-ops-pure
-          ls -la ./*.tgz
       - uses: actions/upload-artifact@v7
         with:
-          name: pure-fast-${{ matrix.target }}
-          path: |
-            runtime/${{ matrix.target }}/
-            ./*.tgz
+          name: native-${{ matrix.target }}
+          path: runtime/${{ matrix.target }}/
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    name: Assemble pure packages
+    needs: native
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      checks: read
+    env:
+      DIST: dist-release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          cache: 'false'
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-win32-x64
+          path: runtime/win32-x64
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-linux-x64
+          path: runtime/linux-x64
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-darwin-arm64
+          path: runtime/darwin-arm64
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-darwin-x64
+          path: runtime/darwin-x64
+      - name: Prepare the host worker for functional suites
+        shell: bash
+        run: cargo build --release --locked --manifest-path native/Cargo.toml
+      - name: Build plugin and acquire explicit legacy Bash fixture
+        shell: pwsh
+        run: |
+          npm run build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $fixture = Join-Path $env:RUNNER_TEMP 'ops-fast-gate-legacy-bash'
+          $env:DSH_HOME = $fixture
+          New-Item -ItemType Directory -Path $fixture -Force | Out-Null
+          node --input-type=module -e "import fs from 'node:fs'; import { SHELL_UPSTREAM_PINS } from './lib/shells/pins.js'; fs.writeFileSync(process.env.DSH_HOME + '/pins.json', JSON.stringify(SHELL_UPSTREAM_PINS.filter(pin => pin.name === 'bash')))"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node bin/dsh-ops.mjs provision-shells --bash --pin "$fixture/pins.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $bash = node --input-type=module -e "import { pinnedBashExecutable } from './lib/shells/pinned.js'; console.log(pinnedBashExecutable())"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "DSH_OPS_TEST_BASH=$bash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "DSH_OPS_TEST_NIUBASH=$env:GITHUB_WORKSPACE/runtime/win32-x64/niubash/niu.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Release gate (verify-gate + closure)
+        shell: bash
+        run: |
+          node scripts/verify-gate.mjs --skip-install
+          node bin/check-release.mjs
+      - name: Assemble and pack the publish directory
+        run: node scripts/build-platform-packages.mjs --dist "$env:DIST"
+      - name: Check the assembled artifacts
+        run: node scripts/build-platform-packages.mjs check --dist "$env:DIST"
+      - name: Pack pure variants (scoped + bare)
+        shell: bash
+        run: |
+          npm pack --ignore-scripts --pack-destination dist-release
+          node scripts/pack-variant.mjs dsh-ops-pure
+          VARIANT_TGZ=$(node scripts/pack-variant.mjs dsh-ops-pure | tail -1)
+          cp "$VARIANT_TGZ" dist-release/
+          ls -la dist-release/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pure-assembled
+          path: dist-release/
           if-no-files-found: error
           retention-days: 7
