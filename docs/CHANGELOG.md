@@ -7,6 +7,11 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.5.9] — 2026-12-15 — Patch release
+
+- Widen the declared host surface from the exact allowlist `0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2` to the whole-line range `>=0.3.0-0 <=0.3.99` in `engines.dsh`, the DSH peer and the lockfile root: the `-0` lower bound admits the whole 0.3.0 prerelease line (alpha, rc and release) under the host's `includePrerelease` check, every host below 0.3.0 and every host above 0.3.99 is refused, and the Cordis peer declaration is unchanged. `validate-manifest`, `host-metadata` and `integration-host-floor` assert the same accept/reject matrix.
+- 在 `engines.dsh`、DSH peer 与锁文件根节点把宿主声明面从精确白名单 `0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2` 放宽为整条线区间 `>=0.3.0-0 <=0.3.99`：`-0` 下界在宿主 `includePrerelease` 判定下放行 0.3.0 整条预发布线（alpha、rc 与正式版），一切低于 0.3.0 以及高于 0.3.99 的宿主均被拒绝，Cordis peer 声明不变；`validate-manifest`、`host-metadata`、`integration-host-floor` 断言同一收/拒矩阵。
+
 ## [0.5.8] — [DSH 0.3 / OPS PTC](release-notes/v0.5.8.md)
 
 - Record the Windows local gate recipe: run from a short task root (about 40 characters or less) with only `TEMP`/`TMP` shortened, keep `USERPROFILE`, `DSH_HOME` and the npm cache inside that root, and prewarm `semver@7.8.6`'s packument before the isolated npm-pack consumer. The recipe removes the three environment failures (`niubash-preparation`, `niubash-workspace-mode`, `niubash-consumer`) with no source, assertion or deadline change; see [the recipe record](TASK-0142-门禁环境配方修复记录.md) and the Windows sections of [ci.md](ci.md) and [ci-troubleshooting.md](ci-troubleshooting.md).

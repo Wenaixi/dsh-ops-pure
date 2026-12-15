@@ -154,7 +154,7 @@ refused — and the manifest gate fails if one appears. See
 
 ### Host compatibility and display metadata
 
-Version 0.5.8 declares the exact allowlist `0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2` in `engines.dsh` and the DSH peer dependency. Every 0.2.x release and preview, every other 0.3.0 prerelease, the 0.3.0 release and all later versions are refused; no future host is promised. The development host APIs and dependencies target `0.3.0-rc.1` with Cordis `4.2.0` stable. Version-range tests check metadata, not runtime coverage of unmeasured releases. Discovery and PTC definitions remain stable while the host captures each step's admitted tool set; selections commit at step end and cannot expand the current request. The live working-directory service is required, with no session-header execution fallback.
+Version 0.5.9 declares the whole-line range `>=0.3.0-0 <=0.3.99` in `engines.dsh` and the DSH peer dependency (the `-0` lower bound admits the 0.3.0 prerelease line). Every host below 0.3.0 and every version above 0.3.99 is refused. The development host APIs and dependencies target `0.3.0-rc.1` with Cordis `4.2.0` stable. Version-range tests check metadata, not runtime coverage of unmeasured releases. Discovery and PTC definitions remain stable while the host captures each step's admitted tool set; selections commit at step end and cannot expand the current request. The live working-directory service is required, with no session-header execution fallback.
 
 The bundle icon comes from the root manifest. Each component exports its own
 `dsh-ops/<component>/icon` and `locale/*.json`; DSH 0.2.1 does not use a component's
