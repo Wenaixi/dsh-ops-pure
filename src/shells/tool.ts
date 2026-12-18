@@ -1,5 +1,5 @@
 /**
- * The `ops_bash` tool definition, its rendered result shape, and the canonical
+ * The `bash` tool definition, its rendered result shape, and the canonical
  * output contract it registers.
  *
  * The definition is a plain object — no `@deepseek-ai/*` value import, at load
@@ -71,7 +71,7 @@ function assertKnownArguments(args: unknown, known: readonly string[]): asserts 
   const names = unknown.map(key => JSON.stringify(key)).join(', ')
   // Host shell tools accept per-call escalation; say plainly that this one does not (#42).
   const escalation = unknown.some(key => key === 'sandbox_permissions' || key === 'justification')
-    ? '. ops_bash has no per-call sandbox escalation; ask the user to change the session permission mode instead'
+    ? '. bash has no per-call sandbox escalation; ask the user to change the session permission mode instead'
     : ''
   throw new BashArgumentError(`invalid arguments: unknown ${unknown.length === 1 ? 'key' : 'keys'} ${names}; `
     + `this tool accepts ${known.join(', ')}${escalation}`, unknown[0])
@@ -112,7 +112,7 @@ export function renderBashResult(value: ShellResult) {
 }
 
 /**
- * The canonical output contract of `ops_bash`, as plain JSON Schema.
+ * The canonical output contract of `bash`, as plain JSON Schema.
  *
  * EVERY `type` here is a single type string: the harness's
  * `assertSupportedJsonSchema` rejects type arrays outright ("type arrays are
@@ -173,7 +173,7 @@ export const BASH_OUTPUT_SCHEMA: JsonSchemaNode = Object.freeze<JsonSchemaNode>(
 })
 
 /**
- * Stamp one settled result with its one-word outcome, so ops_bash shares the
+ * Stamp one settled result with its one-word outcome, so bash shares the
  * `status` field the file tools use (#44). Only a clean zero exit is
  * `completed`; any error, restriction, signal, cancellation or timeout is `failed`.
  * @param {import('./types.js').ShellResult} value - the canonical result value, without `status`.
@@ -204,7 +204,7 @@ export function bashToolDescription() {
 }
 
 /**
- * One `ops_bash` tool definition, bound to the resolved bash executable.
+ * One `bash` tool definition, bound to the resolved bash executable.
  *
  * The definition is a plain object — no `@deepseek-ai/*` value import, at load
  * time or later — and it is registered through the caller's own

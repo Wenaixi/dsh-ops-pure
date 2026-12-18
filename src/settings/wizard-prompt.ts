@@ -18,7 +18,7 @@ export const WIZARD_SYSTEM = [
   '- "name": one line, at most 80 printable characters, no control or zero-width characters.',
   '- "description": one line, at most 96 printable characters, no control or zero-width characters; it is the only text the agent will read before deciding.',
   '- "kind": "host" for a tool the profile publishes, then a "target" field holding that exact tool name. Use "host" for every tool below.',
-  'Never invent a tool name. Never use the "ops_" prefix or "run_code" as a target. Prefer at most 20 entries.',
+  'Never invent a tool name. Never use "run_code" as a target. Prefer at most 20 entries.',
 ].join('\n')
 
 /**

@@ -16,7 +16,7 @@ import { literalShellFileWork } from './shell-file-work.js'
 /** Identity of the guidance in the host message source. */
 export const BATCHING_GUIDANCE_ID = 'batching-guidance'
 /** Revision of the guidance text; bump it when the wording or the file format changes. */
-export const BATCHING_GUIDANCE_REVISION = '10'
+export const BATCHING_GUIDANCE_REVISION = '11'
 /**
  * Host source kind for guidance delivered as a user-role message.
  *
@@ -101,7 +101,7 @@ export function loadBatchingGuidance(filePath?: string | URL): string {
  * What one PTC scope actually publishes, in public tool names.
  *
  * The guidance file teaches progressive disclosure, and its loader lesson assumes
- * `ops_load_sdk` is reachable. The loader is only published while dynamic loading is
+ * `load_sdk` is reachable. The loader is only published while dynamic loading is
  * on, so the same text must not reach a scope that has none: it would spend a round
  * trip in that scope on a call that cannot succeed.
  */
@@ -117,7 +117,7 @@ export function outputModeFromInstructions(instructions: string): OutputMode {
 }
 
 export interface GuidanceSurface {
-  /** Whether the scope publishes `ops_load_sdk`. */
+  /** Whether the scope publishes `load_sdk`. */
   readonly loader: boolean
   /** Public names the scope publishes without loading. */
   readonly resident: readonly string[]
@@ -214,7 +214,7 @@ function stripLoader(rows: readonly string[]): string[] {
         continue
       }
       if (row.startsWith(LOAD_TABLE_ROW_PREFIX)) continue
-      if (row.includes('ops_load_sdk')) continue
+      if (row.includes('load_sdk')) continue
       // The Step 1 prose advertises the same entry without naming the loader tool, so
       // it must not survive beside a replacement section that says there is no loader.
       if (row.includes(LOAD_PROSE_ANCHOR)) continue
@@ -223,7 +223,7 @@ function stripLoader(rows: readonly string[]): string[] {
     }
     block.push(row)
     if (row.trim().startsWith(fence)) {
-      if (!block.some(line => line.includes('ops_load_sdk'))) kept.push(...block)
+      if (!block.some(line => line.includes('load_sdk'))) kept.push(...block)
       fence = null
       block = []
     }
@@ -242,7 +242,7 @@ export const SANDBOX_SECTION_HEADING = '## Sandbox permissions'
 const LOAD_HEADING = /\bload(?:ing|er)?\b/i
 
 /** The one table row that teaches the loader. */
-export const LOAD_TABLE_ROW_PREFIX = '| ops_read_files before it is loaded'
+export const LOAD_TABLE_ROW_PREFIX = '| read_files before it is loaded'
 /** The opening words of the Step 1 prose that teaches SDK loading without the tool name. */
 export const LOAD_PROSE_ANCHOR = 'SDK loading'
 
@@ -275,8 +275,8 @@ function directSteps(surface: GuidanceSurface): string[] {
     return [
       '## Step 3 - choose a tool',
       '',
-      'This scope has no loader. Use `ops_discover_tool` to search the index or select an exact',
-      'entry; `ops_tool_info` returns its original description. A selected tool mounts on the',
+      'This scope has no loader. Use `discover_tool` to search the index or select an exact',
+      'entry; `tool_info` returns its original description. A selected tool mounts on the',
       'next model step, never in the current frozen SDK.',
     ]
   }
@@ -285,7 +285,7 @@ function directSteps(surface: GuidanceSurface): string[] {
       '## Step 3 - what this scope publishes',
       '',
       'This scope publishes no OPS API and no loader. Work with the official tools;',
-      'an `ops_*` name outside the SDK is not available here, and retrying will not',
+      'an OPS name outside the SDK is not available here, and retrying will not',
       'make one appear.',
     ]
   }
@@ -514,7 +514,7 @@ const WAITING = /\bwait\s*:\s*true\b/u
 /** Tools whose call is itself a wait on other work, recognised only at a real dispatch site. */
 const WAITING_TOOL = /^(?:wait_agent|job_output)$/u
 const BYPASS = /node:fs|node:child_process|\bfs\./u
-const SHELL_TOOL = /^(?:pwsh|bash|shell|ops_bash|pwsh_persistent|bash_persistent)$/u
+const SHELL_TOOL = /^(?:pwsh|bash|shell|pwsh_persistent|bash_persistent)$/u
 
 /** Program text with comments and string bodies separated from executable tokens. */
 interface ReadableProgram {

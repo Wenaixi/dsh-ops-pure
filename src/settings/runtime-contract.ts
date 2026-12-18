@@ -23,7 +23,7 @@ export interface BashResolutionView {
 export interface ModeBashView extends BashResolutionView {
   id: string
   enabled: boolean
-  /** Whether this mode publishes ops_bash at all. */
+  /** Whether this mode publishes bash at all. */
   publishesBash: boolean
 }
 /** One receipt-owned installation under `<DSH_HOME>/dsh-ops/shells`. */

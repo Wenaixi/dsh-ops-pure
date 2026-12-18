@@ -31,51 +31,51 @@ await test('the plan comment is read from the first physical line only', () => {
 })
 
 await test('the analyzer counts dispatch sites and reads structure from the text', () => {
-  const single = analyzeProgram('const row = await tools.ops_stat({ path: "a" })\nreturn row.status')
+  const single = analyzeProgram('const row = await tools.stat({ path: "a" })\nreturn row.status')
   assert.equal(single.dispatchSites, 1)
   assert.equal(single.hasBatchingStructure, false)
   assert.equal(single.hasFirstLinePlan, false)
 
   // A bracket call is the same dispatch site as a dotted one.
-  assert.equal(analyzeProgram('return await tools["ops_read_files"]({ path: "a" })').dispatchSites, 1)
+  assert.equal(analyzeProgram('return await tools["read_files"]({ path: "a" })').dispatchSites, 1)
   // A loop or a map is one site, not its runtime fan-out: this is a text heuristic.
-  const mapped = analyzeProgram('const rows = await Promise.all(paths.map(p => tools.ops_stat({ path: p })))\nreturn rows')
+  const mapped = analyzeProgram('const rows = await Promise.all(paths.map(p => tools.stat({ path: p })))\nreturn rows')
   assert.equal(mapped.dispatchSites, 1)
   assert.equal(mapped.hasBatchingStructure, true)
 
   assert.equal(analyzeProgram('const r = await tools.job_output({ job_id: "b", wait: true })').isWaiting, true)
-  assert.equal(analyzeProgram('if (x) { await tools.ops_stat({ path: "a" }) }').hasBranching, true)
+  assert.equal(analyzeProgram('if (x) { await tools.stat({ path: "a" }) }').hasBranching, true)
   assert.equal(analyzeProgram(undefined).dispatchSites, 0)
   assert.equal(analyzeProgram('').chars, 0)
 })
 
 await test('the bypass rule separates shell file work from shell process work', () => {
   // A shell call that only starts a process is not a bypass.
-  assert.equal(analyzeProgram('const r = await tools.ops_bash({ description: "build", command: "npm run build" })').bypassesFileTools, false)
+  assert.equal(analyzeProgram('const r = await tools.bash({ description: "build", command: "npm run build" })').bypassesFileTools, false)
   // The same shell tool listing files is, because the listing API exists.
-  assert.equal(analyzeProgram('const r = await tools.ops_bash({ description: "list", command: "ls -la" })').bypassesFileTools, true)
-  assert.equal(analyzeProgram('const r = await tools.ops_bash({ description: "cat", command: "cat package.json" })').bypassesFileTools, true)
+  assert.equal(analyzeProgram('const r = await tools.bash({ description: "list", command: "ls -la" })').bypassesFileTools, true)
+  assert.equal(analyzeProgram('const r = await tools.bash({ description: "cat", command: "cat package.json" })').bypassesFileTools, true)
   assert.equal(analyzeProgram('const raw = require("node:fs").readFileSync("a")').bypassesFileTools, true)
 })
 
 await test('comments and strings are not a bypass, while real module IO still is', () => {
   // The rule text itself names node:fs; mentioning it is not doing it.
-  assert.equal(analyzeProgram('// plan: read the manifest\n// never call node:fs or fs.readFileSync directly\nconst r = await tools.ops_read_files({ files: [{ path: "a" }] })\nreturn r').bypassesFileTools, false)
-  assert.equal(analyzeProgram('/* node:fs and node:child_process are forbidden */\nconst r = await tools.ops_stat({ path: "a" })\nreturn r').bypassesFileTools, false)
-  assert.equal(analyzeProgram('const r = await tools.ops_stat({ path: "a" })\nreturn { rule: "node:fs is forbidden" }').bypassesFileTools, false)
-  assert.equal(analyzeProgram('const note = \x60use ops_read_files, not node:fs\x60\nconst r = await tools.ops_stat({ path: "a" })\nreturn note').bypassesFileTools, false)
+  assert.equal(analyzeProgram('// plan: read the manifest\n// never call node:fs or fs.readFileSync directly\nconst r = await tools.read_files({ files: [{ path: "a" }] })\nreturn r').bypassesFileTools, false)
+  assert.equal(analyzeProgram('/* node:fs and node:child_process are forbidden */\nconst r = await tools.stat({ path: "a" })\nreturn r').bypassesFileTools, false)
+  assert.equal(analyzeProgram('const r = await tools.stat({ path: "a" })\nreturn { rule: "node:fs is forbidden" }').bypassesFileTools, false)
+  assert.equal(analyzeProgram('const note = \x60use read_files, not node:fs\x60\nconst r = await tools.stat({ path: "a" })\nreturn note').bypassesFileTools, false)
   // A comment that names a shell listing is not the program running one.
-  assert.equal(analyzeProgram('const r = await tools.ops_bash({ description: "build", command: "npm run build" })\n// ls -la would be a bypass\nreturn r').bypassesFileTools, false)
+  assert.equal(analyzeProgram('const r = await tools.bash({ description: "build", command: "npm run build" })\n// ls -la would be a bypass\nreturn r').bypassesFileTools, false)
   // Real module access still counts: import, require, the fs namespace, and an
   // interpolated expression that really reads a file.
-  assert.equal(analyzeProgram('import fs from "node:fs"\nconst r = await tools.ops_stat({ path: "a" })\nreturn fs.readFileSync("a", "utf8")').bypassesFileTools, true)
-  assert.equal(analyzeProgram('const cp = require("node:child_process")\nconst r = await tools.ops_stat({ path: "a" })\nreturn cp').bypassesFileTools, true)
-  assert.equal(analyzeProgram('const r = await tools.ops_stat({ path: "a" })\nreturn fs.readFileSync("a")').bypassesFileTools, true)
-  assert.equal(analyzeProgram('const r = await tools.ops_stat({ path: "a" })\nreturn \x60\x24{fs.readFileSync("a")}\x60').bypassesFileTools, true)
+  assert.equal(analyzeProgram('import fs from "node:fs"\nconst r = await tools.stat({ path: "a" })\nreturn fs.readFileSync("a", "utf8")').bypassesFileTools, true)
+  assert.equal(analyzeProgram('const cp = require("node:child_process")\nconst r = await tools.stat({ path: "a" })\nreturn cp').bypassesFileTools, true)
+  assert.equal(analyzeProgram('const r = await tools.stat({ path: "a" })\nreturn fs.readFileSync("a")').bypassesFileTools, true)
+  assert.equal(analyzeProgram('const r = await tools.stat({ path: "a" })\nreturn \x60\x24{fs.readFileSync("a")}\x60').bypassesFileTools, true)
 })
 
 await test('stdin filters do not accuse command output of bypassing file APIs', () => {
-  const shape = command => analyzeProgram(`await tools.ops_bash({ command: ${JSON.stringify(command)} })`)
+  const shape = command => analyzeProgram(`await tools.bash({ command: ${JSON.stringify(command)} })`)
   for (const command of ['git diff | head -20', 'git diff | grep TODO | sed -n \'1,20p\'',
     'printf "hello" | grep hello', 'printf "cat file" | tail -n 2', 'npm test | tail -20',
     'git diff 2>&1 | head -20', 'git diff | grep --include "*.ts" TODO', 'git diff | Select-String TODO',
@@ -89,15 +89,15 @@ await test('stdin filters do not accuse command output of bypassing file APIs', 
     'Get-Content file | Select-String TODO', 'Select-String -Path file -Pattern TODO']) {
     assert.equal(shape(command).bypassesFileTools, true, command)
   }
-  assert.equal(analyzeProgram('await tools.ops_bash({ description: "grep file", command: "git diff" })').bypassesFileTools, false)
-  assert.equal(analyzeProgram('const example = "tools.ops_bash({ command: \'cat file\' })"; return example').dispatchSites, 0)
-  assert.equal(analyzeProgram('// tools.ops_bash({ command: "cat file" })').bypassesFileTools, false)
+  assert.equal(analyzeProgram('await tools.bash({ description: "grep file", command: "git diff" })').bypassesFileTools, false)
+  assert.equal(analyzeProgram('const example = "tools.bash({ command: \'cat file\' })"; return example').dispatchSites, 0)
+  assert.equal(analyzeProgram('// tools.bash({ command: "cat file" })').bypassesFileTools, false)
   assert.doesNotMatch(noticeText('bypass', LOADER), /Only .* resident|load the others/)
 })
 
 await test('a program with no dispatch site earns no category', () => {
   // A value program and a comment-only program have no call shape to correct.
-  for (const code of ['return 1', '// plan: read nothing\n// a note about node:fs\nreturn 1', '// tools.ops_stat({ path: "a" })\nreturn 1']) {
+  for (const code of ['return 1', '// plan: read nothing\n// a note about node:fs\nreturn 1', '// tools.stat({ path: "a" })\nreturn 1']) {
     assert.equal(analyzeProgram(code).dispatchSites, 0, 'a commented-out call is not a dispatch site')
     assert.deepEqual(violationsOf(analyzeProgram(code)), { plan: false, bypass: false, shape: false })
   }
@@ -107,20 +107,20 @@ await test('a program with no dispatch site earns no category', () => {
   assert.equal(latch.observe(agent, '// plan: read nothing\n// a note\nreturn 1'), undefined)
   assert.equal(latch.stats(agent).total, 0, 'no category was spent')
   // One dispatch site restores the normal verdict: the gate is not a blanket silence.
-  assert.deepEqual(violationsOf(analyzeProgram('const r = await tools.ops_stat({ path: "a" })\nreturn r')),
+  assert.deepEqual(violationsOf(analyzeProgram('const r = await tools.stat({ path: "a" })\nreturn r')),
     { plan: true, bypass: false, shape: true })
 })
 
 await test('each of the three categories is decided independently', () => {
-  const good = analyzeProgram('// plan: list the sources; read the manifest\nconst [a, b] = await Promise.all([tools.ops_glob({ pattern: ["src/**"] }), tools.ops_read_files({ files: [{ path: "package.json" }] })])\nreturn { a, b }')
+  const good = analyzeProgram('// plan: list the sources; read the manifest\nconst [a, b] = await Promise.all([tools.glob({ pattern: ["src/**"] }), tools.read_files({ files: [{ path: "package.json" }] })])\nreturn { a, b }')
   assert.deepEqual(violationsOf(good), { plan: false, bypass: false, shape: false })
 
   // One program can break two categories at once; a single verdict would hide one.
-  const both = analyzeProgram('const r = await tools.ops_bash({ description: "list", command: "ls -la" })\nreturn r')
+  const both = analyzeProgram('const r = await tools.bash({ description: "list", command: "ls -la" })\nreturn r')
   assert.deepEqual(violationsOf(both), { plan: true, bypass: true, shape: true })
 
   // Waiting on a job is a legitimate non-batched shape, so only the plan is missing.
-  const waiting = analyzeProgram('const r = await tools.ops_bash({ description: "run", command: "npm test" })\nconst j = await tools.job_output({ job_id: "b", wait: true })\nreturn j.text')
+  const waiting = analyzeProgram('const r = await tools.bash({ description: "run", command: "npm test" })\nconst j = await tools.job_output({ job_id: "b", wait: true })\nreturn j.text')
   assert.equal(violationsOf(waiting).shape, false)
 
   // A long unstructured program is not judged from its text alone.
@@ -141,10 +141,10 @@ await test('waiting on an agent is a dependency barrier, read only from a real d
   }
   // The name inside a comment or a message string is not a call and exempts nothing.
   for (const code of [
-    'const r = await tools.ops_read_files({ files: [{ path: "a" }] })\n// tools.wait_agent({})\nreturn r',
-    'const r = await tools.ops_read_files({ files: [{ path: "a" }] })\nreturn { r, note: "tools.wait_agent( later" }',
-    'const r = await tools.ops_read_files({ files: [{ path: "a" }] })\n// job_output({ job_id: "b", wait: true })\nreturn r',
-    'const r = await tools.ops_read_files({ files: [{ path: "a" }] })\nreturn { r, note: "job_output( or wait: true" }',
+    'const r = await tools.read_files({ files: [{ path: "a" }] })\n// tools.wait_agent({})\nreturn r',
+    'const r = await tools.read_files({ files: [{ path: "a" }] })\nreturn { r, note: "tools.wait_agent( later" }',
+    'const r = await tools.read_files({ files: [{ path: "a" }] })\n// job_output({ job_id: "b", wait: true })\nreturn r',
+    'const r = await tools.read_files({ files: [{ path: "a" }] })\nreturn { r, note: "job_output( or wait: true" }',
   ]) {
     const shape = analyzeProgram(code)
     assert.equal(shape.isWaiting, false, code)
@@ -152,7 +152,7 @@ await test('waiting on an agent is a dependency barrier, read only from a real d
   }
   // A wait does not exempt the plan or bypass checks.
   assert.equal(violationsOf(analyzeProgram('return await tools.wait_agent({ timeout_ms: 1 })')).plan, true)
-  const shellWait = analyzeProgram('await tools.ops_bash({ description: "list", command: "ls -la" })\nreturn await tools.wait_agent({})')
+  const shellWait = analyzeProgram('await tools.bash({ description: "list", command: "ls -la" })\nreturn await tools.wait_agent({})')
   assert.equal(violationsOf(shellWait).bypass, true)
 })
 
@@ -163,9 +163,9 @@ await test('only a single dispatch site earns the single-operation shape notice 
   assert.equal(dependent.isWaiting, false)
   assert.deepEqual(violationsOf(dependent), { plan: false, bypass: false, shape: false })
   // Bracket sites count the same way.
-  assert.equal(violationsOf(analyzeProgram('const a = await tools["ops_stat"]({ path: "a" })\nreturn await tools["ops_stat"]({ path: a.path })')).shape, false)
+  assert.equal(violationsOf(analyzeProgram('const a = await tools["stat"]({ path: "a" })\nreturn await tools["stat"]({ path: a.path })')).shape, false)
   // Two sites do not exempt the plan or bypass checks.
-  const twoNoPlan = analyzeProgram('const a = await tools.ops_bash({ description: "list", command: "ls -la" })\nreturn await tools.ops_stat({ path: "a" })')
+  const twoNoPlan = analyzeProgram('const a = await tools.bash({ description: "list", command: "ls -la" })\nreturn await tools.stat({ path: "a" })')
   assert.deepEqual(violationsOf(twoNoPlan), { plan: true, bypass: true, shape: false })
   // A commented-out second call does not lift a real single site out of the notice.
   assert.equal(violationsOf(analyzeProgram('// plan: read\nconst r = await tools.read({ file_path: "a" })\n// await tools.read({ file_path: "b" })\nreturn r')).shape, true)
@@ -174,7 +174,7 @@ await test('only a single dispatch site earns the single-operation shape notice 
 })
 
 /** The cursor walk body: one dispatch site inside a while loop, many pages read. */
-const WALK_BODY = 'const parts = []\nlet offset = 1\nwhile (offset > 0) {\n  const part = await tools.ops_inspect_local_file({ path: "log.txt", offset, limit: 200 })\n  parts.push(part)\n  offset = part.nextOffset || 0\n}\nreturn parts.length'
+const WALK_BODY = 'const parts = []\nlet offset = 1\nwhile (offset > 0) {\n  const part = await tools.inspect_local_file({ path: "log.txt", offset, limit: 200 })\n  parts.push(part)\n  offset = part.nextOffset || 0\n}\nreturn parts.length'
 
 await test('cursor pagination loops read many pages without earning a shape notice (#999)', () => {
   // A cursor walk is one static dispatch site inside a loop: many reads, one program.
@@ -192,11 +192,11 @@ await test('cursor pagination loops read many pages without earning a shape noti
 // ---- the per-turn latch (option 4a: re-armed by compliance, no per-turn cap) ----
 
 /** One program that breaks every category: no plan line, shell listing, one dispatch. */
-const BYPASS = 'const r = await tools.ops_bash({ description: "list", command: "ls -la" })\nreturn r'
+const BYPASS = 'const r = await tools.bash({ description: "list", command: "ls -la" })\nreturn r'
 /** No plan line and a single dispatch, but no bypass. */
-const THIN = 'const r = await tools.ops_read_files({ files: [{ path: "a" }] })\nreturn r'
+const THIN = 'const r = await tools.read_files({ files: [{ path: "a" }] })\nreturn r'
 /** A compliant program: plan line, batched reads, no bypass. */
-const GOOD = '// plan: list the sources; read the manifest\nconst [a, b] = await Promise.all([tools.ops_glob({ pattern: ["src/**"] }), tools.ops_read_files({ files: [{ path: "package.json" }] })])\nreturn { a, b }'
+const GOOD = '// plan: list the sources; read the manifest\nconst [a, b] = await Promise.all([tools.glob({ pattern: ["src/**"] }), tools.read_files({ files: [{ path: "package.json" }] })])\nreturn { a, b }'
 /** A compliant cursor walk: a plan line and one dispatch site inside a loop. */
 const WALK = '// plan: page through the log with the cursor\n' + WALK_BODY
 

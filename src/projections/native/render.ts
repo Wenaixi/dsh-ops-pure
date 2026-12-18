@@ -110,7 +110,7 @@ function inspect(args: Row, value: Row): string[] {
   // Escaped display is a contract the model must be able to round-trip: say so
   // once per result, exactly when it matters (#939).
   const escaped = items.filter(item => typeof item.text === 'string' && contentLine(item.text) !== item.text)
-  if (escaped.length) output.push(`[Notice: ${escaped.length} rendered line(s) use reversible escapes; ops_edit_file matches oldText as raw bytes first, then as this displayed form decoded.]`)
+  if (escaped.length) output.push(`[Notice: ${escaped.length} rendered line(s) use reversible escapes; edit_file matches oldText as raw bytes first, then as this displayed form decoded.]`)
   output.push(...notices(value, items.length, textTotal !== undefined && value.total === textTotal ? ['total'] : []))
   return output
 }

@@ -29,7 +29,7 @@ await test('the shipped guidance is English Markdown with its host-source identi
   assert.equal(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-notice')
   assert.notEqual(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-guidance')
   // A wording or format change is a product change and must bump the revision.
-  assert.equal(BATCHING_GUIDANCE_REVISION, '10')
+  assert.equal(BATCHING_GUIDANCE_REVISION, '11')
 })
 
 await test('the guidance loader returns exactly the shipped Markdown file', () => {
@@ -103,10 +103,10 @@ await test('the teacher trajectory pins the first-line plan and a runnable load 
   assert.ok(text.includes('// plan:'), 'the plan directive is present')
   assert.ok((text.split('// plan:').length - 1) >= 5, 'every trajectory carries a plan line')
   assert.match(text, /first line of the program/, 'the plan line is pinned to the first line')
-  for (const name of ['ops_glob', 'ops_grep', 'ops_read_files', 'ops_inspect_local_file']) {
+  for (const name of ['glob', 'grep', 'read_files', 'inspect_local_file']) {
     assert.ok(text.includes(name), name + ' is used by a trajectory')
   }
-  assert.ok(text.includes('ops_load_sdk'), 'the load step is taught')
+  assert.ok(text.includes('load_sdk'), 'the load step is taught')
   assert.ok(text.includes('NEXT program'), 'the load lands on the next program')
   assert.ok(text.includes('128'), 'the per-program dispatch ceiling is stated')
   assert.ok(text.includes('nextOffset'), 'paging advances by the cursor')
@@ -192,7 +192,7 @@ await test('the core rules require JSON-safe completions', () => {
 await test('the shipped lesson measures its declared trimmed size', () => {
   // The trim record in the PR declares this size; a wording edit must bump the
   // revision and this number together. The 84 B delivery prefix is counted separately.
-  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 8930)
+  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 8844)
 })
 
 await test('a loader scope adapts output markers to its declared host contract', () => {
@@ -200,7 +200,7 @@ await test('a loader scope adapts output markers to its declared host contract',
   const rendered = renderBatchingGuidance(text, { loader: true, resident: [], outputMode: 'return' })
   assert.notEqual(rendered, text)
   assert.match(rendered, /return \(\{ loaded:/)
-  assert.equal(renderBatchingGuidance('', { loader: false, resident: ['ops_glob'], loadable: [], outputMode: 'inspect' }), '')
+  assert.equal(renderBatchingGuidance('', { loader: false, resident: ['glob'], loadable: [], outputMode: 'inspect' }), '')
 })
 
 await test('runtime instruction fixtures select alpha2 and legacy output APIs', () => {
@@ -300,7 +300,7 @@ await test('a reported sandbox mode keeps only its own tier', () => {
 await test('a loader-less scope keeps the sandbox tier and drops the load step together', () => {
   const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['glob'], loadable: [], sandbox: 'read-only', outputMode: 'return' })
   assert.match(rendered, /## Sandbox permissions - current mode: read-only/)
-  assert.equal(rendered.includes('ops_load_sdk'), false, 'the load step is still gone')
+  assert.equal(rendered.includes('load_sdk'), false, 'the load step is still gone')
   assert.ok(rendered.includes('`glob`'), 'the published surface is still listed')
 })
 
@@ -315,7 +315,7 @@ await test('a drifted sandbox anchor inserts the tier instead of silently droppi
 await test('a loader-less scope is never taught to load', () => {
   const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['glob', 'grep'], loadable: [], outputMode: 'return' })
   // The defect this guards: the lesson named a call that cannot succeed in this scope.
-  assert.equal(rendered.includes('ops_load_sdk'), false, 'the unreachable loader is gone')
+  assert.equal(rendered.includes('load_sdk'), false, 'the unreachable loader is gone')
   assert.equal(rendered.includes(LOAD_SECTION_HEADING), false, 'the load section is replaced')
   // The Step 1 prose taught the same entry without naming the loader tool, so its
   // wording must not survive beside a section that says there is no loader.
@@ -333,7 +333,7 @@ await test('a loader-less scope is never taught to load', () => {
 await test('a narrow or read-only surface narrows the lists, never the shipped trajectories', () => {
   // #1062: the renderer substitutes the sandbox tier and, without a loader, the load
   // step. Everything else ships verbatim, so a read-only scope whose pool omits a
-  // write API still reads the shipped `ops_edit_file` trajectory: the surface narrows
+  // write API still reads the shipped `edit_file` trajectory: the surface narrows
   // the lists the scope composes, it does not rewrite the examples. Pinned because the
   // documented limit is deliberate, not an oversight.
   const text = loadBatchingGuidance()
@@ -341,15 +341,15 @@ await test('a narrow or read-only surface narrows the lists, never the shipped t
   const step = narrow.slice(narrow.indexOf('## Step 3 - call what is published'))
   const list = step.slice(0, step.indexOf('\n## '))
   assert.ok(list.includes('`read_files`'), 'the list names what this scope publishes')
-  assert.equal(list.includes('ops_edit_file'), false, 'the composed list omits an unreachable write API')
+  assert.equal(list.includes('edit_file'), false, 'the composed list omits an unreachable write API')
   const trajectory = text.slice(text.indexOf('## Trajectory 3'), text.indexOf('## Trajectory 4'))
-  assert.ok(trajectory.includes('tools.ops_edit_file({'), 'the shipped trajectory is a write example')
+  assert.ok(trajectory.includes('tools.edit_file({'), 'the shipped trajectory is a write example')
   assert.ok(narrow.includes(trajectory), 'the shipped trajectory arrives verbatim')
 })
 
 await test('a scope that publishes nothing says so', () => {
   const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: [], outputMode: 'return' })
-  assert.equal(rendered.includes('ops_load_sdk'), false)
+  assert.equal(rendered.includes('load_sdk'), false)
   assert.ok(rendered.includes('publishes no OPS API and no loader'), 'the empty surface is stated')
   assert.equal(rendered.includes('## Step 3 - call what is published'), false, 'no resident list is invented')
 })
@@ -361,11 +361,11 @@ await test('the replacement survives a resident list that names the loader', () 
 })
 
 await test('a drifted file keeps its structure when the anchor is gone', () => {
-  const drifted = '# Batch tool calls\n\nintro\n## Step 1 - split by dependency\nbody mentions ops_load_sdk once\n'
+  const drifted = '# Batch tool calls\n\nintro\n## Step 1 - split by dependency\nbody mentions load_sdk once\n'
   const out = renderBatchingGuidance(drifted, { loader: false, resident: ['glob'], loadable: [], outputMode: 'return' })
   assert.ok(out.startsWith('# Batch tool calls'), 'the H1 stays first')
   assert.ok(out.indexOf('call what is published') < out.indexOf('## Step 1'), 'the step precedes the first section')
-  assert.equal(out.includes('ops_load_sdk'), false, 'no unreachable mention survives')
+  assert.equal(out.includes('load_sdk'), false, 'no unreachable mention survives')
 })
 
 await test('a renamed load section does not survive beside its replacement', () => {
@@ -381,10 +381,10 @@ await test('a renamed load section does not survive beside its replacement', () 
 await test('a fenced example that teaches loading is dropped whole', () => {
   // Deleting one line inside a fence would leave a half example that calls a name the
   // scope cannot reach, so the whole block goes with it.
-  const drifted = '# Batch tool calls\n\nintro\n```js\nconst sdk = await tools.ops_load_sdk({ tools: ["edit_file"] })\nawait sdk.ops_edit_file({ path: "a" })\n```\n## Step 1 - split\nbody\n'
+  const drifted = '# Batch tool calls\n\nintro\n```js\nconst sdk = await tools.load_sdk({ tools: ["edit_file"] })\nawait sdk.edit_file({ path: "a" })\n```\n## Step 1 - split\nbody\n'
   const out = renderBatchingGuidance(drifted, { loader: false, resident: ['glob'], loadable: [], outputMode: 'return' })
-  assert.equal(out.includes('sdk.ops_edit_file'), false, 'the dangling call does not survive')
-  assert.equal(out.includes('ops_load_sdk'), false, 'the load call does not survive')
+  assert.equal(out.includes('sdk.edit_file'), false, 'the dangling call does not survive')
+  assert.equal(out.includes('load_sdk'), false, 'the load call does not survive')
   assert.equal((out.match(/```/g) ?? []).length, 0, 'no half-open fence is left behind')
 })
 
@@ -432,7 +432,7 @@ await test('a loader-less scope whose only file API is inspect states the paths 
   assert.ok(rendered.includes('`inspect_local_file`'), 'the resident reader is listed')
   assert.match(rendered, /rejects directories/, 'the directory rejection is stated')
   assert.match(rendered, /concrete file paths/, 'the exact-path requirement is stated')
-  assert.equal(rendered.includes('ops_load_sdk'), false, 'the loader stays gone')
+  assert.equal(rendered.includes('load_sdk'), false, 'the loader stays gone')
 })
 
 await test('the path statement stays silent while a listing or search API is published', () => {
@@ -454,7 +454,7 @@ await test('a scope with the directory API is taught to choose a tool, not to lo
   // call at once, and the model would have no rule for choosing between them.
   assert.equal(rendered.includes('## Step 3 - call what is published'), false, 'the direct-call step is not rendered')
   assert.equal(rendered.includes('## Step 3 - what this scope publishes'), false, 'the empty-surface step is not rendered')
-  assert.equal(rendered.includes('ops_load_sdk'), false, 'the loader stays unreachable')
+  assert.equal(rendered.includes('load_sdk'), false, 'the loader stays unreachable')
 })
 
 await test('a scope without the directory API is never told to choose a tool', () => {

@@ -220,7 +220,7 @@ export interface ExecutorChoice {
   readonly path: string
 }
 
-/** The mode sections that publish ops_bash and therefore own `bashPath`. */
+/** The mode sections that publish bash and therefore own `bashPath`. */
 export const EXECUTOR_SECTIONS = Object.freeze(['minimal', 'standard', 'ptc', 'cordis'] as const)
 
 /** One `bashPath` the saved config already carries, mode or custom preset. */

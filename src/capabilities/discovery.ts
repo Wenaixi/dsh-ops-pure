@@ -23,7 +23,7 @@ export const DISCOVERY_TERMS = Object.freeze({
 export const DISCOVERY_PARAMETERS: ParameterSchema = {
   type: 'object', additionalProperties: false, required: ['query'],
   properties: {
-    query: { type: 'string', description: 'Capability or select:exact_tool_name (for example select:ops_stat or select:acme_lookup); 1-512 characters.' },
+    query: { type: 'string', description: 'Capability or select:exact_tool_name (for example select:stat or select:acme_lookup); 1-512 characters.' },
     max_results: { type: 'integer', default: 3, description: '1-5; default 3, capped by config.' },
   },
 }
