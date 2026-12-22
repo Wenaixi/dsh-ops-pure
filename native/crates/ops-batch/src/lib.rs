@@ -507,7 +507,7 @@ mod tests {
             let quoted = stored["id"].as_str().expect("reference id").to_owned();
             let via_ref = request(
                 root,
-                json!({ "action": "plan", "operations_ref": quoted }),
+                json!({ "action": "plan", "operationsRef": quoted }),
                 true,
                 Vec::new(),
             );
