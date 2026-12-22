@@ -144,6 +144,11 @@ export function profileCommand(operation: ProfileOperation, { profile, dshCli, d
     if (!command) {
       if (process.platform === 'win32') {
         command = desktopCliCandidates().find(file => fs.existsSync(file))
+      } else {
+        // POSIX 上没有 dsh.cmd/cmd.exe：未显式传 --dsh-cli 时从 PATH 找到可执行的 dsh，
+        // 转为绝对路径后再交给 preflightCli；显式裸名仍拒绝，避免当前目录劫持。
+        const searchPath = (process.env.PATH ?? '/usr/bin:/bin').split(path.delimiter).filter(Boolean)
+        command = searchPath.map(directory => path.resolve(directory, 'dsh')).find(file => cliFileAvailable(file))
       }
       if (!command) throw new Error('Official CLI not found. Pass --dsh-cli <absolute path> to an available DSH CLI.')
     }

@@ -13,7 +13,7 @@ import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { assert, test, report, withTempDir, waitFor } from './lib/harness.mjs'
-import { definitionsOf, isOwnedToolName, lookupOf } from './lib/tools-service.mjs'
+import { definitionsOf, isOwnedDefinition, lookupOf } from './lib/tools-service.mjs'
 process.env.DSH_OPS_LEGACY_ROWS = '1'
 requireWorker('mode-contract-audit')
 const official = ['read', 'glob', 'grep', 'edit', 'read_image']
@@ -85,10 +85,10 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
             } else {
               // hideOfficialTools defaults on: the replaced file tools leave the
               // admission set and the SDK; mutation and image tools stay.
-              for (const name of ['read', 'glob', 'grep']) {
-                assert.equal(admitted.includes(name), false, `${name} must be hidden`)
-                assert.doesNotMatch(sdk, new RegExp('(?:^|\\n)\\s*' + name + ':', 'u'), `${name} must leave the SDK`)
-              }
+            for (const name of ['read']) {
+              assert.equal(admitted.includes(name), false, `${name} must be hidden`)
+              assert.doesNotMatch(sdk, new RegExp('(?:^|\\n)\\s*' + name + ':', 'u'), `${name} must leave the SDK`)
+            }
               for (const name of ['edit', 'read_image']) assert.ok(admitted.includes(name), `${name} stays`)
               assert.ok(sdk.includes('inspect_local_file:'))
             }
@@ -125,7 +125,7 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
           assert.match(next.sdk, /paths \(default\): string\[\]/u)
           assert.match(next.sdk, /files_with_matches: \{path\}\[\]/u)
           const value = await run("const kind = typeof tools.glob; return {kind, ops: await tools.glob({pattern:['*.txt'],outputMode:'paths'})};")
-          assert.equal(value.kind, 'undefined', 'the replaced official glob binding is gone from the SDK')
+          assert.equal(value.kind, 'function', 'the identity replacement publishes the OPS glob binding')
           assert.equal(value.ops.status, 'completed')
           assert.ok(value.ops.data.items.some(file => file.endsWith('note.txt')))
           // The kept names stay present in the program bindings, not only in the
@@ -140,7 +140,8 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
         const step = await prepareStep(ctx, agent)
         try {
           const admitted = definitionsOf(ctx.tools, agent, step.toolSet).map(tool => tool.name)
-          assert.equal(admitted.some(isOwnedToolName), false)
+          const admittedDefinitions = definitionsOf(ctx.tools, agent, step.toolSet)
+          assert.equal(admittedDefinitions.some(isOwnedDefinition), false, 'no OPS publication survives the row')
           for (const name of official) assert.ok(admitted.includes(name))
         } finally { step.dispose() }
       }

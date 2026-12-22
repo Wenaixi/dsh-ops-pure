@@ -26,9 +26,12 @@ const harness = pathToFileURL(path.join(PACKAGE_ROOT, 'test', 'lib', 'harness.mj
  * @returns {{status: number|null, stdout: string, stderr: string}} the process facts.
  */
 function runFixture(source, env = {}) {
+  // 外层门禁可能带着 DSH_OPS_REQUIRE_RUNTIME=1；夹具默认必须是宽松环境，
+  // 否则“正常跳过”的断言会在全量运行时变成失败。显式 env 仍可覆盖。
+  const { DSH_OPS_REQUIRE_RUNTIME: _outerStrict, ...inherited } = process.env
   const result = spawnSync(process.execPath, ['--input-type=module', '--eval', source], {
     encoding: 'utf8',
-    env: { ...process.env, ...env },
+    env: { ...inherited, ...env },
     timeout: 60_000,
   })
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }

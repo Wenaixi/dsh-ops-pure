@@ -41,7 +41,8 @@ await test('discovery-entry schema has a reproducible pinned token measurement, 
   const wire = JSON.stringify([{ name: publicToolName('discover_tools'), description: DISCOVERY_DESCRIPTION, parameters: DISCOVERY_PARAMETERS }])
   const tokens = getEncoding('cl100k_base').encode(wire).length
   console.log(`  discovery schema: ${tokens} cl100k_base tokens, ${Buffer.byteLength(wire)} UTF-8 bytes; js-tiktoken 1.0.21; compact JSON name/description/parameters; not provider billing or the whole OPS surface`)
-  assert.equal(tokens, 114)
+  // 裸名化去掉 ops_ 前缀后，discover_tools 的固定 schema 从 114 tokens / 511 bytes 降为 111 / 503。
+  assert.equal(tokens, 111)
 })
 await test('scoped file cancellation aborts active workers and disposal waits for their completion', () => withTempDir('discovery-cancel', async dir => {
   let spawned, complete

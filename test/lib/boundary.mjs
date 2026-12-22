@@ -22,9 +22,17 @@ import path from 'node:path'
 
 import { PACKAGE_ROOT, skipSuite } from './harness.mjs'
 
-/** The worker under test, resolved the way `test/ptc.test.mjs` resolves it. */
+/**
+ * The worker under test: an explicit override wins, then the staged runtime the
+ * product actually loads, then a local native build. Preferring the staged
+ * runtime keeps fixtures on the same binary the mode rows resolve; a checkout
+ * that only built `native/target/release` still works.
+ */
+const workerFile = process.platform === 'win32' ? 'dsh-ops-worker.exe' : 'dsh-ops-worker'
 export const WORKER = process.env.DSH_OPS_WORKER_BIN
-  ?? path.resolve(PACKAGE_ROOT, 'native', 'target', 'release', process.platform === 'win32' ? 'dsh-ops-worker.exe' : 'dsh-ops-worker')
+  ?? [path.resolve(PACKAGE_ROOT, 'runtime', `${process.platform}-${process.arch}`, workerFile),
+    path.resolve(PACKAGE_ROOT, 'native', 'target', 'release', workerFile)].find(file => fs.existsSync(file))
+  ?? path.resolve(PACKAGE_ROOT, 'native', 'target', 'release', workerFile)
 
 /**
  * Refuse to run at all without the native worker, visibly.

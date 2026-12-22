@@ -15,6 +15,7 @@ import { apply } from '../lib/index.js'
 import { publicToolName } from '../lib/policy.js'
 import { bootHost, shutdown, scopedToolNames } from './lib/host.mjs'
 import { assert, test, report, waitAbsent, waitFor, withTempDir } from './lib/harness.mjs'
+import { WORKER } from './lib/boundary.mjs'
 
 const MODES = ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']
 
@@ -62,7 +63,9 @@ await test('a disabled preset publishes no alwaysLoaded capability even when the
     await ctx.serial('agent/created', { agent })
     return { ctx, agent }
   }
-  const discovery = { binaryPath: process.execPath, required: true, allowedTools: ['stat'], alwaysLoaded: ['stat'] }
+  // 共享文件运行时按 agent 作用域复用：discovery 与模式行必须指向同一个 worker，
+  // 否则两个不同二进制会在同一作用域报 “Conflicting shared file runtime configuration”。
+  const discovery = { binaryPath: WORKER, required: true, allowedTools: ['stat'], alwaysLoaded: ['stat'] }
   const disabled = await mount({
     global: { dynamicTools: true },
     discovery,

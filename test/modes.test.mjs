@@ -84,9 +84,10 @@ async function boot() {
 await test('replacement targets map each mode to the tools it hides, platform by platform', () => {
   const win = replacementTargets('standard', 'win32', true)
   assert.equal(win.get('read'), publicToolName('inspect_local_file'))
-  // 裸名化后 glob/grep 与官方同名，但仍是 OPS 替换：必须隐藏官方源并发布自家同名工具。
-  assert.equal(win.get('glob'), publicToolName('glob'))
-  assert.equal(win.get('grep'), publicToolName('grep'))
+  // glob and grep map to themselves, and an identity replacement is skipped:
+  // 同名遮蔽由 agent 作用域注册完成，不进入替换目标。
+  assert.equal(win.has('glob'), false, 'an identity replacement is not a target')
+  assert.equal(win.has('grep'), false, 'an identity replacement is not a target')
   assert.equal(win.get('pwsh'), BASH_TOOL)
   assert.equal(win.get('pwsh_persistent'), BASH_TOOL)
   assert.equal(replacementTargets('standard', 'win32').has('pwsh'), false, 'default Bash publication does not replace PowerShell')
@@ -100,10 +101,10 @@ await test('replacement targets map each mode to the tools it hides, platform by
   // PTC plans contribute their file targets now; whether a name is actually
   // hidden is decided per activation by the publisher accessor.
   const ptcWin = replacementTargets('ptc', 'win32', true)
-  assert.deepEqual([...ptcWin.keys()].sort(), ['glob', 'grep', 'pwsh', 'pwsh_persistent', 'read'].sort())
+  assert.deepEqual([...ptcWin.keys()].sort(), ['pwsh', 'pwsh_persistent', 'read'].sort())
   assert.equal(ptcWin.get('pwsh'), BASH_TOOL)
-  assert.deepEqual([...replacementTargets('ops-ptc', 'win32', true).keys()].sort(), ['glob', 'grep', 'read'].sort(), 'ops-ptc publishes no Bash')
-  for (const mode of ['ptc', 'ops-ptc']) assert.deepEqual([...replacementTargets(mode, 'linux', true).keys()].sort(), ['glob', 'grep', 'read'].sort(), mode)
+  assert.deepEqual([...replacementTargets('ops-ptc', 'win32', true).keys()].sort(), ['read'].sort(), 'ops-ptc publishes no Bash')
+  for (const mode of ['ptc', 'ops-ptc']) assert.deepEqual([...replacementTargets(mode, 'linux', true).keys()].sort(), ['read'].sort(), mode)
   assert.deepEqual(residentTools('standard'), RESIDENT)
   assert.deepEqual(residentTools('cordis'), RESIDENT)
   assert.deepEqual(residentTools('minimal'), [])

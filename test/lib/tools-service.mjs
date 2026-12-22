@@ -19,9 +19,10 @@
  * @module dsh-ops/test/tools-service
  */
 import { projectToolSchema } from '@deepseek-ai/dsh-tools'
-import { toolConditionalDefinitions, toolDefinitions, toolExecutable, toolLookup } from '../../lib/adapter/dsh/tools-compat.js'
+import { toolConditionalDefinitions, toolDefinitions, toolExecutable, toolLookup, toolRegistered } from '../../lib/adapter/dsh/tools-compat.js'
 import { CAPABILITIES } from '../../lib/capabilities/registry.js'
 import { publicToolName } from '../../lib/policy.js'
+import { publicationAdmission } from '../../lib/publication/registrar.js'
 import { registryDefinitions } from './host.mjs'
 
 /**
@@ -49,6 +50,18 @@ export const OWNED_TOOL_NAMES = Object.freeze(new Set([
  */
 export function isOwnedToolName(name) {
   return OWNED_TOOL_NAMES.has(name)
+}
+
+/**
+ * Whether one definition is published by this package, by publication identity
+ * rather than by name. After the bare-name rename `glob`/`grep` are both the
+ * official and the OPS name, so a name check cannot tell a restored official
+ * tool from an OPS replacement; the registrar's admission mark can.
+ * @param {object | undefined} definition - one tool definition.
+ * @returns {boolean} true when this package published it.
+ */
+export function isOwnedDefinition(definition) {
+  return definition !== undefined && publicationAdmission(definition) !== undefined
 }
 
 /**
@@ -128,6 +141,20 @@ export function executableOf(tools, name, scope, stepOrSet) {
  */
 export function lookupOf(tools, name, scope) {
   return toolLookup(tools, name, scope)
+}
+
+/**
+ * Look up one *registered* definition across Native and PTC scopes, ignoring
+ * the synchronous admission predicate. Use this to wait for a row to attach:
+ * a PTC conditional tool is registered before any model step can admit it, so
+ * an admission-gated lookup would never observe the attachment.
+ * @param {unknown} tools - the host tools service.
+ * @param {string} name - the tool name.
+ * @param {unknown} [scope] - the viewing scope.
+ * @returns {object | undefined} the registered definition.
+ */
+export function registeredOf(tools, name, scope) {
+  return toolRegistered(tools, name, scope)
 }
 
 /** The stable service behind Cordis's per-context proxy. */

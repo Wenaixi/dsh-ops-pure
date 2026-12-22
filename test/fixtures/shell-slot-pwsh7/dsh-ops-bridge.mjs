@@ -246,10 +246,11 @@ export function toolNameFacts(tools, agent, previousDeny = []) {
 export function bridgeDenyNames(facts) {
   const { names } = facts
   const deny = []
-  if (names.has('ops_inspect_local_file') && names.has('read')) deny.push('read')
-  if (names.has('ops_glob') && names.has('glob')) deny.push('glob')
-  if (names.has('ops_grep') && names.has('grep')) deny.push('grep')
-  if (names.has('ops_bash')) {
+  // 裸名化后 OPS 工具与官方同名；仍兼容旧前缀，第三方 bridge 不必随版本二选一。
+  const counterpart = (name) => names.has(name) || names.has(`ops_${name}`)
+  if (counterpart('inspect_local_file') && names.has('read')) deny.push('read')
+  // glob/grep 是恒等替换：同名遮蔽而非隐藏，bridge 不得 deny，否则官方唯一入口也会消失。
+  if (counterpart('bash')) {
     if (names.has('bash')) deny.push('bash')
     // Compatibility would otherwise expose both PowerShell tools beside ops_bash; keep
     // the ordinary `pwsh` and remove the persistent duplicate.

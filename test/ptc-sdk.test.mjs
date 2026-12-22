@@ -21,7 +21,7 @@ import { resolvePtcConfig } from '../lib/config.js'
 import { sdkDefinition, requestedApis } from '../lib/ptc/sdk.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
 import { inspectPresentation } from '../lib/presentation.js'
-import { executableOf, isOwnedToolName, isRegistryHost, lookupOf, schemasOf } from './lib/tools-service.mjs'
+import { executableOf, isOwnedToolName, isRegistryHost, lookupOf, registeredOf, schemasOf } from './lib/tools-service.mjs'
 const ptc = legacyComponent(ptcModule)
 requireWorker('ptc-sdk')
 let serial = 0
@@ -54,7 +54,7 @@ async function setup(root, { native = false, config = {}, real = false, catalog 
     await value.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { value.lift = selectExecutor(inner, mode) } })
     agents.push(value)
     await ctx.serial('agent/created', { agent: value })
-    await waitFor(() => lookupOf(ctx.tools, catalog ? 'discover_tool' : 'load_sdk', value) !== undefined, { what: 'the PTC row has attached stable scoped definitions' })
+    await waitFor(() => registeredOf(ctx.tools, catalog ? 'discover_tool' : 'load_sdk', value) !== undefined, { what: 'the PTC row has attached stable scoped definitions' })
     return value
   }
   return { ctx, component, agent, mountFile }
@@ -387,7 +387,7 @@ await test('ops-ptc publishes only the JSON directory and tool info, then admits
       // is registered from the Native runtime definition, not from the PTC projection contract,
       // so the registry entry is the oracle: answering from the projection would describe a
       // tool the model never mounts.
-      const mounted = lookupOf(ctx.get('tools'), publicToolName('stat'), owner)
+      const mounted = registeredOf(ctx.get('tools'), publicToolName('stat'), owner)
       assert.ok(mounted, 'the stat tool is mounted in this scope')
       assert.equal(receipt.info.data?.description, mounted.description)
       assert.equal(receipt.selected.status, 'completed', JSON.stringify(receipt.selected))

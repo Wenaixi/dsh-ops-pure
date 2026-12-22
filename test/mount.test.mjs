@@ -12,7 +12,7 @@ import { applyComponent } from '../lib/index.js'
 import * as ptc from '../lib/ptc/index.js'
 import { resolveWorker } from '../lib/ptc/runtime.js'
 import { PACKAGE_ROOT, assert, report, skipSuite, test, waitFor, withTempDir } from './lib/harness.mjs'
-import { executableOf, lookupOf, schemasOf } from './lib/tools-service.mjs'
+import { executableOf, lookupOf, registeredOf, schemasOf } from './lib/tools-service.mjs'
 import { bootHost, callTool, mountPlugin, mountScopedToolPlugin, preExecute, publicToolNames,
   registryHasOwnRegister, registryNames, renderSections, scopedToolNames,
   shutdown } from './lib/host.mjs'
@@ -144,7 +144,9 @@ await test('PTC batch/result mount only in pure PTC scopes and withdraw on prese
       const step = await prepareStep(ctx, native)
       try { assert.equal(Boolean(executableOf(ctx.get('tools'), name, native, step.toolSet)), false) } finally { step.dispose() }
     }
-    const stale = lookupOf(ctx.get('tools'), 'result', pure)
+    // 这里要的是“已登记的旧句柄”，不是当前可见性：切换执行器后旧句柄仍应存在，
+    // 但调用必须被身份校验拒绝。准入式 lookupOf 在条件未满足时返回 undefined。
+    const stale = registeredOf(ctx.get('tools'), 'result', pure)
     lift(); selectExecutor(pure.ctx, 'native')
     const restored = await prepareStep(ctx, pure)
     try { assert.equal(Boolean(executableOf(ctx.get('tools'), 'result', pure, restored.toolSet)), false) } finally { restored.dispose() }

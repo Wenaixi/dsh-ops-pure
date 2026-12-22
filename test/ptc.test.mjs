@@ -27,7 +27,7 @@ import { invoke } from '../lib/ptc/worker.js'
 import { invoke as invokeFile } from '../lib/file/worker.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
 import { isPresentationProbe } from '../lib/presentation.js'
-import { executableOf, isRegistryHost, lookupOf, schemasOf } from './lib/tools-service.mjs'
+import { executableOf, isRegistryHost, lookupOf, registeredOf, schemasOf } from './lib/tools-service.mjs'
 const ptc = legacyComponent(ptcModule)
 /**
  * `npm run build:ptc` builds a host binary into `native/target/release`, but a
@@ -247,7 +247,7 @@ try {
       if (presentation) await agent.ctx.plugin({ inject: ['tools','systemPrompt'], apply(inner) { agent.executorContext = inner; agent.liftPresentation = selectExecutor(inner, presentation) } })
       live.push(agent)
       await ctx.serial('agent/created', {agent})
-      await waitFor(() => lookupOf(ctx.get('tools'), 'load_sdk', agent) !== undefined, { what: 'the PTC row attaches each scoped definition' })
+      await waitFor(() => registeredOf(ctx.get('tools'), 'load_sdk', agent) !== undefined, { what: 'the PTC row attaches each scoped definition' })
       return agent
     }
     const pure = await makeAgent('pure', 'ptc'), native = await makeAgent('native', 'native', pure)

@@ -128,9 +128,10 @@ export function publicationScopeCount(ctx: Context): number {
  * Same-layer foreign insertion still fails at the host's duplicate check before
  * tools/change; transparent takeover of that case is deliberately unsupported.
  */
-export async function acquire(ctx: Context, scope: object | undefined, name: string, canonical: Canonical): Promise<PublicationLease> {
+export async function acquire(ctx: Context, scope: object | undefined, name: string, canonical: Canonical, options: { shadowSource?: boolean } = {}): Promise<PublicationLease> {
   const { scopeOf, scopeChainOf } = await loadScopes()
   scopeChainOfCached = scopeChainOf
+  const shadowSource = options.shadowSource === true
   ctx.fiber.assertActive()
   if (scopeOf(ctx) !== scope) throw new Error('Publication scope must match its registration context')
   const root = rootOf(ctx)
@@ -145,9 +146,9 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   // restrictions between the source owner and the consuming agent.
   for (const ancestor of [...scopeChainOf(scope).slice(1), undefined]) {
     if (ancestor === scope) continue
-    const source = scopes?.get(ancestor)?.get(name)
-    if (!source) continue
-    if (source.canonical !== canonical) throw new Error('Conflicting canonical publication definition')
+      const source = scopes?.get(ancestor)?.get(name)
+      if (!source) continue
+      if (source.canonical !== canonical) throw new Error('Conflicting canonical publication definition')
     const lease = source.lease(source.owner)
     ctx.effect(() => () => lease.dispose())
     return lease
@@ -206,6 +207,8 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     undo?.()
   }
   const sourceExists = () => {
+    // 恒等替换（glob/grep 与宿主同名）由作用域注册遮蔽官方源，而不是被它退休。
+    if (shadowSource) return false
     // Scan each ancestor independently: a child restriction cannot hide its source.
     for (const ancestor of [...scopeChainOf(scope), undefined]) {
       if (definitionsOf(ancestor).some(candidate => candidate.name === name && !owned.has(candidate))) return true
