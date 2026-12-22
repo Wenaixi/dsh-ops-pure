@@ -5,7 +5,7 @@ The complete install, update and remove flow, plus every option of the command-l
 Before replacing a running installation, read [Upgrade and uninstall safely](upgrading.md)
 for stopping the host, registry-policy failures and the migration checklist.
 
-## 0.1.0 release line and component defaults
+## 0.2.0 release line and component defaults
 
 Native file paths (including copy/move destinations), omitted search paths and Bash's default or
 relative `workdir` follow the live `workingDirectory` service. Each call resolves its base once;
@@ -154,7 +154,7 @@ refused — and the manifest gate fails if one appears. See
 
 ### Host compatibility and display metadata
 
-This 0.1.0 release declares the whole-line range `>=0.3.0-0 <=0.3.99` in `engines.dsh` and the DSH peer dependency (the `-0` lower bound admits the 0.3.0 prerelease line). Every host below 0.3.0 and every version above 0.3.99 is refused. The development host APIs and dependencies are the ones pinned in `package.json`. Version-range tests check metadata, not runtime coverage of unmeasured releases. Discovery and PTC definitions remain stable while the host captures each step's admitted tool set; selections commit at step end and cannot expand the current request. The live working-directory service is required, with no session-header execution fallback.
+This 0.2.0 release declares the whole-line range `>=0.3.0-0 <=0.3.99` in `engines.dsh` and the DSH peer dependency (the `-0` lower bound admits the 0.3.0 prerelease line). Every host below 0.3.0 and every version above 0.3.99 is refused. The development host APIs and dependencies are the ones pinned in `package.json`. Version-range tests check metadata, not runtime coverage of unmeasured releases. Discovery and PTC definitions remain stable while the host captures each step's admitted tool set; selections commit at step end and cannot expand the current request. The live working-directory service is required, with no session-header execution fallback.
 
 The bundle icon comes from the root manifest. Each component exports its own
 `dsh-ops/<component>/icon` and `locale/*.json`; DSH 0.2.1 does not use a component's

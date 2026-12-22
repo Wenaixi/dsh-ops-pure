@@ -13,6 +13,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Changed
 
 - **OPS 搜索工具的公共名唯一化**：`glob`/`grep` 的公共名改为 `glob_files`/`grep_files`（原始 API 名与参数名不变，仍无 `ops_` 前缀）。裸名化后它们与宿主官方工具完全同名，而宿主对同名条件注册保留“已登记未准入”的第三态：PTC 行未激活时仍会遮住 Native 子作用域继承的官方 provider，官方工具也无法在不误遮自家同名工具的前提下被隐藏。唯一公共名恢复了普通替换的全部语义：官方 `glob`/`grep` 可被正确隐藏与恢复，子作用域继承不再受父级 PTC 行影响。`publicToolName` 的映射是唯一事实来源，测试与文档均经它派生。
@@ -226,5 +228,6 @@
   配置热更新改/恢复后转储同步、服务不中断；卸载后插件段消失、补丁层无残留。
   隔离实例已删除。
 
-[Unreleased]: https://github.com/Wenaixi/dsh-ops-pure/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Wenaixi/dsh-ops-pure/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Wenaixi/dsh-ops-pure/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Wenaixi/dsh-ops-pure/releases/tag/v0.1.0
