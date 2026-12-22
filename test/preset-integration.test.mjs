@@ -303,7 +303,9 @@ await test('native custom preset keeps its exact visible tool snapshot across th
     await waitFor(async () => (await names(own)).includes(publicToolName('inspect_local_file')))
     // Snapshot pinned 2026-11-19 (#988): identical before and after the diagnostics
     // fix, so a PTC-side change cannot quietly re-shape the Native surface.
-    assert.deepEqual(await names(own), ['glob', 'grep', publicToolName('inspect_local_file'), 'read', publicToolName('status')])
+    // 唯一公共名后 OPS 的搜索工具真正发布出来；此前同名会被 registrar 退休，快照里根本没有它们。
+    assert.deepEqual(await names(own), ['glob', publicToolName('glob'), 'grep', publicToolName('grep'),
+      publicToolName('inspect_local_file'), 'read', publicToolName('status')])
     const d = await diagnose(ctx, own)
     assert.equal(d.state, 'ready', JSON.stringify(d.issues))
   } finally { await shutdown(ctx) }

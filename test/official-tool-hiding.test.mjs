@@ -4,6 +4,7 @@ import { parse } from 'yaml'
 import { Context } from '@deepseek-ai/cordis'
 import { ConfigError, resolveHidingConfig } from '../lib/config.js'
 import { OFFICIAL_REPLACEMENTS, platformSurface } from '../lib/official-tool-catalog.js'
+import { publicToolName } from '../lib/policy.js'
 import { Config } from '../lib/components/hide-official/index.js'
 import { assert, PACKAGE_NAME, PACKAGE_ROOT, report, test } from './lib/harness.mjs'
 import { officialToolHidingMountChecks } from './lib/official-tool-hiding.mjs'
@@ -70,7 +71,7 @@ await test('the merged row declares per-preset replacement preferences without a
   }
 })
 await test('only reviewed read workflows have mappings; mutation and transport tools do not', () => {
-  assert.deepEqual(OFFICIAL_REPLACEMENTS, { read: 'inspect_local_file', glob: 'glob', grep: 'grep' })
+  assert.deepEqual(OFFICIAL_REPLACEMENTS, { read: 'inspect_local_file', glob: publicToolName('glob'), grep: publicToolName('grep') })
   assert.ok(Object.isFrozen(OFFICIAL_REPLACEMENTS))
 })
 await test('both component references list the reviewed mappings and explain deliberate workflow differences', () => {

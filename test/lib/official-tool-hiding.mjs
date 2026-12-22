@@ -201,8 +201,9 @@ export async function officialToolHidingMountChecks() {
           assert.equal(ctx.tools.get(name, agent), undefined)
           assert.ok(registryNames(ctx).includes(name))
         }
-        // glob/grep map to themselves, so they stay visible even when selected.
-        for (const name of ['glob', 'grep']) assert.ok(names.includes(name))
+        // OPS 搜索工具使用唯一公共名：官方同名工具被隐藏，OPS 版本可见。
+        for (const name of ['glob', 'grep']) assert.equal(names.includes(name), false)
+        for (const name of [publicToolName('glob'), publicToolName('grep')]) assert.ok(names.includes(name))
         assert.ok(names.includes(retained)); assert.ok(names.includes('foreign'))
         const assembly = await assemble(ctx, agent)
         assert.deepEqual(assembly.tools.map(s => s.name).sort(), names)
@@ -710,8 +711,9 @@ export async function officialToolHidingMountChecks() {
       const names = (await assemble(ctx, agent)).tools.map(schema => schema.name)
       assert.ok(names.includes('read'))
       assert.ok(names.includes('grep'))
-      // glob maps to itself, so selecting it still hides nothing.
-      assert.ok(names.includes('glob'))
+      // 选中 glob 后官方同名工具被隐藏，OPS 的 glob_files 可见。
+      assert.equal(names.includes('glob'), false)
+      assert.ok(names.includes(publicToolName('glob')))
       assert.equal((await execute(ctx, agent, 'read')).isError, false)
     } finally { await shutdown(ctx) }
   })

@@ -275,8 +275,8 @@ assembled prompt and leaves one note naming the executable OPS replacement (#983
 | Official tool | OPS alternative | Reviewed purpose |
 | --- | --- | --- |
 | `read` | `inspect_local_file` | Bounded local UTF-8 text reading; optional hex view |
-| `glob` | `glob` | Bounded regular-file path search |
-| `grep` | `grep` | Bounded UTF-8 content search |
+| `glob` | `glob_files` | Bounded regular-file path search |
+| `grep` | `grep_files` | Bounded UTF-8 content search |
 <!-- hide-official-scope:end -->
 
 - **read:** both use 1-based line offsets and bounded limits. OPS additionally offers hex viewing, returns revision and paging information, and uses its local-file permission and credential fences. This selection does not replace `read_image`, attachments, directories, or non-local filesystem providers.
