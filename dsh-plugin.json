@@ -3,7 +3,7 @@
   "manifestVersion": "0.15",
   "id": "dsh-ops.native",
   "name": "@wenaixi/dsh-ops-pure",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "facets": {
     "host": {
@@ -143,8 +143,8 @@
         "tools": [
           "bash",
           "inspect_local_file",
-    "glob_files",
-    "grep_files",
+          "glob_files",
+          "grep_files",
           "read_files",
           "result",
           "replace",
