@@ -21,7 +21,7 @@ jobs:
         include:
           - { runner: windows-latest, target: win32-x64, triple: x86_64-pc-windows-msvc }
           - { runner: ubuntu-24.04, target: linux-x64, triple: x86_64-unknown-linux-musl }
-          - { runner: macos-latest, target: darwin-arm64, triple: aarch64-apple-darwin }
+          - { runner: macos-15, target: darwin-arm64, triple: aarch64-apple-darwin }
           - { runner: macos-15-intel, target: darwin-x64, triple: x86_64-apple-darwin }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
