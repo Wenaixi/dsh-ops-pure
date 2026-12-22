@@ -21,7 +21,7 @@ jobs:
       matrix:
         include:
           - { runner: ubuntu-24.04, target: linux-x64, timeout: 20, worker_target: x86_64-unknown-linux-musl }
-          - { runner: macos-latest, target: darwin-arm64, timeout: 20 }
+          - { runner: macos-14, target: darwin-arm64, timeout: 20 }
           - { runner: macos-15-intel, target: darwin-x64, timeout: 30 }
           - { runner: windows-latest, target: win32-x64, timeout: 30 }
     runs-on: ${{ matrix.runner }}
