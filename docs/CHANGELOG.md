@@ -21,8 +21,9 @@
 - **Cordis peer 统一为 `^4.2.0`**：此前的枚举 `4.2.0-alpha.1 || 4.2.0-alpha.2 || 4.2.0-alpha.4 || ~4.2.0`
   只为本仓特有，其余仓都是 `^4.2.0`；枚举里的 alpha 在 `^4.2.0` 下本就不成立，且 cordis 每发一版都要手工维护。
   `^4.2.0` 覆盖整个稳定 4.x 线、排除预发行，`engines.dsh` 的 `>=0.3.0-0` 下界仍负责排除携带 Cordis 4.1 的宿主。
-- **`react` 补为 peer 依赖 `^19.3.1`**：客户端产物 `lib/client.js` 直接 require `react` 与
-  `react/jsx-runtime`，声明层与其余客户端插件仓对齐；`devDependencies` 不变。
+- **`react` 补为可选 peer 依赖 `^19.3.1`**：客户端产物 `lib/client.js` 直接 require `react` 与
+  `react/jsx-runtime`，声明层与其余客户端插件仓对齐；`peerDependenciesMeta` 标为 optional
+  （由宿主提供），`devDependencies` 不变。
 - **Node 类型声明跟进运行时下界**：`@types/node` 从 `22.20.5` 升到 `^24`，主版本与 `engines.node`
   下界（24.22.3）一致；两份贡献指南同步改述为 Node 24/26 API，`test/node-floor.test.mjs`
   断言类型包主版本等于下界主版本。

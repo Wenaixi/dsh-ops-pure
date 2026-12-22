@@ -78,8 +78,12 @@ await test('the first stop cause wins when timeout and caller cancellation race'
   const execution = definition.start({ command: 'true', timeoutMs: 1 }, { signal: caller.signal })
   const keepAlive = setTimeout(() => {}, 1000)
   // 并发负载下 1ms 计时器与 abort 的先后不可假设；有上限地等待，挂起要变成明确失败。
-  await Promise.race([timeout.promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error('the timeout abort signal never fired')), 5000))])
+  // 兜底计时器必须在竞速结束后清掉，否则它会成为泄漏句柄让套件跑完也不退出。
+  let guard
+  try {
+    await Promise.race([timeout.promise,
+      new Promise((_, reject) => { guard = setTimeout(() => reject(new Error('the timeout abort signal never fired')), 5000) })])
+  } finally { clearTimeout(guard) }
   caller.abort(new Error('later cancellation'))
   finished.resolve({ exitCode: null, signal: 'SIGTERM' })
   const value = await execution.result()

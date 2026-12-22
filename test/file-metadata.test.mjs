@@ -300,7 +300,8 @@ await test('a POSIX ACL comes back entry for entry', async () => {
     if (!SETFACL) {
       // Not installed here; the mode and xattr cases still run. Recorded as a
       // skip, not a pass: a Linux host without acl tools did not verify this.
-      skipCheck('POSIX ACL restore', 'setfacl/getfacl are not installed')
+      // macOS 没有 setfacl（用 chmod +a），这不是运行时缺件；Linux 缺 acl 工具才是。
+      skipCheck('POSIX ACL restore', 'setfacl/getfacl are not installed', ['linux'])
       return
     }
     execFileSync('setfacl', ['-m', 'u:65534:r--', target])

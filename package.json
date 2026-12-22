@@ -229,6 +229,9 @@
     },
     "@deepseek-ai/dsh": {
       "optional": true
+    },
+    "react": {
+      "optional": true
     }
   },
   "devDependencies": {

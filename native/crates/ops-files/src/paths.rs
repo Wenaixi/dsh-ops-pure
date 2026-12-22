@@ -305,6 +305,9 @@ pub fn copy(
     let (dd, dn) = parent(root, dest)?;
     copy_node(&sd, &sn, &dd, &dn, dest, request, 0, &mut 0)
 }
+// 递归复制要携带源/目标句柄、路径、请求、深度与已访问计数，拆结构体只会把参数搬进字段；
+// 与 ops-files/file_output.rs 等同类递归函数一致，显式保留 allow。
+#[allow(clippy::too_many_arguments)]
 fn copy_node(
     sd: &Dir,
     sn: &str,

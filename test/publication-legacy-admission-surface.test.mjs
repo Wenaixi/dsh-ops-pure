@@ -21,6 +21,8 @@ await test('a registered-but-unadmitted tool stays out of the legacy tooling tab
   const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ops-legacy-admission-'))
   const fakeWorker = path.join(fixtureDir, 'publish-only-worker.exe')
   fs.writeFileSync(fakeWorker, 'publish-only fixture')
+  // POSIX 的 worker 解析会拒绝没有执行位的文件；该夹具从不执行 worker，只模拟发布面。
+  if (process.platform !== 'win32') fs.chmodSync(fakeWorker, 0o755)
   process.env.DSH_OPS_WORKER_BIN = fakeWorker
   try {
     ctx.provide('agents', { list: () => [] })
