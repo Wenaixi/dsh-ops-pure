@@ -5,7 +5,6 @@ import { BASH_TOOL } from '../policy.js'
 export function replacementTargets(files: boolean, hidePwsh: boolean, platform = process.platform): ReadonlyMap<string, string> {
   const targets = new Map<string, string>()
   if (files) for (const [name, replacement] of Object.entries(OFFICIAL_REPLACEMENTS)) {
-    if (name === replacement) continue
     targets.set(name, replacement)
   }
   // PowerShell hiding is an explicit visibility choice, never a Bash publication default.

@@ -61,14 +61,7 @@ export interface ReplacementPublication {
 
 /** Select the official fallback and its counterpart in the same host resolve. */
 export function mountReplacements(root: Context, publication: ReplacementPublication): void {
-  const { id: mode, gate, keepOfficial, ptc } = publication
-  // A same-name pair is not a replacement: the counterpart is the official tool
-  // itself, so its shadow would hide the tool from its own scope and the shadow's
-  // condition would ask about itself instead of a distinct replacement. The
-  // production entry already drops these pairs (`replacementTargets`), but the
-  // controller owns the invariant too: a direct caller must not be able to turn an
-  // official tool into a self-shadow.
-  const targets = new Map([...publication.targets].filter(([official, counterpart]) => official !== counterpart))
+  const { id: mode, targets, gate, keepOfficial, ptc } = publication
   if (targets.size === 0) return
   root.inject(['tools'], async ctx => {
     const tools = ctx.get('tools')
@@ -76,6 +69,10 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     const alpha3 = isAlpha3Tools(tools)
     const { scopeChainOf, bindScopeParent } = await loadScopes()
     const sources = new WeakSet<ToolDefinition>()
+    // 自家发布（含裸名化后与官方同名的 glob/grep）由 registrar 标注准入谓词；
+    // 旧阴影登记由 sources 标记。只有既非官方 source 也非自家的同名定义才是外来注册。
+    const ownDefinition = (definition: ToolDefinition | undefined): boolean =>
+      definition !== undefined && (sources.has(definition) || publicationAdmission(definition) !== undefined)
     const entries = new Map<Agent, Entry>()
     // One line per agent, name and state: mixed states on one agent are normal
     // (a resident read is hidden while glob/grep stay official), and a
@@ -105,7 +102,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       // proves a replacement exists; the value of its admission is not consulted,
       // so loading the SDK cannot change this decision.
       const served = ptc!.servable(agent)
-      const published = toolLookup(tools, counterpart, agent) ?? publishedDefinition(ctx, agent, counterpart)
+      const published = publishedDefinition(ctx, agent, counterpart) ?? toolLookup(tools, counterpart, agent)
       const candidate = served !== undefined && served.has(raw)
       const hidden = candidate && published !== undefined && publicationAdmission(published) !== undefined
       const state = served === undefined ? 'unattached'
@@ -292,7 +289,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
             const source = sourceFor(agent, official, maskCtx.baseGet)
             if (!source) return false
             const current = toolLookup(tools, official, viewer)
-            if (current !== undefined && current !== source) return false
+            if (current !== undefined && current !== source && !ownDefinition(current)) return false
             return true
       }, materialize)
       if (mask && isCurrent(agent, entry)) { entry.hostMask = mask; return }
@@ -314,7 +311,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
             if (!source) continue
             const current = toolLookup(tools, official, agent)
             // Do not shadow or mask a foreign registration in the agent's own scope.
-            if (current !== undefined && current !== source) continue
+            if (current !== undefined && current !== source && !ownDefinition(current)) continue
             if (ptc && Object.hasOwn(RAW_OFFICIAL_REPLACEMENTS, official) && isPtcScopeSync(tools, agent) === true) {
               const { hidden, state } = hiddenByPtc(agent, official, counterpart)
               notePtc(agent, official, state)

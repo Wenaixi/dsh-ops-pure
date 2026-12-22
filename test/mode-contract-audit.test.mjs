@@ -44,7 +44,8 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
       agents.push(agent); await ctx.serial('agent/created', { agent })
       // Each row publishes a different anchor: native files, the typed loader, the
       // typed directory. Waiting for the wrong one would assert on a half-built surface.
-      const anchor = mode === 'standard' ? 'glob' : mode === 'ops-ptc' ? 'discover_tool' : 'load_sdk'
+      // standard 的 glob/grep 裸名后与官方同名，不能用它们等待发布完成；用唯一的 OPS 名。
+      const anchor = mode === 'standard' ? 'inspect_local_file' : mode === 'ops-ptc' ? 'discover_tool' : 'load_sdk'
       if (component) await waitFor(() => lookupOf(ctx.tools, anchor, agent))
       const capture = async stage => {
         const step = await prepareStep(ctx, agent)
@@ -57,7 +58,7 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
             schemaBytes: Buffer.byteLength(JSON.stringify(step.assembly.tools)), direct, admitted })
           assert.doesNotMatch(text, /runtimeVersion|OPS batch-call guidance/u, 'unqueried version and disabled teaching add no text')
           if (mode === 'standard') {
-            for (const name of ['read', 'glob', 'grep']) assert.equal(direct.includes(name), false)
+            assert.equal(direct.includes('read'), false, 'official read is replaced by inspect_local_file')
             for (const name of ['inspect_local_file', 'glob', 'grep', 'edit', 'read_image']) assert.ok(direct.includes(name), name)
           } else {
             assert.deepEqual(direct, ['run_code'])
