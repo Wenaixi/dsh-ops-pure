@@ -7,6 +7,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert, test, report, withTempDir, PACKAGE_ROOT } from './lib/harness.mjs'
+import { publicToolName } from '../lib/policy.js'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import { Context } from '@deepseek-ai/cordis'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
@@ -29,7 +30,7 @@ await test('the shipped guidance is English Markdown with its host-source identi
   assert.equal(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-notice')
   assert.notEqual(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-guidance')
   // A wording or format change is a product change and must bump the revision.
-  assert.equal(BATCHING_GUIDANCE_REVISION, '12')
+  assert.equal(BATCHING_GUIDANCE_REVISION, '13')
   // The host PTC instructions forbid console; teaching it here would contradict them.
   assert.doesNotMatch(text, /console\.log/u)
 })
@@ -203,7 +204,7 @@ await test('the core rules require JSON-safe completions', () => {
 await test('the shipped lesson measures its declared trimmed size', () => {
   // The trim record in the PR declares this size; a wording edit must bump the
   // revision and this number together. The 84 B delivery prefix is counted separately.
-  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 8802)
+  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 8820)
 })
 
 await test('a loader scope adapts output markers to its declared host contract', () => {
@@ -448,9 +449,9 @@ await test('a loader-less scope whose only file API is inspect states the paths 
 
 await test('the path statement stays silent while a listing or search API is published', () => {
   // A scope that can list or search discovers paths itself; the caveat would read as noise.
-  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['glob', 'inspect_local_file'], loadable: [], outputMode: 'return' })
+  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: [publicToolName('glob'), 'inspect_local_file'], loadable: [], outputMode: 'return' })
   assert.doesNotMatch(rendered, /rejects directories/, 'a scope that can list needs no caveat')
-  assert.ok(rendered.includes('`glob`') && rendered.includes('`inspect_local_file`'), 'the published pair is listed')
+  assert.ok(rendered.includes(`\`${publicToolName('glob')}\``) && rendered.includes('`inspect_local_file`'), 'the published pair is listed')
 })
 
 await test('a scope with the directory API is taught to choose a tool, not to load one', () => {

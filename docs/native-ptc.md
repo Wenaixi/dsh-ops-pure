@@ -180,7 +180,7 @@ exceptions: check `status` and `error.code`/`error.nextAction`. A `try/catch`
 alone misses these failures. For example:
 
 ```ts
-const result = await tools.grep({ path: "src", pattern: "TODO", outputMode: "summary" });
+const result = await tools.grep_files({ path: "src", pattern: "TODO", outputMode: "summary" });
 if (result.status === "completed") {
   console.log({ files: result.data.files, matches: result.data.matches });
 } else if (result.status === "partial") {

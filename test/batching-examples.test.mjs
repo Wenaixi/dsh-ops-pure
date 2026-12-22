@@ -19,13 +19,15 @@ const headings = ['load glob/read_files/stat', 'top-level directory list', 'find
   'read the revision', 'read every page of the event log']
 const blockFor = (mode, heading) => blocks(mode).find(block => block.startsWith('// plan: ' + heading))
 function sdk(root) {
-  const tools = Object.fromEntries(['glob', 'grep', 'read_files', 'stat', 'inspect_local_file', 'edit_file'].map(name => {
+  // SDK 绑定用唯一公共名，worker 调用仍用原始 API 名。
+  const tools = Object.fromEntries([['glob_files', 'glob'], ['grep_files', 'grep'], ['read_files', 'read_files'],
+    ['stat', 'stat'], ['inspect_local_file', 'inspect_local_file'], ['edit_file', 'edit_file']].map(([name, raw]) => {
     // The host resolves relative paths before the raw worker boundary.
-    const tool = definition(name, async args => {
-      const resolved = name === 'read_files'
+    const tool = definition(raw, async args => {
+      const resolved = raw === 'read_files'
         ? { ...args, files: args.files.map(file => ({ ...file, path: path.resolve(root, file.path) })) }
         : { ...args, path: path.resolve(root, args.path ?? '.') }
-      return envelopeOf(await callTool(name, resolved, { root }), assert)
+      return envelopeOf(await callTool(raw, resolved, { root }), assert)
     })
     return [tool.name, async args => {
       const value = await tool.execute(args, {})
@@ -127,7 +129,7 @@ await test('all five shipped plan blocks execute in every output mode', async ()
       assert.equal(search.value.reads[0].status, 'completed')
       assert.equal(search.value.reads[0].lines, 2)
       const failedSearch = await execute(mode, 'find the batching sites', { ...tools,
-        grep: args => tools.grep({ ...args, pattern: '[' }) })
+        grep_files: args => tools.grep_files({ ...args, pattern: '[' }) })
       assert.equal(failedSearch.value.search.status, 'error')
       assert.equal(typeof failedSearch.value.search.error.code, 'string')
       assert.deepEqual(failedSearch.value.reads, [], 'search failure does not fan out reads')
@@ -162,12 +164,12 @@ await test('each search mode and multi-file failure validates against its genera
     fs.writeFileSync(path.join(root, 'two.ts'), 'needle\n')
     const tools = sdk(root)
     for (const outputMode of ['paths', 'details']) {
-      const result = await tools.glob({ pattern: ['*.ts'], outputMode })
+      const result = await tools.glob_files({ pattern: ['*.ts'], outputMode })
       assert.equal(result.status, 'completed')
       for (const item of result.data.items) assert.equal(typeof (outputMode === 'paths' ? item : item.path), 'string')
     }
     for (const outputMode of ['content', 'files_with_matches', 'count', 'summary', 'definitions']) {
-      const result = await tools.grep({ pattern: 'needle', outputMode })
+      const result = await tools.grep_files({ pattern: 'needle', outputMode })
       assert.equal(result.status, 'completed', outputMode)
       if (outputMode === 'summary') { assert.deepEqual(result.data.items, []); assert.equal(result.data.matches, 3) }
       else for (const item of result.data.items) {

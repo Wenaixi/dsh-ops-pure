@@ -10,9 +10,10 @@
  */
 import { assert, test, report } from './lib/harness.mjs'
 import { analyzeProgram, parsePlan, violationsOf, createProgramLatch, noticeText, CATEGORY_PRIORITY, PLAN_DIRECTIVE, THIN_CODE_CHARS } from '../lib/ptc/batching-guidance.js'
+import { publicToolName } from '../lib/policy.js'
 
 /** A scope that publishes the loader and keeps the pool loadable. */
-const LOADER = { loader: true, resident: [], loadable: ['glob', 'grep', 'read_files', 'inspect_local_file', 'edit_file'] }
+const LOADER = { loader: true, resident: [], loadable: [publicToolName('glob'), publicToolName('grep'), 'read_files', 'inspect_local_file', 'edit_file'] }
 
 await test('the plan comment is read from the first physical line only', () => {
   assert.deepEqual(parsePlan('// plan: read the config; read the test'), ['read the config', 'read the test'])
@@ -112,7 +113,7 @@ await test('a program with no dispatch site earns no category', () => {
 })
 
 await test('each of the three categories is decided independently', () => {
-  const good = analyzeProgram('// plan: list the sources; read the manifest\nconst [a, b] = await Promise.all([tools.glob({ pattern: ["src/**"] }), tools.read_files({ files: [{ path: "package.json" }] })])\nreturn { a, b }')
+  const good = analyzeProgram('// plan: list the sources; read the manifest\nconst [a, b] = await Promise.all([tools.glob_files({ pattern: ["src/**"] }), tools.read_files({ files: [{ path: "package.json" }] })])\nreturn { a, b }')
   assert.deepEqual(violationsOf(good), { plan: false, bypass: false, shape: false })
 
   // One program can break two categories at once; a single verdict would hide one.
@@ -158,7 +159,7 @@ await test('waiting on an agent is a dependency barrier, read only from a real d
 
 await test('only a single dispatch site earns the single-operation shape notice (#893)', () => {
   // A search whose result picks the next read cannot be batched ahead of time.
-  const dependent = analyzeProgram('// plan: search; read the matching file\nconst hits = await tools.grep({ pattern: "needle" })\nreturn await tools.read({ file_path: hits.matches[0].path })')
+  const dependent = analyzeProgram('// plan: search; read the matching file\nconst hits = await tools.grep_files({ pattern: "needle" })\nreturn await tools.read({ file_path: hits.matches[0].path })')
   assert.equal(dependent.dispatchSites, 2)
   assert.equal(dependent.isWaiting, false)
   assert.deepEqual(violationsOf(dependent), { plan: false, bypass: false, shape: false })
@@ -196,7 +197,7 @@ const BYPASS = 'const r = await tools.bash({ description: "list", command: "ls -
 /** No plan line and a single dispatch, but no bypass. */
 const THIN = 'const r = await tools.read_files({ files: [{ path: "a" }] })\nreturn r'
 /** A compliant program: plan line, batched reads, no bypass. */
-const GOOD = '// plan: list the sources; read the manifest\nconst [a, b] = await Promise.all([tools.glob({ pattern: ["src/**"] }), tools.read_files({ files: [{ path: "package.json" }] })])\nreturn { a, b }'
+const GOOD = '// plan: list the sources; read the manifest\nconst [a, b] = await Promise.all([tools.glob_files({ pattern: ["src/**"] }), tools.read_files({ files: [{ path: "package.json" }] })])\nreturn { a, b }'
 /** A compliant cursor walk: a plan line and one dispatch site inside a loop. */
 const WALK = '// plan: page through the log with the cursor\n' + WALK_BODY
 
@@ -229,7 +230,7 @@ await test('wait, dependent and cursor programs never spend the shape latch (#99
   // A real wait, a dependent pair and a cursor walk are legitimate shapes, so the
   // violation to compliance to re-violation order spends nothing on them.
   const wait = '// plan: wait for the verification agent\nreturn await tools.wait_agent({ timeout_ms: 30000 })'
-  const dependent = '// plan: search; read the matching file\nconst hits = await tools.grep({ pattern: "needle" })\nreturn await tools.read({ file_path: hits.matches[0].path })'
+  const dependent = '// plan: search; read the matching file\nconst hits = await tools.grep_files({ pattern: "needle" })\nreturn await tools.read({ file_path: hits.matches[0].path })'
   for (const code of [wait, dependent, WALK]) {
     assert.equal(latch.observe(agent, code), undefined, 'no category is spent on a legitimate shape')
   }
@@ -291,28 +292,28 @@ await test('the bypass notice names only the APIs its scope publishes', () => {
   assert.match(noticeText('bypass', LOADER), /load_sdk/)
   // Without one it must not name a call that cannot succeed, and every other line
   // must stay inside the published surface too.
-  const direct = noticeText('bypass', { loader: false, resident: ['glob'], loadable: [] })
+  const direct = noticeText('bypass', { loader: false, resident: [publicToolName('glob')], loadable: [] })
   assert.equal(direct.includes('load_sdk'), false, 'the unreachable loader is gone')
   assert.match(direct, /glob/, 'the published API is named')
-  for (const absent of ['read_files', 'grep', 'edit_file']) {
+  for (const absent of ['read_files', publicToolName('grep'), 'edit_file']) {
     assert.equal(direct.includes(absent), false, 'an unpublished API is not named: ' + absent)
   }
   // A scope that publishes nothing points at the official tools only.
   const none = noticeText('bypass', { loader: false, resident: [], loadable: [] })
   assert.match(none, /official tools/)
-  assert.equal(['inspect_local_file', 'glob', 'grep', 'stat', 'read_files', 'edit_file', 'batch'].some(name => none.includes(name)), false,
+  assert.equal(['inspect_local_file', publicToolName('glob'), publicToolName('grep'), 'stat', 'read_files', 'edit_file', 'batch'].some(name => none.includes(name)), false,
     'no OPS name survives an empty surface')
 })
 
 await test('a narrow pool is not told to load an API it cannot reach', () => {
   // The pool holds stat only: naming edit_file would cost the same failed round trip.
   const narrow = noticeText('bypass', { loader: true, resident: [], loadable: ['stat'] })
-  for (const absent of ['edit_file', 'read_files', 'glob']) {
+  for (const absent of ['edit_file', 'read_files', publicToolName('glob')]) {
     assert.equal(narrow.includes(absent), false, 'an unloadable API is not named: ' + absent)
   }
   assert.match(narrow, /official tools/, 'an empty file-api intersection points at the official tools')
   // The shipped wording survives while the whole list is loadable.
-  assert.match(noticeText('bypass', LOADER), /List with `glob`/)
+  assert.match(noticeText('bypass', LOADER), new RegExp('List with `' + publicToolName('glob') + '`'))
   // A narrow pool must not invite a load with the old catch-all sentence.
   assert.doesNotMatch(narrow, /load only missing names/, 'the load sentence follows the pool too')
 })
@@ -326,7 +327,7 @@ await test('a resident file API is named even when the pool cannot load it', () 
 })
 
 await test('the file-work line never names the shell it just accused', () => {
-  const mixed = noticeText('bypass', { loader: false, resident: ['bash', 'glob'], loadable: [] })
+  const mixed = noticeText('bypass', { loader: false, resident: ['bash', publicToolName('glob')], loadable: [] })
   assert.match(mixed, /glob/, 'the file API is named')
   assert.equal(mixed.includes('bash'), false, 'the bypass vector is never offered as the fix')
 })
@@ -335,7 +336,7 @@ await test('the latch resolves the surface per agent', () => {
   const first = {}, second = {}
   const latch = createProgramLatch(agent => agent === first
     ? LOADER
-    : { loader: false, resident: ['glob'], loadable: [] })
+    : { loader: false, resident: [publicToolName('glob')], loadable: [] })
   assert.match(latch.observe(first, BYPASS).text, /load_sdk/, 'the loader scope keeps its lesson')
   assert.equal(latch.observe(second, BYPASS).text.includes('load_sdk'), false, 'the other agent gets its own surface')
 })
@@ -351,7 +352,7 @@ await test('a scope with no file API does not refer to them', () => {
 await test('a narrow pool with a loadable file API is told the load order', () => {
   // The acceptance scope: the loader is published and grep is loadable, so the notice
   // must teach load first and call next; a same-program call to grep would throw.
-  const narrow = noticeText('bypass', { loader: true, resident: ['inspect_local_file'], loadable: ['grep'] })
+  const narrow = noticeText('bypass', { loader: true, resident: ['inspect_local_file'], loadable: [publicToolName('grep')] })
   assert.match(narrow, /grep/, 'the loadable file API is named')
   assert.match(narrow, /for the next program/, 'the load lands before the call')
   assert.equal(narrow.includes('edit_file'), false, 'an unauthorized write API is not named')

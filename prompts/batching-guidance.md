@@ -84,8 +84,8 @@ selected in this live scope. Some host PTC runtimes retain bindings between call
 ```ts
 // plan: top-level directory list; source file list; manifest head
 const [dirs, src, manifest] = await Promise.all([
-  tools.glob({ pattern: ["*"], kind: "directory", outputMode: "paths", limit: 40 }),
-  tools.glob({ pattern: ["src/**/*.ts"], outputMode: "paths", limit: 60 }),
+  tools.glob_files({ pattern: ["*"], kind: "directory", outputMode: "paths", limit: 40 }),
+  tools.glob_files({ pattern: ["src/**/*.ts"], outputMode: "paths", limit: 60 }),
   tools.read_files({ files: [{ path: "package.json", limit: 30 }] }),
 ])
 __DSH_OUTPUT__({
@@ -107,7 +107,7 @@ Read-files contains per-file results in `data.items`, with lines in each file's
 
 ```ts
 // plan: find the batching sites; read the first five files
-const hits = await tools.grep({ pattern: "batchingGuidance", glob: ["**/*.ts"],
+const hits = await tools.grep_files({ pattern: "batchingGuidance", glob: ["**/*.ts"],
   outputMode: "files_with_matches", limit: 50 })
 const files = (hits.data?.items ?? []).map(item => item.path).slice(0, 5)
 const reads = await Promise.all(files.map(async file => {
