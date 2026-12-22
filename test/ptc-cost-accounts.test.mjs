@@ -32,6 +32,7 @@ import * as FsTools from '@deepseek-ai/dsh-tool-fs'
 import * as SearchTools from '@deepseek-ai/dsh-tool-fs-search'
 import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { noticeText } from '../lib/ptc/batching-guidance.js'
+import { publicToolName } from '../lib/policy.js'
 import { requireWorker } from './lib/boundary.mjs'
 import { bootEntryGroup, enterPtc } from './lib/ptc-entry.mjs'
 import { prepareStep } from './lib/executor.mjs'
@@ -257,7 +258,7 @@ await test('the four accounts of one PTC group: system, its SDK subset, the wire
   // ledger records both name lists, and the assertion pins the current baseline:
   // when #961 lands, this turns red on purpose and the accounts must be re-run.
   for (const name of ['inspect_local_file', 'load_sdk']) assert.ok(snapshots.steady.sdk.names.includes(name), name)
-  for (const name of ['glob', 'grep', 'read_files']) assert.ok(snapshots.loaded.sdk.names.includes(name), name)
+  for (const name of [publicToolName('glob'), publicToolName('grep'), 'read_files']) assert.ok(snapshots.loaded.sdk.names.includes(name), name)
   // #961 has landed: the replaced official bindings are withdrawn from the PTC
   // SDK whenever their ops replacement is servable, so the ledger pins the hidden
   // state. The official provider is still mounted, which the unmeasurable branch

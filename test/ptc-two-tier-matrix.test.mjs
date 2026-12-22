@@ -45,7 +45,7 @@ import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, wait, waitFor, withTempDir } from './lib/harness.mjs'
 import { definitionsOf, isOwnedToolName } from './lib/tools-service.mjs'
 import { isRegistryHost } from './lib/tools-service.mjs'
-import { BASH_TOOL } from '../lib/policy.js'
+import { BASH_TOOL, publicToolName } from '../lib/policy.js'
 import { MODE_IDS } from '../lib/presets/types.js'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 
@@ -59,7 +59,7 @@ const HOST_STEP_TOOLS_VISIBLE = [...OFFICIAL_TRIO]
 const I = 'inspect_local_file'
 const L = 'load_sdk'
 /** The sixteen-API default pool: every file API but the resident inspect, plus batch and result. */
-const POOL16 = ['batch', 'copy', 'diff', 'edit_file', 'glob', 'grep', 'move',
+const POOL16 = ['batch', 'copy', 'diff', 'edit_file', publicToolName('glob'), publicToolName('grep'), 'move',
   'read_docx', 'read_files', 'read_pdf', 'read_table', 'remove', 'replace',
   'result', 'stat', 'write_file']
 
@@ -184,7 +184,7 @@ function sentinelCode(spec) {
   if (spec === 'inspect') return { code: "const sentinel = await tools.inspect_local_file({ path: 'fixture.txt', limit: 2 })",
     checks: value => { assert.equal(value.sentinelStatus, 'completed', JSON.stringify(value))
       assert.equal(value.sentinelText, true, 'the real worker answered the inspect call') } }
-  if (spec === 'grep') return { code: "const sentinel = await tools.grep({ pattern: 'needle', path: '.' })",
+  if (spec === 'grep') return { code: `const sentinel = await tools.${publicToolName('grep')}({ pattern: 'needle', path: '.' })`,
     checks: value => { assert.equal(value.sentinelStatus, 'completed', JSON.stringify(value))
       assert.equal(value.sentinelText, true, 'the real worker answered the grep call') } }
   if (spec === 'stat') return { code: "const sentinel = await tools.stat({ path: 'fixture.txt' })",
@@ -249,7 +249,7 @@ async function runRow(row, evidence) {
       await collectViews(ctx, agent, row, 'first', evidence)
       if (row.load) {
         const value = await program(ctx, agent, `const receipt = await tools.load_sdk({ tools: ${JSON.stringify(row.load)} })\n`
-          + `return { receiptStatus: receipt.status, early: typeof tools.ops_${row.load[0]} }`, 'Matrix load ' + row.id)
+          + `return { receiptStatus: receipt.status, early: typeof tools.${publicToolName(row.load[0])} }`, 'Matrix load ' + row.id)
         assert.equal(value.receiptStatus, 'completed', JSON.stringify(value))
         assert.equal(value.early, 'undefined', row.id + ': a loaded API is callable only in the next program')
         await advanceStep(ctx, agent)
@@ -264,8 +264,8 @@ async function runRow(row, evidence) {
 // legacy-off variants spelled out, each carrying inputs and expected names. ----
 
 const ON_DEMAND_CAP = { ops: [I, L], host: [...HOST_STEP_TOOLS], official: [],
-  diagnostic: [I, L, 'glob', 'grep', 'result'], callable: [I, L],
-  absent: ['glob', 'grep', 'result', 'stat', 'write_file', 'batch'], directory: true }
+  diagnostic: [I, L, publicToolName('glob'), publicToolName('grep'), 'result'], callable: [I, L],
+  absent: [publicToolName('glob'), publicToolName('grep'), 'result', 'stat', 'write_file', 'batch'], directory: true }
 
 const ON_DEMAND_CAP_VISIBLE_OFFICIAL = { ...ON_DEMAND_CAP,
   host: [...HOST_STEP_TOOLS_VISIBLE], official: [...OFFICIAL_TRIO] }
@@ -290,8 +290,8 @@ const ROWS = [
     sentinel: { first: 'none', loaded: 'grep' }, switches: { residentTools: false }, expect: {
     first: { ops: [L], host: ['read'], official: ['read'], diagnostic: [L, ...POOL16],
       callable: [L], absent: [I, ...POOL16], directory: true },
-    loaded: { ops: [L, 'grep'], host: ['read'], official: ['read'],
-      callable: [L, 'grep'], absent: [I, 'result', 'stat', 'glob'], directory: true } } },
+    loaded: { ops: [L, publicToolName('grep')], host: ['read'], official: ['read'],
+      callable: [L, publicToolName('grep')], absent: [I, 'result', 'stat', publicToolName('glob')], directory: true } } },
   { id: 'on-demand-first', anchor: L, sentinel: { first: 'inspect' }, switches: { allowedTools: ['glob', 'grep'] },
     expect: { first: ON_DEMAND_CAP } },
   // The unified acceptance rule (#979 §3) forces result into the load set: the
@@ -301,31 +301,31 @@ const ROWS = [
     switches: { allowedTools: ['glob', 'grep'] }, expect: { first: ON_DEMAND_CAP,
     // The pool is exhausted after the load: the directory recommendation
     // correctly disappears when no allowed name is left to load.
-    loaded: { ops: [I, L, 'glob', 'grep', 'result'], host: [...HOST_STEP_TOOLS], official: [],
-      callable: [I, L, 'glob', 'grep', 'result'], absent: ['stat', 'write_file', 'batch'], directory: false } } },
-  { id: 'full-direct', anchor: 'glob', sentinel: { first: 'grep' },
+    loaded: { ops: [I, L, publicToolName('glob'), publicToolName('grep'), 'result'], host: [...HOST_STEP_TOOLS], official: [],
+      callable: [I, L, publicToolName('glob'), publicToolName('grep'), 'result'], absent: ['stat', 'write_file', 'batch'], directory: false } } },
+  { id: 'full-direct', anchor: publicToolName('glob'), sentinel: { first: 'grep' },
     switches: { disclosurePolicy: 'full', allowedTools: ['glob', 'grep'] }, expect: { first: {
-    ops: [I, 'glob', 'grep', 'result'], host: [...HOST_STEP_TOOLS], official: [],
-    diagnostic: [I, 'glob', 'grep', 'result'], callable: [I, 'glob', 'grep', 'result'],
+    ops: [I, publicToolName('glob'), publicToolName('grep'), 'result'], host: [...HOST_STEP_TOOLS], official: [],
+    diagnostic: [I, publicToolName('glob'), publicToolName('grep'), 'result'], callable: [I, publicToolName('glob'), publicToolName('grep'), 'result'],
     absent: [L, 'stat', 'write_file', 'batch'], directory: false } } },
   { id: 'read-only', anchor: L, sandboxMode: 'read-only', reject: { tool: 'write_file', code: 'POLICY_DENIED', status: 'rejected' },
     sentinel: { first: 'inspect' }, switches: { allowedTools: ['write_file', 'grep'] }, expect: { first: {
     ops: [I, L], host: ['glob'], official: ['glob'],
-    diagnostic: [I, L, 'grep', 'result', 'write_file'], callable: [I, L],
-    absent: ['write_file', 'grep', 'result', 'stat'], directory: true,
+    diagnostic: [I, L, publicToolName('grep'), 'result', 'write_file'], callable: [I, L],
+    absent: ['write_file', publicToolName('grep'), 'result', 'stat'], directory: true,
     loaderDescription: { includes: ['write_file, grep, result'], excludes: [] } } } },
   { id: 'narrow-pool', anchor: L, reject: { tool: 'stat', code: 'INVALID_ARGUMENT' }, sentinel: { first: 'inspect' },
     switches: { allowedTools: ['grep'] }, expect: { first: { ...ON_DEMAND_CAP, host: ['glob'], official: ['glob'],
-    diagnostic: [I, L, 'grep', 'result'],
+    diagnostic: [I, L, publicToolName('grep'), 'result'],
     loaderDescription: { includes: ['grep, result'], excludes: ['stat', 'glob'] } } } },
   // The custom integration path also admits its own status diagnostics reader,
   // which has no SDK projection: it is admitted and callable but never declared.
   { id: 'custom-preset', kind: 'integration', preset: 'matrix-custom', anchor: L, load: ['glob', 'grep', 'result'],
     sentinel: { first: 'inspect', loaded: 'grep' }, switches: { allowedTools: ['glob', 'grep'] }, expect: {
-    first: { ops: [I, L], admittedExtra: ['status'], host: [], official: [], diagnostic: [I, L, 'glob', 'grep', 'result'],
-      callable: [I, L, 'status'], absent: ['glob', 'grep', 'result', 'stat'], directory: true },
-    loaded: { ops: [I, L, 'glob', 'grep', 'result'], admittedExtra: ['status'], host: [], official: [],
-      callable: [I, L, 'glob', 'grep', 'result', 'status'], absent: ['stat', 'write_file'], directory: false } } },
+    first: { ops: [I, L], admittedExtra: ['status'], host: [], official: [], diagnostic: [I, L, publicToolName('glob'), publicToolName('grep'), 'result'],
+      callable: [I, L, 'status'], absent: [publicToolName('glob'), publicToolName('grep'), 'result', 'stat'], directory: true },
+    loaded: { ops: [I, L, publicToolName('glob'), publicToolName('grep'), 'result'], admittedExtra: ['status'], host: [], official: [],
+      callable: [I, L, publicToolName('glob'), publicToolName('grep'), 'result', 'status'], absent: ['stat', 'write_file'], directory: false } } },
 ]
 
 /** Collected views of every row, reused by the synthesis checks below. */

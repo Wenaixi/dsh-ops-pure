@@ -8,6 +8,7 @@ import FileSystem from '@deepseek-ai/dsh-fs-local'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import * as Ptc from '../lib/components/mode-ptc/index.js'
+import { publicToolName } from '../lib/policy.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep, executeCall } from './lib/executor.mjs'
 import { mountReplacements } from '../lib/publication/replacements.js'
@@ -204,7 +205,7 @@ await test('loading the SDK does not resurrect the official tools', () => withTe
   ctx.emit('session/event', owner.session, { type: 'step/end', turn: 1, step: 1 })
   const after = await capture(ctx, owner)
   assert.equal(has(after.admitted, 'grep'), false, 'selection must not resurrect the official grep')
-  assert.ok(has(after.admitted, 'grep'), 'selected OPS grep becomes callable')
+  assert.ok(has(after.admitted, publicToolName('grep')), 'selected OPS grep becomes callable')
 })))
 
 await test('a native child of a PTC parent keeps the official file tools', () => withTempDir('hide-tree', async cwd => fixture(cwd, {}, async ({ ctx, agent }) => {
@@ -231,7 +232,7 @@ await test('a failing presentation probe keeps the official tools', () => withTe
     await owner.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, 'ptc') } })
     agents.push(owner)
     await ctx.serial('agent/created', { agent: owner })
-    const targets = new Map([['read', 'inspect_local_file'], ['glob', 'glob'], ['grep', 'grep']])
+    const targets = new Map([['read', 'inspect_local_file'], ['glob', publicToolName('glob')], ['grep', publicToolName('grep')]])
     let probes = 0
     await ctx.plugin({ apply(inner) {
       mountReplacements(inner, { id: 'probe-fail', targets, gate: { allows: () => true }, keepOfficial: () => false,
@@ -344,7 +345,7 @@ await test('an unattached projection keeps the official file tools callable', ()
     await owner.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, 'ptc') } })
     agents.push(owner)
     await ctx.serial('agent/created', { agent: owner })
-    const targets = new Map([['read', 'inspect_local_file'], ['glob', 'glob'], ['grep', 'grep']])
+    const targets = new Map([['read', 'inspect_local_file'], ['glob', publicToolName('glob')], ['grep', publicToolName('grep')]])
     await ctx.plugin({ apply(inner) {
       // PTC presentation with an unknown reachability answer: the contract must
       // keep the official tools rather than hide on an unattached projection.

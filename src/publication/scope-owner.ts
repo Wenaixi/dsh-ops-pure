@@ -5,15 +5,6 @@ import { definition } from '../projections/ptc/contract.js'
 import { publicToolName } from '../policy.js'
 import { acquire } from './registrar.js'
 import { loadScopes } from '../adapter/dsh/host.js'
-import { RAW_OFFICIAL_REPLACEMENTS } from '../capabilities/replacements.js'
-
-/**
- * 与宿主内置工具同名的替换（裸名化后的 glob/grep）。
- * 这些名字在 agent 作用域注册遮蔽官方源，而不是被祖先同名源退休；
- * 若被退休，官方工具既不会被替换，OPS 版本也永远不会出现。
- */
-const IDENTITY_REPLACEMENTS = new Set(Object.entries(RAW_OFFICIAL_REPLACEMENTS)
-  .filter(([official, raw]) => publicToolName(raw) === official).map(([official]) => official))
 
 // PTC metadata is cached from the static API contract, not runtime closures.
 // Legacy acquisition is retained for isolated contract tests; production uses the shared source.
@@ -107,8 +98,7 @@ export async function acquireSharedFile(agent: Agent, api: SharedApi, config: Na
       owned.definitions.set(api, cached)
     }
     shared = cached
-    lease = await acquire(agent.ctx, agent, publicToolName(api), shared.canonical,
-      { shadowSource: IDENTITY_REPLACEMENTS.has(publicToolName(api)) })
+    lease = await acquire(agent.ctx, agent, publicToolName(api), shared.canonical)
   } catch (error) { release(); throw error }
   let disposed = false
   return {

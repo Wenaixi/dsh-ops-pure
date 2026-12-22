@@ -52,7 +52,8 @@ for (const conflict of ['worker', 'credentials', 'timeout']) await test(`awaited
     await ctx.plugin({ apply(inner) { mountDiscovery(inner, config, { allows: () => true }) } })
     await settle()
     await assert.rejects(ctx.serial('agent/created', { agent }), error =>
-      error instanceof Error && !(error instanceof AggregateError) && error.message === 'Conflicting shared file runtime configuration')
+      error instanceof Error && !(error instanceof AggregateError)
+        && error.message.startsWith('Conflicting shared file runtime configuration'))
     assert.equal(tools.get(DISCOVER_TOOL, agent), undefined, 'failed readiness must remove the discovery registration')
     assert.equal(pendingSelection(ctx, agent), undefined, 'failed readiness must remove the selection observation')
     assert.equal(tools.get(STAT_TOOL, agent), original, 'failure must preserve the preexisting source identity')

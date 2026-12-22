@@ -1,5 +1,6 @@
 import { createActivityStore } from '../lib/tui/activity.js'
 import { activityView, ACTIVITY_FILTERS } from '../lib/tui/panel.js'
+import { publicToolName } from '../lib/policy.js'
 import { call, result } from './lib/activity-events.mjs'
 import { assert, test, report } from './lib/harness.mjs'
 
@@ -8,18 +9,18 @@ function fixture(recentLimit = 8) {
   return { store, settle(name, value, error) {
     const id = 'row-' + seq
     store.observe('one', call(++seq, id, name)); store.observe('one', result(++seq, id, value, error))
-  }, start(name = 'glob') { store.observe('one', call(++seq, 'active-' + seq, name)) } }
+  }, start(name = publicToolName('glob')) { store.observe('one', call(++seq, 'active-' + seq, name)) } }
 }
 await test('filters select retained rows, never cumulative statistics or business-unconfirmed returns', () => {
   const { store, settle, start } = fixture()
   for (const status of ['completed', 'planned', 'rejected', 'partial', 'unknown', 'error']) settle('batch', { status })
-  settle('bash', { status: 'completed' }); settle('grep', {}, 'PRIVATE_TRANSPORT')
+  settle('bash', { status: 'completed' }); settle(publicToolName('grep'), {}, 'PRIVATE_TRANSPORT')
   start()
   const snapshot = store.snapshot('one')
   assert.deepEqual(ACTIVITY_FILTERS, ['all', 'running', 'anomalies'])
   assert.equal(activityView(snapshot).rowCount, 9)
   const running = activityView(snapshot, 'en', 24, { filter: 'running' })
-  assert.equal(running.rowCount, 1); assert.ok(running.lines.includes('glob'))
+  assert.equal(running.rowCount, 1); assert.ok(running.lines.includes(publicToolName('glob')))
   const anomalies = activityView(snapshot, 'en', 24, { filter: 'anomalies' })
   assert.equal(anomalies.rowCount, 5); assert.ok(anomalies.lines.includes('Calls 9 · Running 1'))
   assert.equal(anomalies.lines.includes('bash'), false)
@@ -47,7 +48,7 @@ await test('long unknown-effect diagnostics continue with tool context instead o
 })
 await test('page selection clamps after filters, live retention changes and resize; tiny panels remain bounded', () => {
   const { store, settle, start } = fixture()
-  for (let index = 0; index < 8; index++) settle('grep', { status: 'completed' })
+  for (let index = 0; index < 8; index++) settle(publicToolName('grep'), { status: 'completed' })
   start()
   const snapshot = store.snapshot('one')
   for (const height of [0, 1, 2, 6, 8, 9, 12, 24, 60]) {
@@ -62,7 +63,7 @@ await test('page selection clamps after filters, live retention changes and resi
 })
 await test('empty filters and all-session alerts remain clearly scoped and cannot clear data', () => {
   const { store, settle } = fixture()
-  settle('grep', { status: 'completed' })
+  settle(publicToolName('grep'), { status: 'completed' })
   const snapshot = store.snapshot('one'), alert = Object.freeze({ unread: 2, level: 'error', capped: false })
   const view = activityView(snapshot, 'en', 16, { filter: 'running', alert })
   assert.ok(view.lines.includes('No retained rows in filter')); assert.ok(view.lines.includes('All sessions · alerts 2'))

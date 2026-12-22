@@ -7,6 +7,7 @@ import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import * as FsTools from '@deepseek-ai/dsh-tool-fs'
 import * as SearchTools from '@deepseek-ai/dsh-tool-fs-search'
 import * as ops from '../lib/index.js'
+import { publicToolName } from '../lib/policy.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep } from './lib/executor.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
@@ -87,7 +88,7 @@ await test('each default preset stays within its resident per-request byte budge
             assert.ok(names.includes('inspect_local_file'))
           } else {
             assert.ok(names.includes('discover_tools'))
-            for (const tool of ['inspect_local_file', 'glob', 'grep']) assert.equal(names.includes(tool), preset !== 'minimal')
+            for (const tool of ['inspect_local_file', publicToolName('glob'), publicToolName('grep')]) assert.equal(names.includes(tool), preset !== 'minimal')
           }
           assert.equal(names.includes('bash'), process.platform === 'win32')
         } finally { admitted.dispose() }

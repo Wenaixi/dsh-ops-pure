@@ -128,10 +128,9 @@ export function publicationScopeCount(ctx: Context): number {
  * Same-layer foreign insertion still fails at the host's duplicate check before
  * tools/change; transparent takeover of that case is deliberately unsupported.
  */
-export async function acquire(ctx: Context, scope: object | undefined, name: string, canonical: Canonical, options: { shadowSource?: boolean } = {}): Promise<PublicationLease> {
+export async function acquire(ctx: Context, scope: object | undefined, name: string, canonical: Canonical): Promise<PublicationLease> {
   const { scopeOf, scopeChainOf } = await loadScopes()
   scopeChainOfCached = scopeChainOf
-  const shadowSource = options.shadowSource === true
   ctx.fiber.assertActive()
   if (scopeOf(ctx) !== scope) throw new Error('Publication scope must match its registration context')
   const root = rootOf(ctx)
@@ -207,8 +206,6 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     undo?.()
   }
   const sourceExists = () => {
-    // 恒等替换（glob/grep 与宿主同名）由作用域注册遮蔽官方源，而不是被它退休。
-    if (shadowSource) return false
     // Scan each ancestor independently: a child restriction cannot hide its source.
     for (const ancestor of [...scopeChainOf(scope), undefined]) {
       if (definitionsOf(ancestor).some(candidate => candidate.name === name && !owned.has(candidate))) return true

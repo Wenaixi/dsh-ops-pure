@@ -644,7 +644,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     const refresh = (): void => {
       for (const [agent] of entries) if (!owns(agent)) void detach(agent).catch(error => ctx.logger.warn(`dsh-ops: ${String(error)}`))
       for (const agent of ctx.get('agents')?.list() ?? []) if (owns(agent)) void attach(agent).catch(error => {
-        const category = error instanceof Error && error.message === 'Conflicting shared file runtime configuration'
+        const category = error instanceof Error && error.message.startsWith('Conflicting shared file runtime configuration')
           ? 'shared file configuration conflict' : 'publication initialization failed'
         ctx.logger.warn(`dsh-ops: background PTC attachment failed: ${category}`)
       })

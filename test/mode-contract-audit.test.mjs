@@ -9,6 +9,7 @@ import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import * as Ptc from '../lib/components/mode-ptc/index.js'
 import * as Standard from '../lib/components/mode-standard/index.js'
 import * as OpsPtc from '../lib/components/mode-ops-ptc/index.js'
+import { publicToolName } from '../lib/policy.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
@@ -59,7 +60,7 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
           assert.doesNotMatch(text, /runtimeVersion|OPS batch-call guidance/u, 'unqueried version and disabled teaching add no text')
           if (mode === 'standard') {
             assert.equal(direct.includes('read'), false, 'official read is replaced by inspect_local_file')
-            for (const name of ['inspect_local_file', 'glob', 'grep', 'edit', 'read_image']) assert.ok(direct.includes(name), name)
+            for (const name of ['inspect_local_file', publicToolName('glob'), publicToolName('grep'), 'edit', 'read_image']) assert.ok(direct.includes(name), name)
           } else {
             assert.deepEqual(direct, ['run_code'])
             if (!component) {
@@ -121,10 +122,10 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
           assert.equal(loaded.status, 'completed')
           await ctx.serial('session/event', agent.session, { type: 'step/end' })
           const next = await capture('loaded')
-          assert.ok(next.admitted.includes('glob')); assert.ok(next.sdk.includes('glob:'))
+          assert.ok(next.admitted.includes(publicToolName('glob'))); assert.ok(next.sdk.includes(publicToolName('glob') + ':'))
           assert.match(next.sdk, /paths \(default\): string\[\]/u)
           assert.match(next.sdk, /files_with_matches: \{path\}\[\]/u)
-          const value = await run("const kind = typeof tools.glob; return {kind, ops: await tools.glob({pattern:['*.txt'],outputMode:'paths'})};")
+          const value = await run(`const kind = typeof tools.${publicToolName('glob')}; return {kind, ops: await tools.${publicToolName('glob')}({pattern:['*.txt'],outputMode:'paths'})};`)
           assert.equal(value.kind, 'function', 'the identity replacement publishes the OPS glob binding')
           assert.equal(value.ops.status, 'completed')
           assert.ok(value.ops.data.items.some(file => file.endsWith('note.txt')))

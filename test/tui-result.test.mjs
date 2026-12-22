@@ -1,11 +1,12 @@
 import { createActivityStore } from '../lib/tui/activity.js'
 import { resultDetails } from '../lib/tui/result.js'
 import { activityLines } from '../lib/tui/panel.js'
+import { publicToolName } from '../lib/policy.js'
 import { call, result, dispatch } from './lib/activity-events.mjs'
 import { definition } from '../lib/file/contract.js'
 import { resultDefinition } from '../lib/file/result.js'
 import { assert, report, test } from './lib/harness.mjs'
-const inspect = value => resultDetails('grep', result(2, 'a', value).data, false)
+const inspect = value => resultDetails(publicToolName('grep'), result(2, 'a', value).data, false)
 
 await test('normal transport returns distinguish native success, refusal and operation failure', () => {
   assert.equal(inspect({ status: 'completed' }).outcome, 'completed')
@@ -13,7 +14,7 @@ await test('normal transport returns distinguish native success, refusal and ope
   assert.equal(inspect({ status: 'error' }).outcome, 'error')
   const blocked = result(2, 'a', { status: 'completed' }).data
   blocked.message.isError = true
-  assert.equal(resultDetails('grep', blocked, false).outcome, 'unconfirmed')
+  assert.equal(resultDetails(publicToolName('grep'), blocked, false).outcome, 'unconfirmed')
   const store = createActivityStore()
   store.observe('one', call(1)); store.observe('one', result(2, 'a', { status: 'rejected' }))
   assert.equal(store.snapshot('one').returned, 1)
@@ -44,7 +45,7 @@ await test('Native results classify from their presentation metadata, never from
   const failed = native(2, 'a', { status: 'completed' }); failed.data.message.isError = true
   assert.equal(resultDetails('replace', failed.data, false).outcome, 'unconfirmed')
   const nested = { content: [{ type: 'text', text: 'not json' }], meta: { opsOutcome: { status: 'completed' } } }
-  assert.equal(resultDetails('glob', nested, true).outcome, 'unconfirmed', 'PTC children carry JSON, not metadata')
+  assert.equal(resultDetails(publicToolName('glob'), nested, true).outcome, 'unconfirmed', 'PTC children carry JSON, not metadata')
 })
 await test('presentation metadata keeps only bounded status, error code/effect and counters', () => {
   const meta = definition('grep', async () => ({})).output.presentationMeta({}, { status: 'partial', done: 2, total: 3, failed: 1,
@@ -83,16 +84,16 @@ await test('shell stdout, foreign tools and spill previews cannot fabricate nati
   const data = result(2, 'a', { status: 'completed' }).data
   for (const tool of ['bash', 'run', 'job_output', 'other']) assert.equal(resultDetails(tool, data, false).outcome, 'unconfirmed')
   data.message.content.push({ type: 'text', text: 'spill locator' })
-  assert.equal(resultDetails('grep', data, false).outcome, 'unconfirmed')
+  assert.equal(resultDetails(publicToolName('grep'), data, false).outcome, 'unconfirmed')
   for (const text of ['not JSON', 'null', '[]', '123']) {
-    assert.equal(resultDetails('grep', { content: [{ type: 'text', text }] }, true).outcome, 'unconfirmed')
+    assert.equal(resultDetails(publicToolName('grep'), { content: [{ type: 'text', text }] }, true).outcome, 'unconfirmed')
   }
 })
 await test('parsing enforces serialized UTF-8 bytes, including exact-limit and multibyte cases', () => {
   const base = JSON.stringify({ status: 'completed', padding: '' })
   const exact = base.replace('"padding":""', '"padding":"' + 'x'.repeat(65536 - Buffer.byteLength(base)) + '"')
   assert.equal(Buffer.byteLength(exact), 65536)
-  const parse = text => resultDetails('glob', { content: [{ type: 'text', text }] }, true)
+  const parse = text => resultDetails(publicToolName('glob'), { content: [{ type: 'text', text }] }, true)
   assert.equal(parse(exact).outcome, 'completed')
   assert.equal(parse(exact + ' ').outcome, 'unconfirmed')
   assert.equal(parse(exact.replace('x', '汉')).outcome, 'unconfirmed')
@@ -110,7 +111,7 @@ await test('only bounded codes, booleans and safe nonnegative counters survive p
 })
 await test('untrusted result payload shapes remain unconfirmed without retaining or throwing on them', () => {
   for (const data of [null, undefined, false, 1, 'PRIVATE_BODY', [], { message: null }, { message: { content: [null] } }]) {
-    assert.deepEqual(resultDetails('grep', data, false), { outcome: 'unconfirmed' })
+    assert.deepEqual(resultDetails(publicToolName('grep'), data, false), { outcome: 'unconfirmed' })
   }
 })
 report('TUI result diagnostics')

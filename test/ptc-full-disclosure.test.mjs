@@ -97,23 +97,25 @@ async function program(ctx, agent, code, label) {
   return result.value.result
 }
 
+/** The OPS public names this suite probes; the raw API names stay in load_sdk inputs. */
+const OPS_GREP = publicToolName('grep'), OPS_GLOB = publicToolName('glob')
 /** D1 truth-table row T: the explicit full selection, first round, no loader. */
-const ROW_T = ['grep', 'inspect_local_file', 'result', 'stat']
+const ROW_T = [OPS_GREP, 'inspect_local_file', 'result', 'stat']
 
 await test('row T: full + allowedTools=[grep,stat] publishes the whole pool in the first round, loader-less', () => withTempDir('full-row-t', async cwd => {
   fs.writeFileSync(path.join(cwd, 'fixture.txt'), 'needle in haystack\nplain second line\n')
   const { ctx, agent } = await setup(cwd, { disclosurePolicy: 'full', allowedTools: ['grep', 'stat'] })
   try {
-    await waitFor(() => opsNames(ctx, agent).includes('grep'), { what: 'grep published' })
+    await waitFor(() => opsNames(ctx, agent).includes(OPS_GREP), { what: OPS_GREP + ' published' })
     await wait(100)
     assert.deepEqual(opsNames(ctx, agent), ROW_T)
     assert.equal(opsNames(ctx, agent).includes('load_sdk'), false, 'the full tier publishes no loader (#979 §2)')
     // Dual verification: the binding works in the very first program, on a file
     // with known content; pool-outside and loader bindings stay absent.
     const value = await program(ctx, agent, "const stat = await tools.stat({ path: 'fixture.txt' })\n"
-      + "const grep = await tools.grep({ pattern: 'needle', path: '.' })\n"
+      + `const grep = await tools.${OPS_GREP}({ pattern: 'needle', path: '.' })\n`
       + "return { statStatus: stat.status, grepStatus: grep.status, grepText: JSON.stringify(grep),\n"
-      + "  loader: typeof tools.load_sdk, glob: typeof tools.glob }", 'Stat and grep the fixture')
+      + `  loader: typeof tools.load_sdk, glob: typeof tools.${OPS_GLOB} }`, 'Stat and grep the fixture')
     assert.equal(value.statStatus, 'completed', JSON.stringify(value))
     assert.equal(value.grepStatus, 'completed', JSON.stringify(value))
     assert.match(value.grepText, /needle/, 'the real worker answered the grep call')
@@ -124,7 +126,7 @@ await test('row T: full + allowedTools=[grep,stat] publishes the whole pool in t
 }))
 
 await test('unified acceptance: on-demand after loading equals the full first round (loader excluded)', () => withTempDir('full-compare', async cwd => {
-  const fullSet = await firstRound({ disclosurePolicy: 'full', allowedTools: ['grep', 'stat'] }, 'grep')
+  const fullSet = await firstRound({ disclosurePolicy: 'full', allowedTools: ['grep', 'stat'] }, OPS_GREP)
   assert.deepEqual(fullSet, ROW_T)
   fs.writeFileSync(path.join(cwd, 'fixture.txt'), 'needle in haystack\n')
   const { ctx, agent } = await setup(cwd, { allowedTools: ['grep', 'stat'] })
@@ -133,7 +135,7 @@ await test('unified acceptance: on-demand after loading equals the full first ro
     await wait(100)
     assert.deepEqual(opsNames(ctx, agent), ['inspect_local_file', 'load_sdk'], 'on-demand starts at inspect + loader before any load')
     const value = await program(ctx, agent, "const picked = await tools.load_sdk({ tools: ['grep', 'stat', 'result'] })\n"
-      + "return { picked: picked.status, earlyGrep: typeof tools.grep }", 'Load the same business set')
+      + `return { picked: picked.status, earlyGrep: typeof tools.${OPS_GREP} }`, 'Load the same business set')
     assert.equal(value.picked, 'completed', JSON.stringify(value))
     assert.equal(value.earlyGrep, 'undefined', 'a loaded API is callable only in the next program (#979 §1)')
     await step(ctx, agent)
@@ -164,7 +166,7 @@ await test('an empty allowed pool keeps the full tier at the resident surface pl
     await waitFor(() => opsNames(ctx, agent).includes('inspect_local_file'), { what: 'inspect_local_file published' })
     await wait(100)
     assert.deepEqual(opsNames(ctx, agent), ['inspect_local_file', 'result'], 'nothing else to publish, and still no loader')
-    const value = await program(ctx, agent, "return { result: typeof tools.result, grep: typeof tools.grep }", 'Probe the empty pool')
+    const value = await program(ctx, agent, `return { result: typeof tools.result, grep: typeof tools.${OPS_GREP} }`, 'Probe the empty pool')
     assert.equal(value.result, 'function', 'result stays consumable so spilled refs never dead-end (#979 §3)')
     assert.equal(value.grep, 'undefined')
   } finally { await shutdown(ctx) }
@@ -174,9 +176,9 @@ await test('residentTools:false drops the resident set but keeps the explicit fu
   fs.writeFileSync(path.join(cwd, 'fixture.txt'), 'needle in haystack\n')
   const { ctx, agent } = await setup(cwd, { disclosurePolicy: 'full', allowedTools: ['grep', 'stat'], residentTools: false })
   try {
-    await waitFor(() => opsNames(ctx, agent).includes('grep'), { what: 'grep published' })
+    await waitFor(() => opsNames(ctx, agent).includes(OPS_GREP), { what: OPS_GREP + ' published' })
     await wait(100)
-    assert.deepEqual(opsNames(ctx, agent), ['grep', 'result', 'stat'], 'the resident conflict never silences the explicit tier')
+    assert.deepEqual(opsNames(ctx, agent), [OPS_GREP, 'result', 'stat'], 'the resident conflict never silences the explicit tier')
     const value = await program(ctx, agent, "const stat = await tools.stat({ path: 'fixture.txt' })\n"
       + "return { statStatus: stat.status, inspect: typeof tools.inspect_local_file }", 'Stat with residents off')
     assert.equal(value.statStatus, 'completed', JSON.stringify(value))
@@ -188,7 +190,7 @@ await test('duplicate allowed names collapse to one publication each', () => wit
   fs.writeFileSync(path.join(cwd, 'fixture.txt'), 'needle in haystack\n')
   const { ctx, agent } = await setup(cwd, { disclosurePolicy: 'full', allowedTools: ['stat', 'stat', 'grep'] })
   try {
-    await waitFor(() => opsNames(ctx, agent).includes('grep'), { what: 'grep published' })
+    await waitFor(() => opsNames(ctx, agent).includes(OPS_GREP), { what: OPS_GREP + ' published' })
     await wait(100)
     assert.equal(opsNames(ctx, agent).filter(name => name === 'stat').length, 1, 'a duplicated name registers exactly once')
     assert.deepEqual(opsNames(ctx, agent), ROW_T)
@@ -202,7 +204,7 @@ await test('global dynamicTools:false presses an explicit full row back to the l
   // its veto, and the saved tier never overrides it (#979 §4).
   const set = await firstRound({ disclosurePolicy: 'full', allowedTools: ['grep', 'stat'] }, 'inspect_local_file', { dynamicTools: false })
   assert.deepEqual(set, ['inspect_local_file'], 'row 2 of the D1 table, letter for letter')
-  assert.equal(set.includes('grep'), false)
+  assert.equal(set.includes(OPS_GREP), false)
   assert.equal(set.includes('stat'), false)
   assert.equal(set.includes('load_sdk'), false)
 })
@@ -211,11 +213,11 @@ await test('a full row that also turns its loader off keeps the explicit tier', 
   fs.writeFileSync(path.join(cwd, 'fixture.txt'), 'needle in haystack\n')
   const { ctx, agent } = await setup(cwd, { disclosurePolicy: 'full', dynamicTools: false, allowedTools: ['grep', 'stat'] })
   try {
-    await waitFor(() => opsNames(ctx, agent).includes('grep'), { what: 'grep published' })
+    await waitFor(() => opsNames(ctx, agent).includes(OPS_GREP), { what: OPS_GREP + ' published' })
     await wait(100)
     assert.deepEqual(opsNames(ctx, agent), ROW_T, 'row-level dynamicTools keeps its loader-only meaning')
     assert.equal(opsNames(ctx, agent).includes('load_sdk'), false)
-    const value = await program(ctx, agent, "const grep = await tools.grep({ pattern: 'needle', path: '.' })\n"
+    const value = await program(ctx, agent, `const grep = await tools.${OPS_GREP}({ pattern: 'needle', path: '.' })\n`
       + "return { grepStatus: grep.status, grepText: JSON.stringify(grep) }", 'Grep without a loader')
     assert.equal(value.grepStatus, 'completed', JSON.stringify(value))
     assert.match(value.grepText, /needle/)

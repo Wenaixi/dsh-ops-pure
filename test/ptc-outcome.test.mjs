@@ -4,6 +4,7 @@ import { toOutcome } from '../lib/ptc/projection/outcome.js'
 import { continuationFor, decodeContinuation } from '../lib/ptc/projection/continuation.js'
 import { outcomeSchema } from '../lib/ptc/projection/schema.js'
 import { canonicalOutput } from '../lib/ptc/projection/canonical-schema.js'
+import { publicToolName } from '../lib/policy.js'
 import { assert, test, report } from './lib/harness.mjs'
 
 await test('successful observations retain exact canonical values without Native text', () => {
@@ -119,9 +120,9 @@ await test('directory rejections recommend only listing APIs callable in this st
     message: 'inspect_local_file: path is a directory; choose a file, or list directory entries with the shell',
     nextAction: 'Correct the request or inspect the manifest.' } })
   const surface = names => ({ callable: new Set(names), readOnly: false })
-  const listed = toOutcome('inspect_local_file', { path: '/tmp/p6/adir' }, refused(), surface(['inspect_local_file', 'glob']))
+  const listed = toOutcome('inspect_local_file', { path: '/tmp/p6/adir' }, refused(), surface(['inspect_local_file', publicToolName('glob')]))
   assert.equal(listed.status, 'error')
-  assert.match(listed.error.nextAction, /glob \{"path":"\/tmp\/p6\/adir","pattern":\["\*"\]\}/)
+  assert.match(listed.error.nextAction, new RegExp(publicToolName('glob') + ' \\{"path":"/tmp/p6/adir","pattern":\\["\\*"\\]\\}'))
   assert.match(listed.error.nextAction, /concrete file path/)
   const unloaded = toOutcome('inspect_local_file', { path: '/tmp/p6/adir' }, refused(), surface(['inspect_local_file']))
   assert.doesNotMatch(unloaded.error.nextAction, /glob|grep/)

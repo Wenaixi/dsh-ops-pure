@@ -165,9 +165,9 @@ await test('row 1 (defaults): first round is inspect + loader; grep loads for th
       callId: 'truth-r1-' + ++sequence, signal: new AbortController().signal })
     assert.equal(run.isError, false, JSON.stringify(run))
     assert.equal(run.value.result.picked.status, 'completed', JSON.stringify(run))
-    assert.equal(opsNames(ctx, agent).includes('grep'), false, 'loadable-not-loaded: activation is next-step only')
+    assert.equal(opsNames(ctx, agent).includes(publicToolName('grep')), false, 'loadable-not-loaded: activation is next-step only')
     await step(ctx, agent)
-    assert.ok(opsNames(ctx, agent).includes('grep'), 'grep is callable after the next step')
+    assert.ok(opsNames(ctx, agent).includes(publicToolName('grep')), 'grep is callable after the next step')
   } finally { await shutdown(ctx) }
 }))
 

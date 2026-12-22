@@ -29,6 +29,9 @@ requireWorker('ops-ptc-mode')
 const wireNames = request => request.tools.map(tool => tool.name)
 /** The whole request text; the SDK declarations live inside the system messages. */
 const requestText = request => JSON.stringify(request.messages)
+/** The real text of every message part, with newlines intact (unlike the JSON form). */
+const messageText = request => request.messages.flatMap(message =>
+  Array.isArray(message.content) ? message.content.map(part => part.text ?? '') : [String(message.content ?? '')]).join('\n')
 /** The `tools:sdk` program bindings of one assembly, sorted and de-duplicated. */
 /** The tools:sdk section text of one assembly, or '' when it declares nothing. */
 const sdkText = assembly => assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
@@ -80,14 +83,15 @@ await test('a discovery selection mounts exactly one tool on the next model step
         assert.match(text, /discover_tool:/)
         assert.match(text, /tool_info:/)
         assert.equal(/load_sdk:/.test(text), false)
-        assert.equal(/stat:/.test(text), false, 'nothing is mounted before a selection')
+        // 目录散文里的 “- stat: …” 是可发现清单，不代表已挂载；只看声明形式的 “stat:”。
+        assert.equal(/(?:^|\n)\s*stat:/.test(messageText(request)), false, 'nothing is mounted before a selection')
         return [{ name: 'run_code', args: { description: 'Select one exact tool from the directory',
           code: "const receipt = await tools.discover_tool({ query: 'id:stat' })\nreturn receipt" } }]
       },
       request => {
         // The selection is a next-step contract: the second request declares the
         // mounted tool, while the first program never saw it as a binding.
-        assert.match(requestText(request), /stat:/, 'the selected tool is declared next step')
+        assert.match(messageText(request), /(?:^|\n)\s*stat:/, 'the selected tool is declared next step')
         assert.equal(/load_sdk:/.test(requestText(request)), false)
         return [{ name: 'run_code', args: { description: 'Use the mounted tool',
           code: "const outcome = await tools.stat({ path: 'note.txt' })\nreturn { status: outcome.status }" } }]

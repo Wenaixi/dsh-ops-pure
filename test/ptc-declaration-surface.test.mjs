@@ -1,5 +1,6 @@
 /** PTC declarations must follow the step admission, including loader-less scopes. */
 import { createScope } from '@deepseek-ai/dsh-scope'
+import { publicToolName } from '../lib/policy.js'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, selectExecutor } from './lib/executor.mjs'
@@ -81,12 +82,12 @@ await test('an explicit full tier declares the whole permitted pool in the first
   // the run_code binding half lives in the worker-backed ptc-full-disclosure suite.
   const { ctx, agent } = await setup({ resident: true, dynamic: true }, { disclosurePolicy: 'full', allowedTools: ['grep', 'stat'] })
   try {
-    await waitFor(async () => (await declaredNow(ctx, agent)).includes('grep'),
+    await waitFor(async () => (await declaredNow(ctx, agent)).includes(publicToolName('grep')),
       { what: 'grep declared in the first round', timeoutMs: 10_000 })
     const admitted = await declaredNow(ctx, agent)
-    assert.deepEqual(admitted, ['grep', 'inspect_local_file', 'result', 'stat'])
+    assert.deepEqual(admitted, [publicToolName('grep'), 'inspect_local_file', 'result', 'stat'])
     assert.equal(admitted.includes('load_sdk'), false, 'the full tier publishes no loader (#979 §2)')
-    assert.equal(admitted.includes('glob'), false, 'a pool-outside business API stays undeclared')
+    assert.equal(admitted.includes(publicToolName('glob')), false, 'a pool-outside business API stays undeclared')
   } finally { await shutdown(ctx) }
 })
 
@@ -114,13 +115,13 @@ await test('an empty allowed pool declares only the resident surface plus result
 await test('duplicate allowed names register exactly once in the full tier', async () => {
   const { ctx, agent } = await setup({ resident: true, dynamic: true }, { disclosurePolicy: 'full', allowedTools: ['stat', 'stat', 'grep'] })
   try {
-    await waitFor(async () => (await declaredNow(ctx, agent)).includes('grep'),
+    await waitFor(async () => (await declaredNow(ctx, agent)).includes(publicToolName('grep')),
       { what: 'grep declared', timeoutMs: 10_000 })
     const step = await prepareStep(ctx, agent)
     try {
       const registered = definitionNamesOf(ctx.get('tools'), agent, step.toolSet)
       assert.equal(registered.filter(name => name === 'stat').length, 1, 'a duplicated name registers exactly once')
-      assert.deepEqual(declared(step.assembly), ['grep', 'inspect_local_file', 'result', 'stat'])
+      assert.deepEqual(declared(step.assembly), [publicToolName('grep'), 'inspect_local_file', 'result', 'stat'])
     } finally { step.dispose() }
   } finally { await shutdown(ctx) }
 })

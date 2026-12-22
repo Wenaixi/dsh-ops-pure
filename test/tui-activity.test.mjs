@@ -1,5 +1,6 @@
 import { createActivityStore } from '../lib/tui/activity.js'
 import { call, result, dispatch } from './lib/activity-events.mjs'
+import { publicToolName } from '../lib/policy.js'
 import { assert, report, test } from './lib/harness.mjs'
 
 await test('native events pair by opaque call ID and snapshots remain referentially stable', () => {
@@ -28,9 +29,9 @@ await test('transport return is neutral, not an invented claim of business succe
 await test('PTC counts only its actual OPS child calls, never the outer program or foreign tools', () => {
   const store = createActivityStore()
   store.observe('one', call(1, 'outer', 'run_code'))
-  store.observe('one', dispatch(2, 'opaque/not-parsed', 'glob'))
+  store.observe('one', dispatch(2, 'opaque/not-parsed', publicToolName('glob')))
   store.observe('one', dispatch(3, 'foreign', 'ops_not_ours'))
-  store.observe('one', dispatch(4, 'opaque/not-parsed', 'glob', {}))
+  store.observe('one', dispatch(4, 'opaque/not-parsed', publicToolName('glob'), {}))
   store.observe('one', result(5, 'outer'))
   assert.equal(store.snapshot('one').total, 1)
   assert.equal(store.snapshot('one').returned, 1)
@@ -44,13 +45,13 @@ await test('host errors and message isError are observed without storing their t
   const returned = result(4, 'b'); returned.data.message.isError = true
   store.observe('one', returned)
   store.observe('one', dispatch(5, 'c'))
-  store.observe('one', dispatch(6, 'c', 'glob', {}, { code: 'ABORTED', reason: 'secret' }))
+  store.observe('one', dispatch(6, 'c', publicToolName('glob'), {}, { code: 'ABORTED', reason: 'secret' }))
   assert.equal(store.snapshot('one').errors, 3)
   assert.equal(JSON.stringify(store.snapshot('one')).includes('secret'), false)
 })
 await test('sessions are isolated and observer state never retains arguments or output bodies', () => {
   const store = createActivityStore()
-  store.observe('one', call(1, 'same', 'grep', { pattern: 'PRIVATE_SEARCH' }))
+  store.observe('one', call(1, 'same', publicToolName('grep'), { pattern: 'PRIVATE_SEARCH' }))
   store.observe('two', call(1, 'same', 'replace', { replacement: 'PRIVATE_REPLACEMENT' }))
   store.observe('one', result(2, 'same', { contents: 'PRIVATE_FILE' }))
   assert.equal(store.snapshot('two').running, 1)
@@ -97,10 +98,10 @@ await test('unpaired results, foreign names, malformed envelopes and wrong PTC p
   assert.equal(store.observe('one', { ...call(4), seq: NaN }), false)
   assert.equal(store.observe('one', { ...call(5), time: Infinity }), false)
   assert.equal(store.observe('one', null), false)
-  store.observe('one', dispatch(6, 'child', 'grep'))
-  assert.equal(store.observe('one', dispatch(7, 'child', 'glob', {})), false)
+  store.observe('one', dispatch(6, 'child', publicToolName('grep')))
+  assert.equal(store.observe('one', dispatch(7, 'child', publicToolName('glob'), {})), false)
   assert.equal(store.snapshot('one').running, 1)
-  store.observe('one', dispatch(8, 'child', 'grep', {}))
+  store.observe('one', dispatch(8, 'child', publicToolName('grep'), {}))
   assert.equal(store.snapshot('one').running, 0)
 })
 await test('wall-clock regression never gives a negative observed duration', () => {

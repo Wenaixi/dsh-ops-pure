@@ -128,7 +128,7 @@ async function replacementReceipts() {
 void [readThenEdit, replacementReceipts]
 
 async function searchRows() {
-  const glob = await tools.glob({ pattern: ['*'], kind: 'all', outputMode: 'paths' })
+  const glob = await tools.glob_files({ pattern: ['*'], kind: 'all', outputMode: 'paths' })
   const entry = glob.data?.items?.[0]
   if (typeof entry === 'string') {
     // @ts-expect-error paths mode yields strings, not objects with a path property.
@@ -138,7 +138,7 @@ async function searchRows() {
     const modified: number | null = entry.modified
     void [path, modified]
   }
-  const grep = await tools.grep({ pattern: 'needle', outputMode: 'count' })
+  const grep = await tools.grep_files({ pattern: 'needle', outputMode: 'count' })
   const row = grep.data?.items?.[0]
   if (row && 'count' in row) {
     const count: number = row.count

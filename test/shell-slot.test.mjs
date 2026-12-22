@@ -10,7 +10,7 @@ import { integration } from '../lib/integration/index.js'
 import { resolveIntegrationConfig } from '../lib/consumer/options.js'
 import { gateConsumer } from '../lib/consumer/gates.js'
 import { mountIntegration } from '../lib/integration/index.js'
-import { BASH_TOOL, modeSectionName } from '../lib/policy.js'
+import { BASH_TOOL, modeSectionName, publicToolName } from '../lib/policy.js'
 import { BASH_PROMPT_SECTION, bashOperationDescription, renderBashGuidance } from '../lib/shells/prompt.js'
 import { readRowValues, changedFields } from '../lib/client/row-schema.js'
 import { mountDshOpsBridge } from './fixtures/shell-slot-pwsh7/dsh-ops-bridge.mjs'
@@ -110,7 +110,7 @@ for (const preset of ['standard', 'cordis']) {
       const agent = await mint('resident-' + preset, { preset, pwsh: false })
       const peer = await mint('peer-' + preset, { preset, pwsh: false })
       const assembly = await assemble(agent)
-      for (const name of ['glob', 'grep', 'inspect_local_file', 'discover_tools']) {
+      for (const name of [publicToolName('glob'), publicToolName('grep'), 'inspect_local_file', 'discover_tools']) {
         assert.ok(assembly.tools.some(tool => tool.name === name),
           `${name} is resident or the discovery entry (got: ${assembly.tools.map(tool => tool.name).sort().join(', ')})`)
       }

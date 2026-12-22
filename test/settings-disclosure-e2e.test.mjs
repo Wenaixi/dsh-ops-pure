@@ -35,7 +35,7 @@ let sequence = 0
 // is the PTC disclosure surface. With the bare-name rename the OPS tools and
 // the official ones share names, so the surface is a known set instead of a
 // prefix.
-const OPS_SURFACE = new Set(['grep', 'inspect_local_file', 'load_sdk', 'result', 'stat'])
+const OPS_SURFACE = new Set([publicToolName('grep'), 'inspect_local_file', 'load_sdk', 'result', 'stat'])
 const names = (ctx, agent) => definitionsOf(ctx.get('tools'), agent, agent.prepared?.toolSet).map(tool => tool.name)
   .filter(name => name !== publicToolName('status') && name !== BASH_TOOL).sort()
 const opsNames = (ctx, agent) => names(ctx, agent).filter(name => OPS_SURFACE.has(name))
@@ -129,7 +129,7 @@ async function settled(ctx, agent, anchor) {
 /** The on-demand first round: resident inspect plus the loader, nothing else. */
 const ON_DEMAND_FIRST = ['inspect_local_file', 'load_sdk']
 /** The full first round for allowedTools=[grep,stat]: the pool plus result, no loader. */
-const FULL_FIRST = ['grep', 'inspect_local_file', 'result', 'stat']
+const FULL_FIRST = [publicToolName('grep'), 'inspect_local_file', 'result', 'stat']
 
 await test('a full choice saved through the real writer boots a loader-less first round', () => withTempDir('disclosure-full', async cwd => {
   fs.writeFileSync(path.join(cwd, 'fixture.txt'), 'needle in haystack\nplain second line\n')
@@ -144,10 +144,10 @@ await test('a full choice saved through the real writer boots a loader-less firs
     assert.deepEqual(store.applied()['ptc'].allowedTools, ['grep', 'stat'])
     const { ctx, agent } = await session(store.applied(), cwd)
     try {
-      assert.deepEqual(await settled(ctx, agent, 'grep'), FULL_FIRST, 'the whole permitted pool in the first round')
+      assert.deepEqual(await settled(ctx, agent, publicToolName('grep')), FULL_FIRST, 'the whole permitted pool in the first round')
       assert.equal(opsNames(ctx, agent).includes('load_sdk'), false, 'the full tier publishes no loader')
       const value = await program(ctx, agent, "const stat = await tools.stat({ path: 'fixture.txt' })\n"
-        + "const grep = await tools.grep({ pattern: 'needle', path: '.' })\n"
+        + `const grep = await tools.${publicToolName('grep')}({ pattern: 'needle', path: '.' })\n`
         + "return { statStatus: stat.status, grepStatus: grep.status, grepText: JSON.stringify(grep), loader: typeof tools.load_sdk }",
         'First-program business calls')
       assert.equal(value.statStatus, 'completed', JSON.stringify(value))
@@ -164,11 +164,11 @@ await test('the untouched old profile keeps the two-step on-demand path', () => 
   try {
     const stored = store.value()
     assert.equal('disclosurePolicy' in stored['ptc'], false, 'an old profile is never migrated to full')
-    const { ctx, agent } = await session(stored, cwd)
-    try {
-      assert.deepEqual(await settled(ctx, agent, 'load_sdk'), ON_DEMAND_FIRST, 'resident plus loader, two steps before the pool')
-      const value = await program(ctx, agent, "const picked = await tools.load_sdk({ tools: ['grep', 'stat', 'result'] })\n"
-        + "return { picked: picked.status, earlyGrep: typeof tools.grep }", 'Load the business set')
+      const { ctx, agent } = await session(stored, cwd)
+      try {
+        assert.deepEqual(await settled(ctx, agent, 'load_sdk'), ON_DEMAND_FIRST, 'resident plus loader, two steps before the pool')
+        const value = await program(ctx, agent, "const picked = await tools.load_sdk({ tools: ['grep', 'stat', 'result'] })\n"
+          + `return { picked: picked.status, earlyGrep: typeof tools.${publicToolName('grep')} }`, 'Load the business set')
       assert.equal(value.picked, 'completed', JSON.stringify(value))
       assert.equal(value.earlyGrep, 'undefined', 'a loaded API is callable only in the next program')
       await step(ctx, agent)
@@ -186,7 +186,7 @@ await test('switching the tier between saves applies to the next session', () =>
     await store.save(disclosureOps(store.value(), 'full'))
     const first = await session(store.applied(), cwd)
     try {
-      assert.deepEqual(await settled(first.ctx, first.agent, 'grep'), FULL_FIRST, 'the full save reaches the session')
+      assert.deepEqual(await settled(first.ctx, first.agent, publicToolName('grep')), FULL_FIRST, 'the full save reaches the session')
     } finally { await shutdown(first.ctx) }
     const back = await store.save(disclosureOps(store.value(), 'on-demand'))
     assert.equal('disclosurePolicy' in back.ptc, false, 'switching back returns to the absent default')
@@ -194,7 +194,7 @@ await test('switching the tier between saves applies to the next session', () =>
     const second = await session(store.applied(), cwd)
     try {
       assert.deepEqual(await settled(second.ctx, second.agent, 'load_sdk'), ON_DEMAND_FIRST, 'the next session runs the new tier')
-      const value = await program(second.ctx, second.agent, "return { loader: typeof tools.load_sdk, grep: typeof tools.grep }", 'Probe the switched surface')
+      const value = await program(second.ctx, second.agent, `return { loader: typeof tools.load_sdk, grep: typeof tools.${publicToolName('grep')} }`, 'Probe the switched surface')
       assert.equal(value.loader, 'function')
       assert.equal(value.grep, 'undefined', 'the pool is back behind the loader')
     } finally { await shutdown(second.ctx) }

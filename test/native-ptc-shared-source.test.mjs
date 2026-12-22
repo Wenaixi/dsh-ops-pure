@@ -17,6 +17,7 @@ import { definition as ptcDefinition } from '../lib/projections/ptc/contract.js'
 import { resolveConfig } from '../lib/config.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep, executeCall } from './lib/executor.mjs'
+import { publicToolName } from '../lib/policy.js'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { requireWorker, WORKER } from './lib/boundary.mjs'
 requireWorker('native-ptc-shared-source')
@@ -84,7 +85,7 @@ for (const removed of ['native', 'ptc']) await test(`stat shares canonical sourc
     const queries = { grep: { pattern: 'fixture', path: '.' }, glob: { pattern: ['**/*'], path: '.' }, read_files: { files: [{ path: 'note' }] } }
     for (const [api, args] of Object.entries(queries)) {
       const called = await executeCall(ctx, { agent, toolSet: step.toolSet, name: 'run_code', callId: `ptc-${api}`,
-        arguments: { description: api, code: `return await tools.${api}(${JSON.stringify(args)});` } })
+        arguments: { description: api, code: `return await tools.${publicToolName(api)}(${JSON.stringify(args)});` } })
       assert.equal(called.isError, false, JSON.stringify(called))
       assert.equal(called.value.result.status, 'completed', JSON.stringify(called))
     }
@@ -92,7 +93,7 @@ for (const removed of ['native', 'ptc']) await test(`stat shares canonical sourc
     await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { executor = selectExecutor(inner, 'native') } })
     step = await prepareStep(ctx, agent); steps.push(step)
     for (const [api, args] of Object.entries(queries)) {
-      const called = await executeCall(ctx, { agent, toolSet: step.toolSet, name: `${api}`, callId: `native-${api}`, arguments: args })
+      const called = await executeCall(ctx, { agent, toolSet: step.toolSet, name: publicToolName(api), callId: `native-${api}`, arguments: args })
       assert.equal(called.isError, false, JSON.stringify(called))
       assert.equal(called.value.status, 'completed', JSON.stringify(called))
       assert.ok(called.content.some(item => item.type === 'text' && item.text.length))
