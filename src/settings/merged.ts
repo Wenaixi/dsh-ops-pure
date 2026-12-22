@@ -81,16 +81,17 @@ function object(name: string, value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-function split(name: Feature, value: unknown): { enabled: boolean; rest: Record<string, unknown>; resolved?: unknown } {
+function split(name: Feature, value: unknown): { enabled: boolean; rest: Record<string, unknown> } {
   const raw = object(name, value)
   const enabled = raw.enabled ?? ENABLED_BY_DEFAULT[name]
   if (typeof enabled !== 'boolean') throw new ConfigError(`${name}.enabled must be boolean`)
-  // A validated section can re-enter as its resolved slice; accepting that shape
-  // keeps one validator for both calls instead of a second, drifting one.
+  // A saved FeatureState re-enters as {enabled, config, raw}; only its raw slice is
+  // authoritative, because hostConfig writes {enabled, ...raw}. The shape is never
+  // inferred from {enabled, config} alone: that would let an unvalidated slice skip
+  // every resolver below, and an invalid document would be accepted and persisted.
   const keys = Object.keys(raw)
-  if (keys.includes('config') && keys.every(key => key === 'enabled' || key === 'config' || key === 'raw')) {
-    if (raw.raw !== undefined) return { enabled, rest: object(`${name}.raw`, raw.raw) }
-    return { enabled, rest: {}, resolved: raw.config }
+  if (raw.raw !== undefined && keys.includes('config') && keys.every(key => key === 'enabled' || key === 'config' || key === 'raw')) {
+    return { enabled, rest: object(`${name}.raw`, raw.raw) }
   }
   const { enabled: _ignored, ...rest } = raw
   return { enabled, rest }
@@ -134,9 +135,20 @@ export function resolveMergedConfig(raw?: unknown): MergedConfig {
     if (key === 'forceDefaultOpsPtc') continue
     if (!['bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools'].includes(key)) throw new ConfigError(`unknown global key ${JSON.stringify(key)}`)
   }
-  const normalized = Object.hasOwn(input, 'presets') && Object.values(object('presets', input.presets)).every(value =>
+  const presetsInput = Object.hasOwn(input, 'presets') ? object('presets', input.presets) : undefined
+  // A preset re-entering from the resolved map is {options}; every options value must
+  // be an object before it is spread, and a null or array must fail as one ConfigError
+  // naming the preset instead of a TypeError or a silently-empty preset.
+  if (presetsInput !== undefined) for (const [id, value] of Object.entries(presetsInput)) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'options')) continue
+    const options = (value as Record<string, unknown>).options
+    if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+      throw new ConfigError(`presets.${id}.options must be an object`)
+    }
+  }
+  const normalized = presetsInput !== undefined && Object.values(presetsInput).every(value =>
     value && typeof value === 'object' && Object.keys(value).length === 1 && Object.hasOwn(value, 'options'))
-    ? Object.fromEntries(Object.entries(object('presets', input.presets)).map(([id, value]) => {
+    ? Object.fromEntries(Object.entries(presetsInput).map(([id, value]) => {
       const options = (value as CustomPreset).options
       const { preset: _id, ...rest } = options
       return [id, rest]
@@ -165,50 +177,43 @@ export function resolveMergedConfig(raw?: unknown): MergedConfig {
 }
 
 function modeState(name: ModeKey, value: unknown): FeatureState<ModeConfig> {
-  const { enabled, rest, resolved } = split(name, value)
-  return resolved === undefined
-    ? { enabled, config: resolveModeConfig(rest, name), raw: rest }
-    : { enabled, config: { ...resolved as ModeConfig, ...(name === 'minimal' ? { residentTools: false } : {}) }, raw: resolved as Record<string, unknown> }
+  const { enabled, rest } = split(name, value)
+  return { enabled, config: resolveModeConfig(rest, name), raw: rest }
 }
 
 function discoveryState(value: unknown): FeatureState<DiscoveryConfig> {
-  const { enabled, rest, resolved } = split('discovery', value)
-  return resolved === undefined
-    ? { enabled, config: resolveDiscoveryConfig(rest), raw: rest }
-    : { enabled, config: resolved as DiscoveryConfig }
+  const { enabled, rest } = split('discovery', value)
+  return { enabled, config: resolveDiscoveryConfig(rest), raw: rest }
 }
 
 function downloadGuardState(value: unknown): FeatureState<DownloadGuardConfig> {
-  const { enabled, rest, resolved } = split('download-guard', value)
-  return resolved === undefined
-    ? { enabled, config: resolveConfig(rest).downloadGuard, raw: rest }
-    : { enabled, config: resolved as DownloadGuardConfig }
+  const { enabled, rest } = split('download-guard', value)
+  return { enabled, config: resolveConfig(rest).downloadGuard, raw: rest }
 }
 
 function resultCacheState(value: unknown): FeatureState<ResultCacheConfig> {
-  const { enabled, rest, resolved } = split('resultCache', value)
-  return resolved === undefined
-    ? { enabled, config: resolveResultCacheConfig(rest), raw: rest }
-    : { enabled, config: resolved as ResultCacheConfig }
+  const { enabled, rest } = split('resultCache', value)
+  return { enabled, config: resolveResultCacheConfig(rest), raw: rest }
 }
 
 function panelState(value: unknown): FeatureState<PanelConfig> {
-  const { enabled, rest, resolved } = split('panel', value)
-  return resolved === undefined
-    ? { enabled, config: resolvePanelConfig(rest), raw: rest }
-    : { enabled, config: resolved as PanelConfig }
+  const { enabled, rest } = split('panel', value)
+  return { enabled, config: resolvePanelConfig(rest), raw: rest }
 }
 
 function diskState(value: unknown): FeatureState<DiskConfig> {
-  const { enabled, rest, resolved } = split('disk', value)
-  return resolved === undefined
-    ? { enabled, config: resolveDiskConfig(rest), raw: rest }
-    : { enabled, config: resolved as DiskConfig }
+  const { enabled, rest } = split('disk', value)
+  return { enabled, config: resolveDiskConfig(rest), raw: rest }
 }
 
 function otherState(value: unknown): FeatureState<{ pwsh7Link: boolean }> {
   const raw = object('other', value)
-  if (Object.hasOwn(raw, 'config') && Object.keys(raw).every(key => ['config', 'raw', 'enabled'].includes(key))) return otherState(raw.raw ?? raw.config)
+  // A saved FeatureState re-enters as {enabled, config, raw}; only the raw slice is
+  // authoritative. A bare {config} is rejected below as an unknown key instead of
+  // being trusted as an already-validated slice.
+  if (raw.raw !== undefined && Object.hasOwn(raw, 'config') && Object.keys(raw).every(key => ['config', 'raw', 'enabled'].includes(key))) {
+    return otherState(raw.raw)
+  }
   // `enabled` may arrive from the validated shape; this section has no enable switch.
   for (const key of Object.keys(raw)) if (key !== 'pwsh7Link' && key !== 'enabled') throw new ConfigError(`unknown other key ${JSON.stringify(key)}`)
   // Absent keeps detection in charge; only a saved boolean counts as an explicit choice.
@@ -218,10 +223,8 @@ function otherState(value: unknown): FeatureState<{ pwsh7Link: boolean }> {
 }
 
 function tuiState(value: unknown): FeatureState<ActivityConfig> {
-  const { enabled, rest, resolved } = split('tui', value)
-  return resolved === undefined
-    ? { enabled, config: resolveActivityConfig(rest), raw: rest }
-    : { enabled, config: resolved as ActivityConfig }
+  const { enabled, rest } = split('tui', value)
+  return { enabled, config: resolveActivityConfig(rest), raw: rest }
 }
 
 /**
@@ -235,7 +238,7 @@ export function effectiveMode(state: FeatureState<ModeConfig>, global: GlobalSwi
   return {
     ...raw,
     residentTools: state.config.residentTools,
-    bash: flag(raw, 'bash', true) && global.bash,
+    bash: flag(raw, 'bash', state.config.bash) && global.bash,
     // The companion plugin replaces pwsh 5.1 only while the host shell stays visible.
     hidePwsh: flag(raw, 'hidePwsh', state.config.hidePwsh) && global.hidePwsh && !pwsh7Link,
     hideOfficialTools: flag(raw, 'hideOfficialTools', true) && global.hideOfficialTools,
@@ -269,10 +272,12 @@ function modeSection(mode: ModeKey): Field {
     // shape a hand-written document has to match, and a path only a YAML edit can set
     // would leave the wizard writing a file the row never reads.
     toolIndexFile: editable('string', 'User catalog document, relative to the DSH home, appended to the bundled catalog.'),
+    // The disclosure card writes this row too; volatile like the executor card's bashPath.
+    disclosurePolicy: editable('string', 'Optional explicit first-round disclosure tier selected on the row page.'),
   } }
   return { type: 'object', dict: { enabled: boolean('Apply this mode to its sessions.'),
     ...(mode === 'minimal' ? {} : { residentTools: boolean('Publish baseline file tools independently of dynamic loading.') }),
-    // Only the PTC rows own a disclosure tier; the key is volatile because the
+    // The ptc row owns a disclosure tier; the key is volatile because the
     // row page's disclosure card writes it, exactly like the executor card
     // writes bashPath. Absent stays the on-demand default (#989).
     ...(mode === 'ptc'

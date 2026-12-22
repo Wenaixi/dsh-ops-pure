@@ -1,5 +1,5 @@
 /** #939: the Native reader renders backslashes and controls with reversible JSON
- * escapes. ops_edit_file matches oldText against the raw bytes first; when that
+ * escapes. edit_file matches oldText against the raw bytes first; when that
  * misses, exactly one re-interpretation is tried - the rendered form decoded - and
  * the receipt says so. Raw matches keep precedence, so literal text is never
  * re-read through the decoder. */

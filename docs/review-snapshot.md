@@ -7,7 +7,7 @@ adds no resident tools or file/PTC schema. It needs authenticated `gh` for
 github.com and Git for the optional local merge probe.
 
 ```console
-dsh-ops review snapshot --repo T-Auto/dsh-ops --prs 389,392 --base main --workflow ci.yml --checkout .
+dsh-ops-pure review snapshot --repo T-Auto/dsh-ops --prs 389,392 --base main --workflow ci.yml --checkout .
 ```
 
 From a built source checkout, use `node bin/dsh-ops.mjs review snapshot ...`.

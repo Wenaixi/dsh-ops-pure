@@ -1,7 +1,7 @@
 /**
  * The update sidecar is taken for writes that publish, and it is gone afterwards.
  *
- * `ops_replace` and the single-file tools serialize cooperating writers on a hidden
+ * `replace` and the single-file tools serialize cooperating writers on a hidden
  * `.dsh-ops-update-<sha256 of the name>.lock` beside the target. The sidecar is
  * created on first use and removed by the writer that held it (#319), so a request
  * that publishes, and a request refused after the lock, both leave the directory

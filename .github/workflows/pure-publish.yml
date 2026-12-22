@@ -97,9 +97,32 @@ jobs:
         run: |
           set -euo pipefail
           peeled=$(git ls-remote origin "refs/tags/$GITHUB_REF_NAME^{}" | cut -f1)
+          # A lightweight tag (`git tag v<version>`, the step docs/release-process.md teaches)
+          # has no peeled object, so `^{}` is empty. Fall back to the tag's own ref instead of
+          # declaring every lightweight tag moved; release.yml has the same fallback.
+          if [ -z "$peeled" ]; then
+            peeled=$(git ls-remote origin "refs/tags/$GITHUB_REF_NAME" | cut -f1)
+          fi
           built=$(git rev-parse HEAD)
           if [ "$peeled" != "$built" ]; then
             echo "::error::tag $GITHUB_REF_NAME moved ($peeled != $built); publishing is immutable"
+            exit 1
+          fi
+      - name: Require a green CI required check on the tagged commit
+        # A publish must come from validated code, exactly as release.yml demands: the tagged
+        # commit needs a successful `CI required` from ci.yml. A branch dispatch has no tag,
+        # so the step is skipped there and the run stays a rehearsal.
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" \
+            --jq '[.check_runs[] | select(.name == "CI required" and .conclusion != null)] | sort_by(.completed_at) | last | .conclusion')
+          echo "CI required on $GITHUB_SHA: ${conclusion:-<none>}"
+          if [ "$conclusion" != "success" ]; then
+            echo "::error::the tagged commit $GITHUB_SHA has no successful 'CI required' check; a publish cannot start from unvalidated code" >&2
             exit 1
           fi
       - name: Install locked dependencies
@@ -154,12 +177,18 @@ jobs:
         run: node scripts/build-platform-packages.mjs --dist "$env:DIST"
       - name: Check the assembled artifacts
         run: node scripts/build-platform-packages.mjs check --dist "$env:DIST"
-      - name: Pack pure variants (scoped + bare)
+      - name: Pack the bare variant and record its checksum
         shell: bash
         run: |
-          npm pack --ignore-scripts --pack-destination dist-release
           VARIANT_TGZ=$(node scripts/pack-variant.mjs dsh-ops-pure | tail -1)
+          # A variant packed on Windows records 0644 for the Unix workers; a POSIX
+          # install would then refuse to spawn them. pack-variant repairs the modes,
+          # and this gate refuses to publish a tarball it did not repair.
+          node -e "import('./scripts/lib/build/tar-modes.js').then(m => m.checkUnixWorkerModes(process.argv[1]))" "$VARIANT_TGZ"
           cp "$VARIANT_TGZ" dist-release/
+          # SHA256SUMS was written before this tarball existed. Every Release asset
+          # needs a digest, and Windows runners have no sha256sum, so hash in node.
+          node -e "const c=require('node:crypto'),f=require('node:fs'),p=require('node:path');const t=process.argv[1];const h=c.createHash('sha256').update(f.readFileSync(t)).digest('hex');f.appendFileSync(p.join('dist-release','SHA256SUMS'),h+'  '+p.basename(t)+'\n')" "$VARIANT_TGZ"
           ls -la dist-release/
       - uses: actions/upload-artifact@v7
         with:
@@ -197,6 +226,42 @@ jobs:
           VERSION="$(node -p "require('./package.json').version")"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Preflight published bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.ver.outputs.version }}"
+          TAG="${{ steps.ver.outputs.tag }}"
+          node scripts/publish-release-guard.mjs dist dist-release
+          for spec in "@wenaixi/dsh-ops-pure:wenaixi-dsh-ops-pure-${VERSION}.tgz" "dsh-ops-pure:dsh-ops-pure-${VERSION}.tgz"; do
+            pkg="${spec%%:*}"
+            tarball="${spec#*:}"
+            if [ ! -f "dist-release/$tarball" ]; then
+              echo "::error::expected tarball is missing: dist-release/$tarball" >&2
+              exit 1
+            fi
+            if output=$(npm view "$pkg@$VERSION" version 2>&1); then
+              echo "preflight: $pkg@$VERSION is already published; comparing bytes"
+              tmp=$(mktemp -d)
+              npm pack "$pkg@$VERSION" --ignore-scripts --pack-destination "$tmp"
+              node scripts/publish-release-guard.mjs match-npm dist-release "$tarball" "$tmp/$tarball"
+              rm -rf "$tmp"
+            elif printf '%s' "$output" | grep -Eq 'E404|404 Not Found|is not in (this|the) registry'; then
+              echo "preflight: $pkg@$VERSION is not published yet"
+            else
+              echo "::error::npm view $pkg@$VERSION failed: $output" >&2
+              exit 1
+            fi
+          done
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            existing=$(mktemp -d)
+            gh release download "$TAG" --dir "$existing" -R "${{ github.repository }}"
+            node scripts/publish-release-guard.mjs release dist-release "$existing"
+            rm -rf "$existing"
+          fi
       - name: Publish scoped package to npm (idempotent)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -204,11 +269,22 @@ jobs:
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
           if npm view "@wenaixi/dsh-ops-pure@$VERSION" version >/dev/null 2>&1; then
-            echo "@wenaixi/dsh-ops-pure@$VERSION already on npm; skipping"
+            echo "@wenaixi/dsh-ops-pure@$VERSION already on npm with preflighted matching bytes; skipping"
             exit 0
           fi
-          TGZ=$(ls dist-release/*wenaixi*dsh-ops-pure*${VERSION}*.tgz dist-release/*dsh-ops-pure*${VERSION}*.tgz 2>/dev/null | while read f; do case "$f" in *wenaixi*) echo "$f";; esac; done | head -1)
-          [ -n "$TGZ" ] || TGZ=$(ls dist-release/*.tgz | head -1)
+          # Exact file name, never a wildcard fallback: publishing another tarball from the
+          # directory (a platform package or the bare variant) would ship the wrong package.
+          TGZ="dist-release/wenaixi-dsh-ops-pure-${VERSION}.tgz"
+          if [ ! -f "$TGZ" ]; then
+            echo "::error::scoped tarball $TGZ is missing"
+            ls -la dist-release
+            exit 1
+          fi
+          # These are the bytes `check` verified: assert the tarball's own manifest too.
+          PKG_JSON=$(mktemp)
+          tar -xOf "$TGZ" package/package.json > "$PKG_JSON"
+          node -e "const j=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8')); if (j.name!==process.argv[2]||j.version!==process.argv[3]) { console.error('::error::tarball is '+j.name+'@'+j.version+', expected '+process.argv[2]+'@'+process.argv[3]); process.exit(1) }" "$PKG_JSON" "@wenaixi/dsh-ops-pure" "$VERSION"
+          rm -f "$PKG_JSON"
           echo "publishing scoped tarball: $TGZ"
           if npm publish "$TGZ" --provenance --access public; then
             exit 0
@@ -226,10 +302,15 @@ jobs:
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
           if npm view "dsh-ops-pure@$VERSION" version >/dev/null 2>&1; then
-            echo "dsh-ops-pure@$VERSION already on npm; skipping"
+            echo "dsh-ops-pure@$VERSION already on npm with preflighted matching bytes; skipping"
             exit 0
           fi
-          TGZ=$(ls dist-release/dsh-ops-pure-${VERSION}.tgz 2>/dev/null | head -1)
+          TGZ="dist-release/dsh-ops-pure-${VERSION}.tgz"
+          [ -f "$TGZ" ] || { echo "::error::bare tarball missing: $TGZ"; ls -la dist-release; exit 1; }
+          PKG_JSON=$(mktemp)
+          tar -xOf "$TGZ" package/package.json > "$PKG_JSON"
+          node -e "const j=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8')); if (j.name!==process.argv[2]||j.version!==process.argv[3]) { console.error('::error::tarball is '+j.name+'@'+j.version+', expected '+process.argv[2]+'@'+process.argv[3]); process.exit(1) }" "$PKG_JSON" "dsh-ops-pure" "$VERSION"
+          rm -f "$PKG_JSON"
           echo "publishing bare tarball: $TGZ"
           if npm publish "$TGZ" --provenance --access public; then
             exit 0
@@ -245,19 +326,45 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
+          set -euo pipefail
           TAG="${{ steps.ver.outputs.tag }}"
           NOTES=$(mktemp)
-          node --input-type=module -e "
-          import { readFileSync, writeFileSync } from 'node:fs';
-          const text = readFileSync('docs/CHANGELOG.md', 'utf-8');
-          const version = JSON.parse(readFileSync('package.json', 'utf-8')).version;
-          const re = new RegExp('^## \\\[' + version.replaceAll('.', '\\\\.') + '\\\]\\\\s*-.*?(?=^## \\\\[|\\\\z)', 'ms');
-          const m = text.match(re);
-          writeFileSync('$NOTES', m ? m[0] : '详细更新内容见 docs/CHANGELOG.md');
-          " || echo "详细更新内容见 docs/CHANGELOG.md" > "$NOTES"
-          ASSETS=($(find dist-release -maxdepth 2 -type f | sort))
+          # Section extraction lives in scripts/release-notes.mjs: a JS RegExp has no `\z`
+          # anchor (it is an identity escape for a literal `z`), so an inline lookahead
+          # truncated the notes at the first `z` and missed the last section entirely.
+          node scripts/release-notes.mjs "${{ steps.ver.outputs.version }}" > "$NOTES"
+          # Append-only assets, same policy as release.yml: the tarballs and the checksum
+          # manifest only. `find dist-release` also picked up downloads/, publish-plan.json,
+          # provenance.json and other internal metadata, and `--clobber` replaced bytes a
+          # consumer may already have downloaded (docs/release-process.md forbids both).
+          shopt -s nullglob
+          assets=(dist-release/*.tgz)
+          if [ ${#assets[@]} -eq 0 ]; then
+            echo "no tarballs under dist-release/: refusing to publish an empty Release" >&2
+            exit 1
+          fi
+          assets+=(dist-release/SHA256SUMS)
+          for asset in "${assets[@]}"; do
+            [ -f "$asset" ] || { echo "missing release asset: $asset" >&2; exit 1; }
+          done
           if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${ASSETS[@]}" --clobber -R "${{ github.repository }}"
+            existing=$(mktemp -d)
+            gh release download "$TAG" --dir "$existing" -R "${{ github.repository }}"
+            missing=$(node scripts/publish-release-guard.mjs release dist-release "$existing")
+            rm -rf "$existing"
+            missing_files=()
+            if [ -n "$missing" ]; then
+              while IFS= read -r name; do
+                [ -n "$name" ] && missing_files+=("dist-release/$name")
+              done <<< "$missing"
+            fi
+            if [ ${#missing_files[@]} -gt 0 ]; then
+              echo "uploading verified missing assets: ${missing_files[*]}"
+              gh release upload "$TAG" "${missing_files[@]}" -R "${{ github.repository }}"
+            else
+              echo "release already carries every asset with matching bytes; nothing to upload"
+            fi
           else
-            gh release create "$TAG" "${ASSETS[@]}" --title "$TAG" --notes-file "$NOTES" -R "${{ github.repository }}"
+            node scripts/publish-release-guard.mjs dist dist-release
+            gh release create "$TAG" "${assets[@]}" --title "$TAG" --notes-file "$NOTES" -R "${{ github.repository }}"
           fi

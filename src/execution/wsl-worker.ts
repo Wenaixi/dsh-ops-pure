@@ -9,6 +9,7 @@ import type { RuntimeOptions } from './runtime.js'
 import { exchange } from './transport.js'
 import { workerEnvelope } from './protocol.js'
 import { wslPath, windowsDrive, linuxPath, cursorIdentity, unwrapCursor, wrapCursor, windowsResult, inlineWslResult } from './wsl-paths.js'
+import { linuxCredentialRoots } from '../credential-policy.js'
 
 type Envelope = ReturnType<typeof workerEnvelope>
 type Attempt = { handled: true; value: Record<string, unknown> } | { handled: false; remainingMs: number }
@@ -111,7 +112,11 @@ export async function tryWslRead(subprocess: SubprocessRuntime, file: string, en
       ...(pinned ? { continuation: inner } : {}) }
     guard()
     const delegated = { ...envelope, budget: { ...envelope.budget, timeoutMs: Math.max(1, remaining()) },
-      request: { ...request, args: mappedArgs, root: root.file, windows_paths: true, deny_roots: denyRoots.map(value => convert(String(value))),
+      request: { ...request, args: mappedArgs, root: root.file, windows_paths: true,
+        deny_roots: [...new Set([
+          ...denyRoots.map(value => convert(String(value))),
+          ...(request.deny_credential_names === false ? [] : linuxCredentialRoots([root.file, ...targets.map(convert)])),
+        ])],
         ...(writes ? { write_roots: writes.map(value => convert(String(value))) } : {}) } }
     // Cache ownership stays with the Windows worker. A speculative read never receives storage.
     delete delegated.storage

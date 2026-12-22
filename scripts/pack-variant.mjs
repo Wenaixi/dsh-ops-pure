@@ -41,6 +41,9 @@ function rewriteJson(rel, fn) {
 }
 // 1) package.json name + lockfile mirror
 rewriteJson('package.json', j => { j.name = targetName })
+// 插件清单的 name 也必须等于包名：validate-manifest 会断言二者一致，
+// 只改 package.json 会让变体包的清单身份停在源包名上。
+if (existsSync(join(staged, 'dsh-plugin.json'))) rewriteJson('dsh-plugin.json', j => { j.name = targetName })
 if (existsSync(join(staged, 'package-lock.json')))
   rewriteJson('package-lock.json', j => { j.name = targetName; if (j.packages?.['']) j.packages[''].name = targetName })
 // 2) cordis.patch.yml row id/name
@@ -60,6 +63,9 @@ for (const rel of ['src/index.ts', 'src/client/detail.tsx', 'src/client/row-sche
 }
 // 4) rebuild client + host artifacts in staged dir
 execFileSync(process.execPath, [join(staged, 'scripts', 'build.mjs')], { cwd: staged, stdio: 'inherit' })
+// 4b) self-check: the staged manifest must pass the same gate the source package runs,
+//     which asserts dsh-plugin.json name/version/license against package.json
+execFileSync(process.execPath, [join(staged, 'scripts', 'validate-manifest.mjs')], { cwd: staged, stdio: 'inherit' })
 // 5) self-check: patch row + client loader id must equal target
 const stagedPatch = readFileSync(patchPath, 'utf8')
 if (!stagedPatch.includes(`id: '${targetName}'`) && !stagedPatch.includes(`id: "${targetName}"`)) { console.error('[pack-variant] FAIL: patch row id not rewritten'); process.exit(1) }
@@ -71,4 +77,19 @@ mkdirSync(outDir, { recursive: true })
 const packed = execFileSync('npm', ['pack', '--ignore-scripts', '--pack-destination', outDir], { cwd: staged, encoding: 'utf8', shell: true }).trim().split('\n').pop()
 const tarball = join(outDir, packed)
 if (!existsSync(tarball)) { console.error('[pack-variant] FAIL: tarball missing'); process.exit(1) }
+// npm records 0644 for every file it packs on Windows, and a POSIX install of a
+// variant would then refuse to spawn the native worker (src/execution/runtime.ts
+// rejects a non-executable worker). CI stages all four runtimes before packing,
+// so repair and verify the Unix worker modes exactly as the main package's pack
+// step does. A local checkout may carry no Unix runtime; then there is nothing
+// to repair and the release gate never sees such a tarball.
+const unixWorkers = ['linux-x64', 'darwin-arm64', 'darwin-x64']
+  .map(platform => join(staged, 'runtime', platform, 'dsh-ops-worker'))
+if (unixWorkers.every(file => existsSync(file))) {
+  const { fixUnixWorkerModes, checkUnixWorkerModes } = await import('./lib/build/tar-modes.js')
+  await fixUnixWorkerModes(tarball)
+  await checkUnixWorkerModes(tarball)
+} else {
+  console.log('[pack-variant] Unix runtimes not staged; skipping Unix worker mode repair')
+}
 console.log(tarball)

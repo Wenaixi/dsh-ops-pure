@@ -71,6 +71,9 @@ pub struct UpdateLock {
     parent: Dir,
     /// The sidecar's file name inside `parent`.
     name: String,
+    /// 仅测试用于强制身份不可核实，验证 Drop 的 fail-closed 保留语义。
+    #[cfg(test)]
+    force_unverifiable: bool,
 }
 
 impl UpdateLock {
@@ -105,6 +108,8 @@ impl UpdateLock {
                 lock,
                 parent: parent.try_clone()?,
                 name: name.to_string(),
+                #[cfg(test)]
+                force_unverifiable: false,
             };
             match lock.binding() {
                 Binding::Bound | Binding::Unverifiable => return Ok(lock),
@@ -119,6 +124,10 @@ impl UpdateLock {
 
     /// Compare the sidecar name's current inode with the one this lock holds.
     fn binding(&self) -> Binding {
+        #[cfg(test)]
+        if self.force_unverifiable {
+            return Binding::Unverifiable;
+        }
         let reopened = match self.parent.open_with(
             &self.name,
             OpenOptions::new().read(true).follow(FollowSymlinks::No),
@@ -144,10 +153,9 @@ impl UpdateLock {
 
 impl Drop for UpdateLock {
     fn drop(&mut self) {
-        // Still holding the exclusive lock here: the handle is a field, so it is
-        // dropped after this body runs. Removing the sidecar of a name that has
-        // moved would delete a later writer's lock.
-        if self.binding() != Binding::Moved {
+        // 仍持有独占锁：句柄字段在本函数体之后才释放。只有确认 sidecar 仍绑定到本次打开的
+        // inode 才删除；Moved 与 Unverifiable 都可能属于后续写者，必须保留（fail-closed）。
+        if self.binding() == Binding::Bound {
             let _ = self.parent.remove_file(&self.name);
         }
     }
@@ -319,6 +327,24 @@ mod tests {
         assert!(
             !fixture.root.join(&name).exists(),
             "the bound holder removes the sidecar it published under"
+        );
+    }
+
+    /// An unverifiable identity must keep any replacement sidecar on drop:
+    /// retaining a possible new holder's lock is safer than deleting it blindly.
+    #[test]
+    fn an_unverifiable_binding_keeps_another_writers_sidecar_on_drop() {
+        let fixture = Fixture::new("unverifiable");
+        let name = Fixture::sidecar("notes.txt");
+        let mut lock = UpdateLock::acquire(&fixture.dir, &name, "busy").unwrap();
+        lock.force_unverifiable = true;
+        std::fs::remove_file(fixture.root.join(&name)).unwrap();
+        std::fs::write(fixture.root.join(&name), b"new-holder").unwrap();
+        drop(lock);
+        assert_eq!(
+            std::fs::read(fixture.root.join(&name)).unwrap(),
+            b"new-holder",
+            "Unverifiable must retain the replacement sidecar rather than delete it"
         );
     }
 }

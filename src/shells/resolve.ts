@@ -39,6 +39,7 @@ import {
   provisionedShell,
   wellKnownCandidates,
 } from './paths.js'
+import { CLI_NAME } from '../cli-name.js'
 
 interface BashProbe {
   configured?: string; provisioned?: { file: string; version: string }; bundled?: string
@@ -158,7 +159,7 @@ function resolveBash({
 /** The host owns PowerShell selection. Legacy OPS copies are never automatically activated. */
 function resolvePwsh(): ShellResolution {
   return { available: false, file: undefined, source: 'host',
-    detail: 'PowerShell is managed by the host; OPS does not supply or override its executable. Use dsh-ops upgrade-host-pwsh on Windows, then restart DSH. An explicit host pwshPath remains authoritative.' }
+    detail: `PowerShell is managed by the host; OPS does not supply or override its executable. Use ${CLI_NAME} upgrade-host-pwsh on Windows, then restart DSH. An explicit host pwshPath remains authoritative.` }
 }
 
 /**
@@ -221,7 +222,7 @@ export function resolveShells(config: ShellConfig | undefined, options: ShellRes
       }
     }
     if (config?.bashPath === undefined) return { bash: { available: false, source: 'missing',
-      detail: 'Pinned complete Niubash v1.5.0 is missing or unsupported. Run dsh-ops provision-shells --bash to restore it, or configure an explicit absolute bashPath. No automatic Git Bash or system shell fallback.' }, pwsh }
+      detail: `Pinned complete Niubash v1.5.0 is missing or unsupported. Run ${CLI_NAME} provision-shells --bash to restore it, or configure an explicit absolute bashPath. No automatic Git Bash or system shell fallback.` }, pwsh }
   }
   const bashBundled = bundledShell({ kind: 'bash', ...probe })
   return {

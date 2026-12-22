@@ -1,11 +1,14 @@
 /** `dsh-ops panel`: one loopback command that serves the viewer and one capture directory. */
 import fs from 'node:fs'
+import http from 'node:http'
+import net from 'node:net'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { JSDOM } from 'jsdom'
 import { createPanelServer, defaultPanelDirectory, inspectPanelDirectory, listenPanel } from '../lib/cli/panel.js'
 import { PANEL_FORMAT } from '../lib/panel/collect.js'
 import { renderPanelHtml } from '../lib/panel/render.js'
+import { packageIdentity } from '../lib/package-manifest.js'
 import { PACKAGE_ROOT, assert, report, test, withTempDir } from './lib/harness.mjs'
 
 const CLI = path.join(PACKAGE_ROOT, 'bin', 'dsh-ops.mjs')
@@ -77,10 +80,42 @@ async function stopCli(child) {
   })
 }
 
+/** One HTTP/1.1 request with an explicit Host header, or none when omitted. */
+function requestOnce(port, { path: target = '/', host } = {}) {
+  return new Promise((resolve, reject) => {
+    const request = http.request({
+      host: '127.0.0.1', port, path: target,
+      setHost: host !== undefined,
+      headers: host === undefined ? {} : { Host: host },
+    }, response => {
+      let body = ''
+      response.setEncoding('utf8')
+      response.on('data', chunk => { body += chunk })
+      response.on('end', () => resolve({ status: response.statusCode, body }))
+    })
+    request.on('error', reject)
+    request.end()
+  })
+}
+
+/** One raw HTTP exchange, for shapes http.request cannot express (HTTP/1.0, no Host). */
+function rawHttp(port, text) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(port, '127.0.0.1', () => socket.write(text))
+    let data = ''
+    socket.setEncoding('utf8')
+    socket.on('data', chunk => { data += chunk })
+    socket.on('end', () => resolve(data))
+    socket.on('error', reject)
+  })
+}
+
 await test('the capture directory is inspected in place: newest valid report, malformed files named', async () => {
   await withTempDir('panel-serve-inspect', async root => {
     const missing = path.join(root, 'absent')
-    assert.throws(() => inspectPanelDirectory(missing), /No panel capture directory/u)
+    // The message names the installed row, which is the scoped name or the bare variant.
+    const rowName = packageIdentity().name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+    assert.throws(() => inspectPanelDirectory(missing), new RegExp(`No panel capture directory[\\s\\S]*panel\\.enabled on the ${rowName} row[\\s\\S]*dsh-ops-pure panel <dir>`, 'u'))
     const dir = path.join(root, 'capture')
     fs.mkdirSync(dir)
     assert.deepEqual(inspectPanelDirectory(dir), { dir, sessions: [], invalid: [] })
@@ -175,6 +210,28 @@ await test('path traversal, symlink escapes, write methods and unknown files are
       const head = await fetch(`${base}/session.json`, { method: 'HEAD' })
       assert.equal(head.status, 200)
       assert.equal(await head.text(), '')
+    })
+  })
+})
+
+await test('the loopback server refuses a foreign or missing Host header', async () => {
+  await withTempDir('panel-serve-host', async root => {
+    const dir = path.join(root, 'capture')
+    fs.mkdirSync(dir)
+    seed(dir, 'session.json', 'session', 1_000)
+    await withServer(dir, async ({ port }) => {
+      const foreign = await requestOnce(port, { path: '/api/sessions', host: 'evil.example' })
+      assert.equal(foreign.status, 403)
+      assert.match(foreign.body, /loopback/u)
+      const foreignReport = await requestOnce(port, { path: '/session.json', host: `evil.example:${port}` })
+      assert.equal(foreignReport.status, 403, 'a captured report is refused under a foreign Host too')
+      assert.equal(foreignReport.body.includes('"session"'), false)
+      const local = await requestOnce(port, { path: '/api/sessions', host: `127.0.0.1:${port}` })
+      assert.equal(local.status, 200)
+      const named = await requestOnce(port, { path: '/api/sessions', host: `localhost:${port}` })
+      assert.equal(named.status, 200)
+      const noHost = await rawHttp(port, 'GET /api/sessions HTTP/1.0\r\n\r\n')
+      assert.match(noHost, /^HTTP\/1\.[01] 403/u, 'a request without Host is refused')
     })
   })
 })

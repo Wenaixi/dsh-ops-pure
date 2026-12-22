@@ -27,6 +27,7 @@ import {
   shellExecutable,
 } from '../shells.js'
 import { formatBytes } from './uninstall.js'
+import { CLI_NAME } from '../cli-name.js'
 
 type ShellKind = 'bash' | 'pwsh'
 export interface ShellPin extends Record<string, unknown> {
@@ -129,6 +130,35 @@ export function proxyFor(env: NodeJS.ProcessEnv) {
 }
 
 /**
+ * A proxy URL as it may be printed: the scheme and host stay, the credentials do not.
+ *
+ * Proxy URLs routinely carry `user:password@` userinfo, and the download failure
+ * line is written to the terminal and to CI logs, where a credential outlives the
+ * run that printed it. The host is kept because "which proxy failed" is the
+ * actionable part of the report.
+ * @param {string} proxy - the proxy URL as configured.
+ * @returns {string} the same proxy without its userinfo.
+ */
+export function maskedProxy(proxy: string): string {
+  try {
+    const url = new URL(proxy)
+    if (url.host !== '') return `${url.protocol}//${url.host}`
+  } catch {
+    // Not a URL: fall through to the textual mask.
+  }
+  // Everything up to the last `@` is userinfo; a written scheme is kept.
+  return proxy.replace(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/iu, '$1')
+}
+
+/** What this module reads from one child-process run. */
+type SpawnOutcome = { status: number | null; stderr?: string; error?: Error }
+
+/** The child-process runner; injectable so a test can answer without spawning curl. */
+type SpawnTool = (file: string, args: string[], options: { encoding: 'utf8'; windowsHide: boolean; env: NodeJS.ProcessEnv }) => SpawnOutcome
+
+const spawnTool: SpawnTool = (file, args, options) => spawnSync(file, args, options)
+
+/**
  * Download one pinned asset with the platform's own `curl`.
  *
  * The child inherits this process's environment — curl reads the proxy
@@ -139,15 +169,18 @@ export function proxyFor(env: NodeJS.ProcessEnv) {
  * @param {{url: string, assetFile: string}} options.pin - what to fetch.
  * @param {string} options.into - the directory to write the asset into.
  * @param {NodeJS.ProcessEnv} options.env - the environment to read.
+ * @param {SpawnTool} [options.spawn] - the child-process runner; tests inject one.
  * @returns {{file: string}|{error: string, detail: string, stderr: string[]}} the asset, or why not.
  */
-export function curlAsset({ pin, into, env }: { pin: Pick<ShellPin, 'url' | 'assetFile'>; into: string; env: NodeJS.ProcessEnv }): { file: string } | { error: string; detail: string; stderr: string[] } {
+export function curlAsset({ pin, into, env, spawn = spawnTool }: {
+  pin: Pick<ShellPin, 'url' | 'assetFile'>; into: string; env: NodeJS.ProcessEnv; spawn?: SpawnTool
+}): { file: string } | { error: string; detail: string; stderr: string[] } {
   const file = path.join(into, pin.assetFile)
   const proxy = proxyFor(env)
   const args = ['--location', '--fail', '--silent', '--show-error', '--output', file]
   if (proxy !== undefined) args.push('--proxy', proxy)
   args.push(pin.url)
-  const result = spawnSync(process.platform === 'win32' ? 'curl.exe' : 'curl', args, {
+  const result = spawn(process.platform === 'win32' ? 'curl.exe' : 'curl', args, {
     encoding: 'utf8',
     windowsHide: true,
     env,
@@ -163,7 +196,7 @@ export function curlAsset({ pin, into, env }: { pin: Pick<ShellPin, 'url' | 'ass
     return {
       error: `curl exited with code ${result.status}`,
       detail: `could not download ${pin.url}`
-        + (proxy === undefined ? '' : ` through the proxy ${proxy}`)
+        + (proxy === undefined ? '' : ` through the proxy ${maskedProxy(proxy)}`)
         + ' — check the network, the proxy configuration, and whether the upstream release still carries that asset',
       stderr: tailLines(result.stderr),
     }
@@ -423,6 +456,50 @@ export function shellReceiptText(pin: ShellPin) {
   }, null, 2) + '\n'
 }
 
+/**
+ * Remove the version directories this pin superseded, and only the ones whose
+ * own receipt says the same pin wrote them.
+ *
+ * The store outlives one command: an operator or an older provisioner may have
+ * put a directory there, and a name alone is not ownership evidence. Keeping
+ * anything without a matching receipt is also what `bash-runtime remove` does
+ * (`managedBashInventory`), so the two commands agree on what belongs to this
+ * distribution.
+ * @param options - the sweep inputs.
+ * @param options.pin - the pin that was just installed.
+ * @param options.store - the `<store>/<name>` directory holding the version directories.
+ * @param options.log - where each decision is reported; defaults to stdout.
+ * @returns the directories removed and the ones kept.
+ */
+export function sweepSupersededShellVersions({ pin, store, log = (line: string) => console.log(line) }: {
+  pin: Pick<ShellPin, 'name' | 'version'>
+  store: string
+  log?: (line: string) => void
+}): { removed: string[]; kept: string[] } {
+  const removed: string[] = []
+  const kept: string[] = []
+  for (const entry of fs.readdirSync(store, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === pin.version) continue
+    if (entry.name.includes('.stage-') || entry.name.includes('.previous-')) continue
+    const stale = path.join(store, entry.name)
+    const receipt = readShellReceipt(path.join(stale, SHELL_RECEIPT_FILE))
+    if (receipt?.schemaVersion !== SHELL_RECEIPT_VERSION || receipt.name !== pin.name || receipt.version !== entry.name) {
+      log(`  kept:       ${stale} (no matching receipt)`)
+      kept.push(stale)
+      continue
+    }
+    try {
+      fs.rmSync(stale, { recursive: true, force: true })
+      log(`  removed:    ${stale} (a version this pin no longer names)`)
+      removed.push(stale)
+    } catch (error) {
+      console.error(`  warning:    could not remove the previous version ${stale}: ${errorMessage(error)}`)
+      kept.push(stale)
+    }
+  }
+  return { removed, kept }
+}
+
 export function provisionShell(pin: ShellPin, { force, dryRun }: { force: boolean; dryRun: boolean }) {
   const target = provisionedShellVersionDir({ kind: pin.name, version: pin.version })
   const executable = path.join(target, pin.executableRelativePath)
@@ -545,19 +622,11 @@ export function provisionShell(pin: ShellPin, { force, dryRun }: { force: boolea
   // consider, because it takes the greatest version name — so it is removed
   // here, after a successful install and never before it. Staging and previous
   // siblings are handled by their own rename above; they are never swept here,
-  // because a name pattern alone is not ownership evidence.
+  // because a name pattern alone is not ownership evidence. Only a directory
+  // whose own receipt names this pin is removed; anything else is kept, the
+  // same ownership rule `bash-runtime remove` applies.
   const store = path.join(provisionedShellStore({ env: process.env }), pin.name)
-  for (const entry of fs.readdirSync(store, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name === pin.version) continue
-    if (entry.name.includes('.stage-') || entry.name.includes('.previous-')) continue
-    const stale = path.join(store, entry.name)
-    try {
-      fs.rmSync(stale, { recursive: true, force: true })
-      console.log(`  removed:    ${stale} (a version this pin no longer names)`)
-    } catch (error) {
-      console.error(`  warning:    could not remove the previous version ${stale}: ${errorMessage}`)
-    }
-  }
+  sweepSupersededShellVersions({ pin, store })
 
   console.log(`${pin.name}: provisioned ${executable}`)
   console.log(`  receipt:    ${receiptFile}`)
@@ -634,7 +703,7 @@ export function commandProvisionShells({ kinds, force, dryRun, pinFile }: { kind
   // distribution's own bash, so there is nothing to install — say that instead of failing on an
   // empty pin table (report: the shell component's POSIX rung).
   if (process.platform !== 'win32') {
-    console.error(`dsh-ops provisions shells on Windows only; this host (${process.platform}-${process.arch}) already has its own bash,`
+    console.error(`${CLI_NAME} provisions shells on Windows only; this host (${process.platform}-${process.arch}) already has its own bash,`
       + " and the shell component resolves it (PATH, then /bin/bash, /usr/bin/bash, /usr/local/bin/bash). Use config.bashPath to pin an explicit executable instead.")
     return 1
   }

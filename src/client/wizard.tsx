@@ -24,8 +24,13 @@ function resultText(value: WizardResult, t: Translator): string {
 export function WizardCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
   // A run outlives the card whenever the page is left mid-call; a state write after the
   // unmount is at best wasted and at worst a React warning, so every write checks first.
+  // The setup sets it back to true: StrictMode replays setup -> cleanup -> setup, and a
+  // ref that is only ever cleared would keep every later busy reset from running.
   const mounted = useRef(true)
-  useEffect(() => () => { mounted.current = false }, [])
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const [catalog, setCatalog] = useState<WizardCatalog>()
   const [choice, setChoice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -39,7 +44,17 @@ export function WizardCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
       if (!live()) return
       if (!answer.ok) { setNote({ ok: false, text: answer.error.message }); return }
       setCatalog(answer.value)
-      setChoice(current => current === '' ? answer.value.selected ?? '' : current)
+      // The list is re-read after every run, and the host's routes can change
+      // between reads. Keeping a choice that is no longer offered would leave
+      // the button looking enabled while `run` silently refuses it, so a
+      // vanished choice falls back to the remembered route or the first one.
+      setChoice(current => {
+        const offered = answer.value.models
+        if (offered.some(entry => entry.key === current)) return current
+        const selected = answer.value.selected
+        if (selected !== undefined && offered.some(entry => entry.key === selected)) return selected
+        return offered[0]?.key ?? ''
+      })
     } catch (error) {
       if (live()) setNote({ ok: false, text: error instanceof Error ? error.message : String(error) })
     }
@@ -91,7 +106,7 @@ export function WizardCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
         </select></label>
       {catalog?.note !== undefined && <p className="ops-field-hint">{catalog.note}</p>}
       <div className="ops-actions">
-        <button type="button" className="ops-small" disabled={busy || choice === '' || catalog?.problem !== undefined}
+        <button type="button" className="ops-small" disabled={busy || choice === '' || !models.some(entry => entry.key === choice) || catalog?.problem !== undefined}
           onClick={() => { void run() }}>
           {busy ? t('wizardBusy') : t('wizardRun')}</button>
       </div>

@@ -3,7 +3,7 @@
  *
  * ops-ptc is the typed-directory mode: the shipped `apply()` in src/index.ts
  * composes it through applyResolvedMode, so its first provider round publishes
- * only `ops_discover_tool` and `ops_tool_info`; a selection mounts the exact
+ * only `discover_tool` and `tool_info`; a selection mounts the exact
  * tool on the next model step, and this mode has no typed SDK loader at all.
  * The legacy component rows (DSH_OPS_LEGACY_ROWS) are exercised by other
  * suites; this file deliberately boots the merged single row, which is what a
@@ -32,8 +32,8 @@ const requestText = request => JSON.stringify(request.messages)
 /** The `tools:sdk` program bindings of one assembly, sorted and de-duplicated. */
 /** The tools:sdk section text of one assembly, or '' when it declares nothing. */
 const sdkText = assembly => assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
-/** The ops_* program bindings one assembly declares, sorted and de-duplicated. */
-const declaredOps = assembly => [...new Set([...sdkText(assembly).matchAll(/^ {2}(ops_[a-z_]+): \{/gm)].map(match => match[1]))].sort()
+/** The * program bindings one assembly declares, sorted and de-duplicated. */
+const declaredOps = assembly => [...new Set([...sdkText(assembly).matchAll(/^ {2}([a-z_]+): \{/gm)].map(match => match[1]))].sort()
 
 /**
  * Boot the production row for one preset. The row is built from the preset's
@@ -52,17 +52,17 @@ await test('the production assembly publishes only the typed directory in the fi
   const host = await boot(root, 'ops-ptc')
   try {
     const agent = await host.agent()
-    await waitFor(() => lookupOf(host.ctx.get('tools'), 'ops_discover_tool', agent) !== undefined)
+    await waitFor(() => lookupOf(host.ctx.get('tools'), 'discover_tool', agent) !== undefined)
     const step = await prepareStep(host.ctx, agent)
     try {
       // Only run_code reaches the wire: every OPS API is a program binding.
       assert.deepEqual(step.assembly.tools.map(tool => tool.name), ['run_code'])
       // Exactly the two discovery entries. No loader and no resident reader:
       // those belong to the ptc row, not to the directory mode.
-      assert.deepEqual(declaredOps(step.assembly), ['ops_discover_tool', 'ops_tool_info'])
+      assert.deepEqual(declaredOps(step.assembly), ['discover_tool', 'tool_info'])
       const sdk = step.assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
-      assert.equal(sdk.includes('ops_load_sdk'), false, 'the directory row has no typed loader')
-      assert.equal(sdk.includes('ops_inspect_local_file'), false, 'the directory first round has no resident reader')
+      assert.equal(sdk.includes('load_sdk'), false, 'the directory row has no typed loader')
+      assert.equal(sdk.includes('inspect_local_file'), false, 'the directory first round has no resident reader')
     } finally { step.dispose() }
   } finally { await host.close() }
 }))
@@ -72,25 +72,25 @@ await test('a discovery selection mounts exactly one tool on the next model step
   const host = await boot(root, 'ops-ptc')
   try {
     const agent = await host.agent()
-    await waitFor(() => lookupOf(host.ctx.get('tools'), 'ops_discover_tool', agent) !== undefined)
+    await waitFor(() => lookupOf(host.ctx.get('tools'), 'discover_tool', agent) !== undefined)
     const run = await host.run(agent, [
       request => {
         assert.deepEqual(wireNames(request), ['run_code'])
         const text = requestText(request)
-        assert.match(text, /ops_discover_tool:/)
-        assert.match(text, /ops_tool_info:/)
-        assert.equal(/ops_load_sdk:/.test(text), false)
-        assert.equal(/ops_stat:/.test(text), false, 'nothing is mounted before a selection')
+        assert.match(text, /discover_tool:/)
+        assert.match(text, /tool_info:/)
+        assert.equal(/load_sdk:/.test(text), false)
+        assert.equal(/stat:/.test(text), false, 'nothing is mounted before a selection')
         return [{ name: 'run_code', args: { description: 'Select one exact tool from the directory',
-          code: "const receipt = await tools.ops_discover_tool({ query: 'id:stat' })\nreturn receipt" } }]
+          code: "const receipt = await tools.discover_tool({ query: 'id:stat' })\nreturn receipt" } }]
       },
       request => {
         // The selection is a next-step contract: the second request declares the
         // mounted tool, while the first program never saw it as a binding.
-        assert.match(requestText(request), /ops_stat:/, 'the selected tool is declared next step')
-        assert.equal(/ops_load_sdk:/.test(requestText(request)), false)
+        assert.match(requestText(request), /stat:/, 'the selected tool is declared next step')
+        assert.equal(/load_sdk:/.test(requestText(request)), false)
         return [{ name: 'run_code', args: { description: 'Use the mounted tool',
-          code: "const outcome = await tools.ops_stat({ path: 'note.txt' })\nreturn { status: outcome.status }" } }]
+          code: "const outcome = await tools.stat({ path: 'note.txt' })\nreturn { status: outcome.status }" } }]
       },
       () => [],
     ])
@@ -102,7 +102,7 @@ await test('a discovery selection mounts exactly one tool on the next model step
     const receipt = calls[0].result.value.result
     assert.equal(receipt.status, 'completed', JSON.stringify(receipt))
     assert.equal(receipt.data.id, 'stat', JSON.stringify(receipt))
-    assert.equal(receipt.data.tool, 'ops_stat', JSON.stringify(receipt))
+    assert.equal(receipt.data.tool, 'stat', JSON.stringify(receipt))
     assert.equal(receipt.data.nextTurn, true, 'the mount is announced as a next-step change')
     assert.equal(calls[1].result.isError, false, JSON.stringify(calls[1].result))
     assert.equal(calls[1].result.value.result.status, 'completed', JSON.stringify(calls[1].result.value))
@@ -118,7 +118,7 @@ await test('the shipped rows decide batching guidance: ops-ptc teaches the direc
       const host = await boot(root, preset)
       try {
         const agent = await host.agent()
-        const anchor = preset === 'ops-ptc' ? 'ops_discover_tool' : 'ops_load_sdk'
+        const anchor = preset === 'ops-ptc' ? 'discover_tool' : 'load_sdk'
         await waitFor(() => lookupOf(host.ctx.get('tools'), anchor, agent) !== undefined)
         let seen
         await host.run(agent, [request => { seen = request; return [] }])
@@ -132,8 +132,8 @@ await test('the shipped rows decide batching guidance: ops-ptc teaches the direc
           // It must teach the directory surface this scope actually publishes; the
           // loader branch would name an API that does not exist in this mode.
           assert.match(text, /## Step 3 - choose a tool/)
-          assert.match(text, /ops_discover_tool/)
-          assert.doesNotMatch(text, /ops_load_sdk/)
+          assert.match(text, /discover_tool/)
+          assert.doesNotMatch(text, /load_sdk/)
         }
       } finally { await host.close() }
     })

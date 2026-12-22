@@ -281,7 +281,7 @@ require('node:module').syncBuiltinESMExports();
     assert.match(normal.stdout, /10 slowest suites:/)
     const strict = invoke(['skip'], { DSH_OPS_REQUIRE_RUNTIME: '1' })
     assert.equal(strict.status, 1, strict.stdout + strict.stderr)
-    assert.match(strict.stderr, /skipped while DSH_OPS_REQUIRE_RUNTIME=1/)
+    assert.match(strict.stderr, /skipped: require-runtime while DSH_OPS_REQUIRE_RUNTIME=1/)
     const allowed = invoke(['skip'], { DSH_OPS_REQUIRE_RUNTIME: '1', DSH_OPS_ALLOW_SKIPS: 'skip' })
     assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr)
     const deadline = invoke(['hang'], { DSH_OPS_SUITE_TIMEOUT_MS: '1500' })

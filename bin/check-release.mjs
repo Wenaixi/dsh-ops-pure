@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { PLATFORMS } from '../lib/execution/runtime.js'
+import { CLI_NAME } from '../lib/cli-name.js'
 const { values } = parseArgs({ options: { root: { type: 'string' } } })
 const root = path.resolve(values.root ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'))
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
@@ -44,4 +45,4 @@ for (const name of ['security.h', 'opsipc.cpp', 'opsnt.cpp']) if (hash(path.join
 if (!sameSet(fs.readdirSync(ipc), ['opsipc.dll', 'opsnt.dll', 'provenance.json'])) throw Error('Unexpected Bash IPC output files')
 const { verifyNiubashTree } = await import('../lib/cli/niubash-payload.js')
 verifyNiubashTree(path.join(runtimeDir, 'win32-x64/niubash'))
-console.log(`Release closure OK: dsh-ops@${pkg.version}, ${declared.join(' + ')} + complete Niubash v1.5.0, Bash IPC proxies and matching source.`)
+console.log(`Release closure OK: ${CLI_NAME}@${pkg.version}, ${declared.join(' + ')} + complete Niubash v1.5.0, Bash IPC proxies and matching source.`)

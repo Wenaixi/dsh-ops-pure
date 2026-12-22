@@ -137,7 +137,7 @@ await test('discoverable core file fields have concise help and distinguish glob
 await test('current component routing does not advertise removed inspect capabilities', () => {
   for (const name of ['component-reference.md', '组件参考.md']) {
     const doc = fs.readFileSync(new URL(`../docs/${name}`, import.meta.url), 'utf8')
-    assert.match(doc, /Bounded UTF-8 text \/ hex \| ops_inspect_local_file/)
+    assert.match(doc, /Bounded UTF-8 text \/ hex \| inspect_local_file/)
     assert.doesNotMatch(doc, /Text \/ multiple ranges \/ encoding \/ PDF text/)
   }
 })

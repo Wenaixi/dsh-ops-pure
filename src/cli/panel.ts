@@ -1,5 +1,5 @@
 /**
- * `dsh-ops panel`: serve the shipped viewer and one capture directory on the
+ * `dsh-ops-pure panel`: serve the shipped viewer and one capture directory on the
  * loopback interface.
  *
  * The viewer itself stays a static page that inlines no data. Opening it from
@@ -27,9 +27,12 @@ import http from 'node:http'
 import path from 'node:path'
 import { PANEL_FORMAT } from '../panel/collect.js'
 import { renderPanelHtml } from '../panel/render.js'
+import { packageIdentity } from '../package-manifest.js'
 
 /** The only interface this command binds. */
 export const PANEL_SERVE_HOST = '127.0.0.1'
+/** Host names this loopback server answers to; a rebinding page reaches it under its own. */
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]'])
 /** A report file name this server will serve; it cannot contain a separator. */
 const REPORT_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/
 /** A session id as the collector accepts it; used to name a file-less fallback. */
@@ -105,7 +108,7 @@ export function inspectPanelDirectory(raw?: string): PanelDirectory {
   try {
     stat = fs.statSync(dir)
   } catch (error) {
-    throw new Error(`No panel capture directory at ${dir} (${errorMessage(error)}). Enable the dsh-ops/panel row and run a session in this workspace, or pass the capture directory explicitly: dsh-ops panel <dir>`)
+    throw new Error(`No panel capture directory at ${dir} (${errorMessage(error)}). Enable panel.enabled on the ${packageIdentity().name} row and run a session in this workspace, or pass the capture directory explicitly: dsh-ops-pure panel <dir>`)
   }
   if (!stat.isDirectory()) throw new Error(`The panel capture path is not a directory: ${dir}`)
   const sessions: PanelSession[] = []
@@ -157,6 +160,16 @@ function send(response: http.ServerResponse, status: number, contentType: string
 const sendText = (response: http.ServerResponse, status: number, body: string) =>
   send(response, status, 'text/plain; charset=utf-8', `${body}\n`)
 
+/**
+ * The hostname of one Host header, or undefined when it is absent or unparsable.
+ * @param {string} [host] - the raw header value.
+ * @returns {string|undefined} the lowercased hostname, with an IPv6 host in brackets.
+ */
+function hostnameOf(host: string | undefined): string | undefined {
+  if (host === undefined || host.trim() === '') return undefined
+  try { return new URL(`http://${host}`).hostname } catch { return undefined }
+}
+
 /** Resolve one report path inside `root`, refusing every path or symlink that leaves it. */
 function reportPath(root: string, name: string): string | undefined {
   if (!REPORT_FILE.test(name)) return undefined
@@ -193,6 +206,15 @@ export function createPanelServer({ dir }: { dir: string }): http.Server {
   const root = path.resolve(dir)
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`Not a panel capture directory: ${root}`)
   return http.createServer((request, response) => {
+    // A browser treats any name that resolves to loopback as same-origin, so a
+    // DNS-rebinding page could read every captured session through this server.
+    // Only the names that mean "this machine" are answered; a missing Host is
+    // an HTTP/1.0 request and has no such guarantee.
+    const hostname = hostnameOf(request.headers.host)
+    if (hostname === undefined || !LOOPBACK_HOSTNAMES.has(hostname)) {
+      sendText(response, 403, 'forbidden: this server answers only to loopback host names')
+      return
+    }
     const method = request.method ?? 'GET'
     if (method !== 'GET' && method !== 'HEAD') {
       response.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' })
@@ -271,7 +293,7 @@ export async function listenPanel(server: http.Server, { host = PANEL_SERVE_HOST
 }
 
 /**
- * `dsh-ops panel`: print the loopback URL and serve until the process is stopped.
+ * `dsh-ops-pure panel`: print the loopback URL and serve until the process is stopped.
  * A directory without a report is still served: the page keeps its drag/select
  * flow, and the command says why it is empty instead of failing.
  * @param {PanelCommandOptions} [options] - directory and port.
@@ -280,10 +302,10 @@ export async function listenPanel(server: http.Server, { host = PANEL_SERVE_HOST
 export async function commandPanel({ dir, port }: PanelCommandOptions = {}): Promise<number> {
   const index = inspectPanelDirectory(dir)
   if (index.sessions.length === 0) {
-    console.log(`dsh-ops panel: no valid session report in ${index.dir} yet; serving the empty viewer. Enable capture and run a session, or drop a JSON onto the page.`)
+    console.log(`dsh-ops-pure panel: no valid session report in ${index.dir} yet; serving the empty viewer. Enable capture and run a session, or drop a JSON onto the page.`)
   }
   if (index.invalid.length > 0) {
-    console.log(`dsh-ops panel: skipped ${index.invalid.length} file(s) that are not panel documents: ${index.invalid.map(entry => entry.file).join(', ')}`)
+    console.log(`dsh-ops-pure panel: skipped ${index.invalid.length} file(s) that are not panel documents: ${index.invalid.map(entry => entry.file).join(', ')}`)
   }
   const server = createPanelServer({ dir: index.dir })
   let bound: number
@@ -293,7 +315,7 @@ export async function commandPanel({ dir, port }: PanelCommandOptions = {}): Pro
     server.close()
     throw new Error(`cannot listen on ${PANEL_SERVE_HOST}:${port ?? 0}: ${errorMessage(error)}`)
   }
-  console.log(`dsh-ops panel: serving ${index.dir}`)
+  console.log(`dsh-ops-pure panel: serving ${index.dir}`)
   console.log(index.latest === undefined ? 'Default session: (none yet)' : `Default session: ${index.latest.file}`)
   console.log(`  http://${PANEL_SERVE_HOST}:${bound}/`)
   console.log('Loopback only; reads the capture directory and writes nothing. Press Ctrl+C to stop.')

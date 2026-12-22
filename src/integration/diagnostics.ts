@@ -252,7 +252,11 @@ export function mountDiagnostics(root: Context, gate: PublicationGate): void {
     }
     ctx.on('agent/created', async ({ agent }) => { await attach(agent); return undefined })
     ctx.on('agent/disposed', async ({ agent }) => { detach(agent) })
-    kick = () => { void reconcile() }
+    // The scope join can fail (a fiber unloaded during it, a host module that
+    // cannot load) and its rejected promise is cached, so every later kick would
+    // surface a fresh unhandled rejection: Node treats that as fatal, and an
+    // unload path must never take the host down. Report it instead.
+    kick = () => { void reconcile().catch(error => ctx.logger.warn('dsh-ops: diagnostics refresh failed: ' + String(error))) }
     ctx.on('session/event', (_session, event) => { if ((event as { type: string }).type === 'agent-preset/selected') kick() })
     if (gate.watch) ctx.effect(() => gate.watch!(() => kick()), 'dsh-ops: diagnostics observer')
     ctx.effect(() => async () => {

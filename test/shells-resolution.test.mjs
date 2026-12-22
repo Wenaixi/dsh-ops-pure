@@ -544,6 +544,18 @@ await test('the store takes the greatest version name, and skips a version witho
   })
 })
 
+await test('version directories compare as numbers, so 7.6.10 outranks 7.6.6', async () => {
+  await withTempDir('shells-provisioned-numeric', async (dir) => {
+    const home = path.join(dir, 'home')
+    // A string sort ranks '7.6.6' above '7.6.10' and would pick the old leftover.
+    stageProvisioned(home, 'pwsh', '7.6.6')
+    const newest = stageProvisioned(home, 'pwsh', '7.6.10')
+    const found = provisionedShell({ kind: 'pwsh', env: { DSH_HOME: home } })
+    assert.equal(found?.file, newest)
+    assert.equal(found?.version, '7.6.10')
+  })
+})
+
 await test('an absent store, an unreadable store, and a file where a directory belongs all resolve nothing', async () => {
   await withTempDir('shells-provisioned-empty', async (dir) => {
     const home = path.join(dir, 'home')

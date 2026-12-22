@@ -8,7 +8,7 @@ The short-lived top-level `lean-ptc` section is read once as `ops-ptc`; if both 
 
 ## Binary locations and update cleanup
 
-This candidate embeds complete Niubash 1.5.0; `@latest` remains the published release until publication. These locations apply equally to marketplace installs, `npx dsh-ops install --profile ...`, official `plugin ... add`, local tarballs, and direct npm/pnpm installs:
+This candidate embeds complete Niubash 1.5.0; `@latest` remains the published release until publication. These locations apply equally to marketplace installs, `npx @wenaixi/dsh-ops-pure install --profile ...`, official `plugin ... add`, local tarballs, and direct npm/pnpm installs:
 
 | Ownership | Binary location | Update/removal behavior |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ This candidate embeds complete Niubash 1.5.0; `@latest` remains the published re
 | Legacy managed Git Bash / IPC | `<DSH_HOME>/dsh-ops/shells/bash/<version>`; `<DSH_HOME>/dsh-ops/bash-ipc/` | Old state is not silently deleted by npm upgrade. Inspect `bash-runtime status`; preview managed removal with `bash-runtime remove --dry-run`, then use `remove --yes` only when all listed managed copies are unwanted. This removes managed Niubash too, not just legacy Bash. IPC cleanup requires `bash-runtime clean-cache --yes --all-hosts-stopped` after stopping every host/job; that offline command also reclaims quarantined copies beyond the newest two, while an online sweep keeps them. `cache status` reports them. A successful install never deletes a staging sibling it could not verify. |
 | User-selected shell / shared stores | Explicit `bashPath`, system installations, npm/pnpm stores and npm `_npx` cache | Not OPS-owned: never automatically removed by OPS. `npx` may cache a separate full package; do not use it for every runtime invocation. Package-manager retention/pruning is separate from uninstalling the plugin. |
 
-Direct npm installs live under the selected project's `node_modules/dsh-ops`; global installs use `npm root -g`. DSH installs normally resolve under `<DSH_HOME>/profiles/<profile>/node_modules/dsh-ops`; follow the actual resolved package location, not a guessed store path. Each profile may intentionally own a separate package. `bash-runtime status` reports the selected executor and managed directories.
+Direct npm installs live under the selected project's `node_modules/@wenaixi/dsh-ops-pure` (the bare variant installs as `node_modules/dsh-ops-pure`); global installs use `npm root -g`. DSH installs normally resolve under `<DSH_HOME>/profiles/<profile>/node_modules/@wenaixi/dsh-ops-pure`; follow the actual resolved package location, not a guessed store path. Each profile may intentionally own a separate package. `bash-runtime status` reports the selected executor and managed directories.
 
 There is **no automatic npm update/uninstall cleanup hook**: it cannot safely determine active jobs, shared stores or user-owned shells. Install-time hooks remain prohibited by the manifest gate. Fixed-directory provisioning replacement and version-level runtime reuse avoid per-call payload accumulation; explicit offline cleanup handles legacy state. Prepared-version retirement is limited to the exact manifest-hash namespace and first renames each real directory; unrelated names and links are never swept. Never run the broad legacy `uninstall --yes` merely to reclaim one shell: it can remove other explicitly provisioned OPS state.
 
@@ -48,9 +48,9 @@ Change the path for a custom installation. Choose one operation:
 ```powershell
 $desktopCli = Join-Path $env:LOCALAPPDATA 'Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd'
 # Update to the version you have reviewed:
-& $desktopCli plugin --profile desktop add 'dsh-ops@<version>' --registry=https://registry.npmjs.org
+& $desktopCli plugin --profile desktop add '@wenaixi/dsh-ops-pure@<version>' --registry=https://registry.npmjs.org
 # Or remove the plugin:
-& $desktopCli plugin --profile desktop remove dsh-ops --registry=https://registry.npmjs.org
+& $desktopCli plugin --profile desktop remove @wenaixi/dsh-ops-pure --registry=https://registry.npmjs.org
 ```
 
 Replace `<version>` with the chosen version. `web` and `dsh-tui` use their own
@@ -143,7 +143,7 @@ nothing matching `(pre|post)?(prepare|install)` — `prepare`, `preprepare`,
 `scripts/validate-manifest.mjs` fails on any of them, including a hook unrelated to
 the build, because the gate cannot tell an innocent hook from one that tries to
 repair the unsupported channel. Install the published registry target
-(`add dsh-ops`), or build and `npm pack` a checkout yourself; see
+(`add @wenaixi/dsh-ops-pure`), or build and `npm pack` a checkout yourself; see
 [contributing](CONTRIBUTING.md#building-the-plugin-and-installing-from-source).
 
 ## Moving from 0.4.x to 0.5.x
@@ -161,9 +161,9 @@ repair the unsupported channel. Install the published registry target
 | Change | Action after upgrade |
 | --- | --- |
 | FastCtx/background tools and the bundled PowerShell dependency were removed. The pinned Windows Bash dependency remains. | Use host jobs for long-running Bash commands and the host's PowerShell tool for PowerShell. Remove an obsolete `dsh-ops/background` row to silence its no-op warning. Legacy provisioned state is separate; see [troubleshooting](troubleshooting.md#legacy-provisioned-files-were-not-cleaned-up). |
-| The host-facing `ops_bash` requires `description`. | Include a short task description with `command` or `script_path`, for example `{"description":"Check checkout status","command":"git status --short","workdir":"D:\\project"}`. `script_path` executes Bash; use host `pwsh` for `.ps1` scripts. |
-| Advanced Native tools are discovered on demand. | If `ops_edit_file` or another advanced tool is absent, call `ops_discover_tools` with `{"query":"select:ops_edit_file"}`, finish the tool round, then use it on the next model step. Configure the owning row's `alwaysLoaded` for capabilities you need at startup. See [discovery](discovery.md). |
-| PTC has a separate typed SDK and loader. | In `run_code`, call `tools.ops_load_sdk({ tools: ['glob'] })`, inspect the Outcome and finish the round. Use `tools.ops_glob` in the next step after successful loading. Loading and using a missing method in the same frozen SDK snapshot will not work. See [PTC loading](ptc-sdk-loading.md). |
+| The host-facing `bash` tool requires `description`. | Include a short task description with `command` or `script_path`, for example `{"description":"Check checkout status","command":"git status --short","workdir":"D:\\project"}`. `script_path` executes Bash; use host `pwsh` for `.ps1` scripts. |
+| Advanced Native tools are discovered on demand. | If `edit_file` or another advanced tool is absent, call `discover_tools` with `{"query":"select:edit_file"}`, finish the tool round, then use it on the next model step. Configure the owning row's `alwaysLoaded` for capabilities you need at startup. See [discovery](discovery.md). |
+| PTC has a separate typed SDK and loader. | In `run_code`, call `tools.load_sdk({ tools: ['glob'] })`, inspect the Outcome and finish the round. Use `tools.glob` in the next step after successful loading. Loading and using a missing method in the same frozen SDK snapshot will not work. See [PTC loading](ptc-sdk-loading.md). |
 | Settings are layered profile patches. | Inspect the intended profile's `cordis.patch.yml`, home patches and installed bundle declarations. An empty root `cordis.yml` can be valid host composition; OPS does not rewrite that root to empty. Back up and diagnose the host's composed configuration before replacing anything. |
 | Package code is loaded into the host process. | Fully restart after replacing a package or after third-party hot reload leaves tools missing. A single-row remount is not a reliable package-code upgrade. Check enabled rows and actual loaded version in a fresh session before reinstalling. |
 

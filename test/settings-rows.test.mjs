@@ -8,8 +8,11 @@ import { GROUPS, ROW_ID, groupsFor, bundleGates, changedFields, executorDiffers,
 import { hasStatus, statusView } from '../lib/client/detail.js'
 import { en } from '../lib/client/locales.js'
 import { Config, effectiveMode, hostConfig, resolveMergedConfig } from '../lib/settings/merged.js'
+import { ConfigError } from '../lib/config-error.js'
+import { resolveModeConfig } from '../lib/modes/config.js'
 import { readRowValues as draftFor } from '../lib/client/row-schema.js'
 const t = key => en[key]
+const OWN = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const SWITCHES = ['bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools']
 /** The bundle card: the four gates; the default preset is an action, not a switch. */
 const GLOBAL_SWITCHES = [...SWITCHES]
@@ -28,22 +31,24 @@ await test('the page matches the host descriptor, and the opt-in switches share 
       : ['bash', 'hidePwsh', 'hideOfficialTools', 'residentTools', 'dynamicTools']
     assert.deepEqual(group.fields.map(spec => spec.path[1]), expected, section)
     // bashPath belongs to the executor card, toolIndexFile to the catalog wizard
-    // card (which writes it when the row names none), and the PTC rows'
-    // disclosurePolicy to the disclosure card — none is a boolean switch above.
+    // card (which writes it when the row names none), and both PTC rows'
+    // disclosurePolicy to the disclosure card - none is a boolean switch above.
     const cardKeys = [
       ...(section === 'ops-ptc' ? ['toolIndexFile'] : ['bashPath']),
-      ...(section === 'ptc' ? ['disclosurePolicy'] : []),
+      ...(section === 'ptc' || section === 'ops-ptc' ? ['disclosurePolicy'] : []),
     ]
     assert.deepEqual([...group.fields.map(spec => spec.path[1]), 'enabled', ...cardKeys].sort(), Object.keys(Config.dict[section].dict).sort(), section)
     if (section !== 'ops-ptc') assert.equal(Config.dict[section].dict.bashPath.meta.volatile, true)
-    if (section === 'ptc') assert.equal(Config.dict[section].dict.disclosurePolicy.meta.volatile, true)
+    if (section === 'ptc' || section === 'ops-ptc') assert.equal(Config.dict[section].dict.disclosurePolicy.meta.volatile, true)
     if (section === 'ops-ptc') assert.equal(Config.dict[section].dict.toolIndexFile.meta.volatile, true)
   }
   // compat/panel/tui used to be three single-switch cards; they are one card now.
   const other = GROUPS.find(group => group.id === 'other')
   assert.deepEqual(other.fields.map(spec => flatKey(spec.path)), ['panel.enabled', 'tui.enabled', 'other.pwsh7Link'])
   for (const section of ['panel', 'tui']) assert.deepEqual(Object.keys(Config.dict[section].dict), ['enabled'])
-  assert.equal(ROW_ID, 'dsh-ops')
+  // The row key is the installed package name: assert against the manifest
+  // instead of a literal, so a rename fails here only when the two disagree.
+  assert.equal(ROW_ID, OWN.name)
 })
 
 await test('built-in presets hide PowerShell by default and preserve explicit opt-out', () => {
@@ -103,13 +108,17 @@ await test('the status card reports the resolved executor and its candidates', (
   // A payload shipped in the package is a working executor even without an install.
   assert.equal(view.summary, en.summaryNiubashBundled)
   // The optional `<DSH_HOME>` copy is not a fact of the running executor.
-  assert.deepEqual(view.facts.map(fact => fact.value), ['win32', `${en.engineNiubash}（${en.sourceBundled}）`,
+  assert.deepEqual(view.facts.map(fact => fact.value), ['win32', `${en.engineNiubash} (${en.sourceBundled})`,
     bundled.file, 'C:/Git/bin/bash.exe', en.statusPwshReady])
+  // The appended separator is ASCII: a full-width bracket is a Chinese-locale habit, not a UI rule.
+  assert.doesNotMatch(view.facts[1].value, /[（）]/u)
+  const versioned = statusView({ ...base, bash, modes: [bundled], powerShell: { supported: true, guidance: '', version: '7.4.1' } }, t)
+  assert.ok(versioned.facts.some(fact => fact.value === `${en.statusPwshReady} (7.4.1)`))
   // An explicit path is reported as such, with its engine.
   const git = { ...bundled, source: 'config', engine: 'msys', file: 'C:/Git/bin/bash.exe' }
   const configured = statusView({ ...base, modes: [git], bash: { available: true, source: 'config', engine: 'msys', file: git.file, detail: 'configured bash executable' } }, t)
   assert.equal(configured.summary, en.summaryGitConfigured)
-  assert.ok(configured.facts.some(fact => fact.value === `${en.engineMsys}（${en.sourceConfig}）`))
+  assert.ok(configured.facts.some(fact => fact.value === `${en.engineMsys} (${en.sourceConfig})`))
   // Modes that disagree are named, never reduced to one favourite.
   const mixed = statusView({ ...base, modes: [bundled, { ...git, id: 'standard' }] }, t)
   assert.equal(mixed.summary, en.summaryMixed)
@@ -127,6 +136,11 @@ await test('the executor card reads the saved rows and writes exactly one choice
     { engine: 'git', path: 'C:/Git/bin/bash.exe' })
   // An explicitly pinned Niubash tree is the default rung again, not a second engine.
   assert.deepEqual(readExecutor({ ptc: { bashPath: 'C:/dsh-ops/shells/niubash/niu.exe' } }), { engine: 'niubash', path: '' })
+  // Windows saves backslash paths; the payload must be recognised in both spellings.
+  assert.deepEqual(readExecutor({ ptc: { bashPath: 'C:\\dsh-ops\\shells\\niubash\\niu.exe' } }), { engine: 'niubash', path: '' })
+  assert.deepEqual(readExecutor({ ptc: { bashPath: 'C:\\dsh-ops\\shells\\niubash\\Niu.Exe' } }), { engine: 'niubash', path: '' })
+  // A Git Bash path never matches, whichever separator it uses.
+  assert.deepEqual(readExecutor({ ptc: { bashPath: 'C:\\Program Files\\Git\\bin\\bash.exe' } }), { engine: 'git', path: 'C:\\Program Files\\Git\\bin\\bash.exe' })
   assert.equal(readExecutor({ ptc: { bashPath: 'C:/a/bash.exe' }, minimal: { bashPath: 'C:/b/bash.exe' } }).engine, 'mixed')
   // Selecting the packaged payload removes only the keys that actually exist.
   assert.deepEqual(executorOps({ ptc: { bashPath: 'C:/Git/bin/bash.exe' }, minimal: {} }, { clear: true }),
@@ -150,23 +164,30 @@ await test('the disclosure card reads the saved rows and writes exactly one tier
   // Old profiles (key absent) and an explicit on-demand both read as the default rung.
   assert.deepEqual(readDisclosure({}), 'on-demand')
   assert.equal(readDisclosure({ ptc: { disclosurePolicy: 'on-demand' } }), 'on-demand')
-  assert.equal(readDisclosure({ ptc: { disclosurePolicy: 'full' } }), 'full')
-  // Full writes all PTC rows; on-demand returns them to the absent default.
+  assert.equal(readDisclosure({ ptc: { disclosurePolicy: 'full' } }), 'mixed', 'one full row and one default row disagree')
+  assert.equal(readDisclosure({ ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }), 'full')
+  // Full writes both PTC rows; on-demand returns them to the absent default.
   assert.deepEqual(disclosureOps({}, 'full'), [
     { op: 'set', path: ['ptc', 'disclosurePolicy'], value: 'full' },
+    { op: 'set', path: ['ops-ptc', 'disclosurePolicy'], value: 'full' },
   ])
-  assert.deepEqual(disclosureOps({ ptc: { disclosurePolicy: 'full' } }, 'full'), [])
-  assert.deepEqual(disclosureOps({ ptc: { disclosurePolicy: 'full' } }, 'on-demand'), [{ op: 'unset', path: ['ptc', 'disclosurePolicy'] }])
+  assert.deepEqual(disclosureOps({ ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }, 'full'), [])
+  assert.deepEqual(disclosureOps({ ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }, 'on-demand'), [
+    { op: 'unset', path: ['ptc', 'disclosurePolicy'] },
+    { op: 'unset', path: ['ops-ptc', 'disclosurePolicy'] },
+  ])
   assert.deepEqual(disclosureOps({}, 'on-demand'), [])
+  // `mixed` is a read-only state, never a choice to save.
+  assert.deepEqual(disclosureOps({ ptc: { disclosurePolicy: 'full' } }, 'mixed'), [])
   assert.equal(disclosureDiffers('full', {}), true)
   assert.equal(disclosureDiffers('on-demand', {}), false, 'an untouched old profile is not dirty')
-  assert.equal(disclosureDiffers('full', { ptc: { disclosurePolicy: 'full' } }), false)
+  assert.equal(disclosureDiffers('full', { ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }), false)
   // Old configs are never migrated to full: the resolved tier and every save
   // path keep the absent key (#989 acceptance B).
   assert.equal(resolveMergedConfig({}).ptc.config.disclosurePolicy, 'on-demand')
   assert.equal('disclosurePolicy' in hostConfig({}).ptc, false)
   // A saved full choice survives reopening and saving another switch (D).
-  const saved = { ptc: { disclosurePolicy: 'full' } }
+  const saved = { ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }
   assert.equal(readDisclosure(saved), 'full', 'reopening reads the saved tier back')
   const draft = readRowValues(saved)
   draft['panel.enabled'] = true
@@ -174,13 +195,13 @@ await test('the disclosure card reads the saved rows and writes exactly one tier
 })
 
 await test('the status section belongs to the bundle and to the one row', () => {
-  const pkg = { name: 'dsh-ops', installed: true, enabled: true, rows: [] }
+  const pkg = { name: OWN.name, installed: true, enabled: true, rows: [] }
   // Other plugins' pages mount the same slot; the section must stay off them.
   assert.equal(hasStatus({ kind: 'bundle', pkg: { ...pkg, name: 'dsh-win-pwsh7' } }), false)
-  assert.equal(hasStatus({ kind: 'row', pkg: { ...pkg, name: 'dsh-win-pwsh7' }, row: { rowId: 'dsh-ops', moduleName: 'dsh-ops', enabled: true } }), false)
+  assert.equal(hasStatus({ kind: 'row', pkg: { ...pkg, name: 'dsh-win-pwsh7' }, row: { rowId: ROW_ID, moduleName: ROW_ID, enabled: true } }), false)
   assert.equal(hasStatus({ kind: 'bundle', pkg }), true)
-  assert.equal(hasStatus({ kind: 'row', pkg, row: { rowId: 'dsh-ops', moduleName: 'dsh-ops', enabled: true } }), true)
-  assert.equal(hasStatus({ kind: 'row', pkg, row: { rowId: 'dsh-ops-panel', moduleName: 'dsh-ops/panel', enabled: true } }), false)
+  assert.equal(hasStatus({ kind: 'row', pkg, row: { rowId: ROW_ID, moduleName: ROW_ID, enabled: true } }), true)
+  assert.equal(hasStatus({ kind: 'row', pkg, row: { rowId: `${ROW_ID}-panel`, moduleName: `${ROW_ID}/panel`, enabled: true } }), false)
   assert.equal(hasStatus({ kind: 'item', id: 'official' }), false)
 })
 
@@ -257,19 +278,46 @@ await test('a link the operator flips is always written', () => {
   assert.deepEqual(changedFields(reloaded, savedOff, { pwsh7Installed: true }), [])
 })
 
+await test('the effective mode keeps a validated publishBashTool=false', () => {
+  const merged = resolveMergedConfig({ standard: { publishBashTool: false } })
+  assert.equal(merged.standard.config.bash, false, 'the resolver folds the legacy key into bash')
+  // The page slice re-applies the bundle gate; it must start from the validated
+  // value, not from a fresh `true` that discards the operator's saved choice.
+  assert.equal(effectiveMode(merged.standard, merged.global).bash, false)
+  assert.equal(resolveModeConfig(effectiveMode(merged.standard, merged.global), 'standard').bash, false, 'feeding the slice back keeps the choice')
+})
+
+await test('the bash switch reads the legacy publishBashTool alias it resolves with', () => {
+  // resolveModeConfig folds publishBashTool into bash when bash itself is absent,
+  // so the page must show that resolved value; reading the default true instead
+  // displayed the switch on while Bash actually ran off (the opposite state).
+  assert.equal(readRowValues({ standard: { publishBashTool: false } })['standard.bash'], false)
+  assert.equal(resolveMergedConfig({ standard: { publishBashTool: false } }).standard.config.bash, false, 'the resolver agrees with the page')
+  // An explicit bash wins over the alias, exactly as the validator reads them.
+  assert.equal(readRowValues({ standard: { bash: true, publishBashTool: false } })['standard.bash'], true)
+  assert.equal(readRowValues({ standard: { bash: false, publishBashTool: true } })['standard.bash'], false)
+  // Saving the flipped switch writes the real key once; the alias is only read.
+  const raw = { standard: { publishBashTool: false } }
+  const draft = readRowValues(raw)
+  draft['standard.bash'] = true
+  assert.deepEqual(changedFields(draft, raw), [{ op: 'set', path: ['standard', 'bash'], value: true }])
+})
+
 await test('a linked development install still finds the profile that mounts it', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-home-'))
-  const pkg = path.join(home, 'checkout', 'dsh-ops')
+  const pkg = path.join(home, 'checkout', 'dsh-ops-pure')
   fs.mkdirSync(path.join(pkg, 'lib'), { recursive: true })
-  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'dsh-ops', version: '0.0.0' }))
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: OWN.name, version: '0.0.0' }))
   const profile = path.join(home, 'profiles', 'work')
   const modules = path.join(profile, 'node_modules')
   fs.mkdirSync(path.join(modules, 'dsh-win-pwsh7'), { recursive: true })
   fs.writeFileSync(path.join(modules, 'dsh-win-pwsh7', 'package.json'), JSON.stringify({ name: 'dsh-win-pwsh7', version: '9.9.7' }))
   // A `link:` install is a junction from the profile to the checkout, so the module
-  // URL sits outside every profile; matching the mounted package names it anyway.
+  // URL sits outside every profile; matching the mounted package name finds it anyway.
   // A junction is the Windows spelling of a directory link.
-  fs.symlinkSync(pkg, path.join(modules, 'dsh-ops'), process.platform === 'win32' ? 'junction' : 'dir')
+  const linked = path.join(modules, ...OWN.name.split('/'))
+  fs.mkdirSync(path.dirname(linked), { recursive: true })
+  fs.symlinkSync(pkg, linked, process.platform === 'win32' ? 'junction' : 'dir')
   const from = path.join(pkg, 'lib', 'index.js')
   assert.equal(companionVersion({ env: { DSH_HOME: home }, from, sweep: false, now: () => Date.now() + 6e9 }), '9.9.7')
   // A profile that mounts a different copy does not answer for this one.
@@ -277,6 +325,14 @@ await test('a linked development install still finds the profile that mounts it'
   fs.mkdirSync(path.join(other, 'profiles', 'work', 'node_modules', 'dsh-win-pwsh7'), { recursive: true })
   fs.writeFileSync(path.join(other, 'profiles', 'work', 'node_modules', 'dsh-win-pwsh7', 'package.json'), JSON.stringify({ name: 'dsh-win-pwsh7', version: '9.9.6' }))
   assert.equal(companionVersion({ env: { DSH_HOME: other }, from, sweep: false, now: () => Date.now() + 7e9 }), undefined)
+  // The pre-rename mount name still answers: an old junction points at the same
+  // checkout, and the realpath comparison keeps that honest.
+  const legacy = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-legacy-'))
+  const legacyModules = path.join(legacy, 'profiles', 'work', 'node_modules')
+  fs.mkdirSync(path.join(legacyModules, 'dsh-win-pwsh7'), { recursive: true })
+  fs.writeFileSync(path.join(legacyModules, 'dsh-win-pwsh7', 'package.json'), JSON.stringify({ name: 'dsh-win-pwsh7', version: '9.9.5' }))
+  fs.symlinkSync(pkg, path.join(legacyModules, 'dsh-ops'), process.platform === 'win32' ? 'junction' : 'dir')
+  assert.equal(companionVersion({ env: { DSH_HOME: legacy }, from, sweep: false, now: () => Date.now() + 8e9 }), '9.9.5')
 })
 
 await test('a legacy lean-ptc section upgrades to the ops-ptc directory row', () => {
@@ -287,4 +343,28 @@ await test('a legacy lean-ptc section upgrades to the ops-ptc directory row', ()
   assert.equal('lean-ptc' in saved, false)
   assert.equal(saved['ops-ptc'].enabled, false)
 })
+await test('a bare {config} section is validated like any other document, never trusted as resolved', () => {
+  for (const [section, config] of [
+    ['ptc', { disclosurePolicy: 'bogus' }],
+    ['standard', { hidePwsh: false }],
+    ['disk', { status: { maxEntries: -1 } }],
+  ]) {
+    assert.throws(() => resolveMergedConfig({ [section]: { config } }), ConfigError, section)
+    assert.throws(() => resolveMergedConfig({ [section]: { enabled: true, config } }), /config/u, section)
+  }
+  // The saved FeatureState shape ({enabled, config, raw}) still re-enters through its raw slice.
+  const resolved = resolveMergedConfig({ standard: { hidePwsh: false } })
+  assert.equal(resolveMergedConfig(resolved).standard.config.hidePwsh, false)
+})
+
+await test('a preset options value must be an object before it is normalized', () => {
+  for (const options of [null, [], 'native']) {
+    assert.throws(() => resolveMergedConfig({ presets: { acme: { options } } }),
+      error => error instanceof ConfigError && error.message.includes('presets.acme.options'), JSON.stringify(options))
+  }
+  // The resolved preset map still normalizes back to the preset identity.
+  const resolved = resolveMergedConfig({ presets: { acme: { profile: 'native' } } })
+  assert.equal(resolveMergedConfig(resolved).presets.acme.options.preset, 'acme')
+})
+
 report('settings-rows')

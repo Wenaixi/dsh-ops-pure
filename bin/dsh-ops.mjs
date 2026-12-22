@@ -14,9 +14,11 @@
  */
 
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { PACKAGE_ROOT } from '../lib/paths.js'
+import { CLI_NAME } from '../lib/cli-name.js'
 import { profileCommand } from '../lib/profile-install.js'
 import { cargoBuild, findCargo } from '../lib/rust.js'
 import { commandLadder } from '../lib/cli/report.js'
@@ -29,65 +31,68 @@ import { commandUninstall } from '../lib/cli/uninstall.js'
 import { commandPanel } from '../lib/cli/panel.js'
 import { commandDisk } from '../lib/cli/disk.js'
 
+/** The executable name package.json installs; never hard-coded twice. */
+const BIN_NAME = Object.keys(JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8')).bin ?? {})[0] ?? CLI_NAME
+
 /**
  * Print one usage block.
  * @returns {void}
  */
 function usage() {
-  console.log(`dsh-ops — operator commands for the dsh-ops plugin
+  console.log(`${BIN_NAME} — operator commands for the dsh-ops-pure plugin
 
 Usage:
-  dsh-ops install --profile <desktop|web|tui> [--dsh-cli <path>]
-                                  Install this version using the official target-profile manager
-  dsh-ops uninstall --profile <desktop|web|tui> [--dsh-cli <path>]
-                                  Remove the profile plugin and its binary dependency references
-  dsh-ops status --profile <desktop|web|tui>
-                                  Report target-profile installation (tui maps to dsh-tui)
-  dsh-ops build-ptc [--target <rust-triple>]
-                                  Build the independent native Rust worker (all platforms).
-                                  --target stages a cross build from native/target/<rust-triple>/release,
-                                  e.g. x86_64-unknown-linux-musl for a static Linux x64 worker.
-  dsh-ops review snapshot --repo <owner/name> --prs <1,2> [--base main] [--checkout <path>]
-                                  Collect bounded PR/CI evidence; optionally probe local commit objects
-  dsh-ops uninstall [--yes] [--purge-fastctx]
-                                  Report files older versions left under <DSH_HOME>/dsh-ops and,
-                                  with --yes, remove them; --purge-fastctx also removes leftover
-                                  ~/.fastctx state from the removed background component
-  dsh-ops ladder [--json] [--config <file>]
-                                  Report the native worker, both shells, and the rungs the
-                                  prompt ladder renders; Windows labels are inspected read-only
-  dsh-ops disk status [--json] [--config <file>]
-                                  Report every disk resource OPS may create: owner, category,
-                                  bytes, age and why it is or is not reclaimable. Read-only; deletes nothing
-  dsh-ops panel [--serve] [dir] [--port <n>]
-                                  Serve the panel viewer and capture reports over loopback
-                                  (default: ./.dsh-ops/panel, latest session preselected)
-  dsh-ops provision-shells [--bash] [--pwsh] [--force] [--dry-run] [--pin <file>]
-                                  Download the pinned upstream bash and/or PowerShell 7, verify
-                                  their digests, and install them under <DSH_HOME>/dsh-ops/shells
-  dsh-ops bash-runtime [status|install|remove|git|niubash|clean-cache|spill-report] [--path <exe>] [--yes] [--dry-run]
-                                  Manage optional Bash; install provisions the pinned Niubash
-                                  payload. git/niubash print the bashPath facts for the host
-                                  config editor (git also takes --path).
-                                  remove previews unless --yes.
-                                  clean-cache previews old private runtime generations; apply only
-                                  after stopping all OPS hosts with --yes --all-hosts-stopped.
-                                  spill-report reports the ledger of host spill files; preview
-                                  deletions unless --sweep --yes. --json prints the raw report.
-  dsh-ops result-cache [status|reclaim] [--apply] [--json] [--config <file>]
-                                  Report result-cache roots under the temp directory; reclaim
-                                  previews unless --apply. Stop every OPS host before applying.
-  dsh-ops upgrade-host-pwsh [--yes] [--dry-run]
-                                  Preview/run standard Windows PowerShell 7 installation through
-                                  WinGet. Restart DSH; custom host pwshPath remains authoritative.
-  dsh-ops cache <status|reclaim> [--yes --all-hosts-stopped] [--kind <kind>]... [--root <dir>]... [--json]
-                                  Report (status) the temporary resources OPS can reproduce: kept
-                                  provision downloads, Niubash staging siblings, quarantined Bash IPC
-                                  generations, audit-store writer temporaries and per-call Niubash
-                                  execution trees. reclaim previews by default and deletes only with
-                                  --yes after every host and shell stopped. Kinds:
-                                  ${CACHE_KINDS.join(", ")}; --root names an audit-store root.
-  dsh-ops help                    This text
+  ${BIN_NAME} install --profile <desktop|web|tui> [--dsh-cli <path>]
+                                      Install this version using the official target-profile manager
+  ${BIN_NAME} uninstall --profile <desktop|web|tui> [--dsh-cli <path>]
+                                      Remove the profile plugin and its binary dependency references
+  ${BIN_NAME} status --profile <desktop|web|tui>
+                                      Report target-profile installation (tui maps to dsh-tui)
+  ${BIN_NAME} build-ptc [--target <rust-triple>]
+                                      Build the independent native Rust worker (all platforms).
+                                      --target stages a cross build from native/target/<rust-triple>/release,
+                                      e.g. x86_64-unknown-linux-musl for a static Linux x64 worker.
+  ${BIN_NAME} review snapshot --repo <owner/name> --prs <1,2> [--base main] [--checkout <path>]
+                                      Collect bounded PR/CI evidence; optionally probe local commit objects
+  ${BIN_NAME} uninstall [--yes] [--purge-fastctx]
+                                      Report files older versions left under <DSH_HOME>/dsh-ops and,
+                                      with --yes, remove them; --purge-fastctx also removes leftover
+                                      ~/.fastctx state from the removed background component
+  ${BIN_NAME} ladder [--json] [--config <file>]
+                                      Report the native worker, both shells, and the rungs the
+                                      prompt ladder renders; Windows labels are inspected read-only
+  ${BIN_NAME} disk status [--json] [--config <file>]
+                                      Report every disk resource OPS may create: owner, category,
+                                      bytes, age and why it is or is not reclaimable. Read-only; deletes nothing
+  ${BIN_NAME} panel [--serve] [dir] [--port <n>]
+                                      Serve the panel viewer and capture reports over loopback
+                                      (default: ./.dsh-ops/panel, latest session preselected)
+  ${BIN_NAME} provision-shells [--bash] [--pwsh] [--force] [--dry-run] [--pin <file>]
+                                      Download the pinned upstream bash and/or PowerShell 7, verify
+                                      their digests, and install them under <DSH_HOME>/dsh-ops/shells
+  ${BIN_NAME} bash-runtime [status|install|remove|git|niubash|clean-cache|spill-report] [--path <exe>] [--yes] [--dry-run]
+                                      Manage optional Bash; install provisions the pinned Niubash
+                                      payload. git/niubash print the bashPath facts for the host
+                                      config editor (git also takes --path).
+                                      remove previews unless --yes.
+                                      clean-cache previews old private runtime generations; apply only
+                                      after stopping all OPS hosts with --yes --all-hosts-stopped.
+                                      spill-report reports the ledger of host spill files; preview
+                                      deletions unless --sweep --yes. --json prints the raw report.
+  ${BIN_NAME} result-cache [status|reclaim] [--apply] [--json] [--config <file>]
+                                      Report result-cache roots under the temp directory; reclaim
+                                      previews unless --apply. Stop every OPS host before applying.
+  ${BIN_NAME} upgrade-host-pwsh [--yes] [--dry-run]
+                                      Preview/run standard Windows PowerShell 7 installation through
+                                      WinGet. Restart DSH; custom host pwshPath remains authoritative.
+  ${BIN_NAME} cache <status|reclaim> [--yes --all-hosts-stopped] [--kind <kind>]... [--root <dir>]... [--json]
+                                      Report (status) the temporary resources OPS can reproduce: kept
+                                      provision downloads, Niubash staging siblings, quarantined Bash IPC
+                                      generations, audit-store writer temporaries and per-call Niubash
+                                      execution trees. reclaim previews by default and deletes only with
+                                      --yes after every host and shell stopped. Kinds:
+                                      ${CACHE_KINDS.join(", ")}; --root names an audit-store root.
+  ${BIN_NAME} help                    This text
 
 Environment:
   DSH_OPS_WORKER_BIN   Explicit native worker executable
@@ -109,10 +114,10 @@ use --yes to confirm that separate cleanup. No system shell or shared npm cache 
  * or habit gets told where to go.
  */
 const REMOVED_COMMANDS = Object.freeze({
-  resolve: 'use `dsh-ops ladder` to see what this deployment resolves',
-  status: 'use `dsh-ops ladder` for this deployment, or `dsh-ops status --profile <desktop|web|tui>` for a profile install',
-  build: 'use `dsh-ops build-ptc` to build the native worker',
-  provision: 'the native worker ships in the package (or `dsh-ops build-ptc` from a checkout); use `dsh-ops provision-shells` for the shells',
+  resolve: `use \`${BIN_NAME} ladder\` to see what this deployment resolves`,
+  status: `use \`${BIN_NAME} ladder\` for this deployment, or \`${BIN_NAME} status --profile <desktop|web|tui>\` for a profile install`,
+  build: `use \`${BIN_NAME} build-ptc\` to build the native worker`,
+  provision: `the native worker ships in the package (or \`${BIN_NAME} build-ptc\` from a checkout); use \`${BIN_NAME} provision-shells\` for the shells`,
 })
 
 /**
@@ -125,11 +130,8 @@ async function main() {
     args: process.argv.slice(2),
     allowPositionals: true,
     options: {
+      help: { type: 'boolean', default: false },
       profile: { type: 'string' },
-      'profile-dir': { type: 'string' },
-      'host-anchor': { type: 'string' },
-      'dsh-home': { type: 'string' },
-      offline: { type: 'boolean', default: false },
       'dsh-cli': { type: 'string' },
       force: { type: 'boolean', default: false },
       yes: { type: 'boolean', default: false },
@@ -152,6 +154,10 @@ async function main() {
     },
   })
   const command = positionals[0] ?? 'help'
+  if (values.help === true) {
+    usage()
+    return 0
+  }
   if (positionals.length > (['bash-runtime', 'panel', 'disk', 'cache', 'result-cache'].includes(command) ? 2 : 1)) throw new Error('Unexpected positional arguments.')
   // Declared globally so `panel --serve` parses, but it is meaningful for that command only.
   if (values.serve === true && command !== 'panel') throw new Error('--serve only applies to the panel command.')
@@ -159,7 +165,7 @@ async function main() {
     return profileCommand(command, { profile: values.profile, dshCli: values['dsh-cli'], dryRun: values['dry-run'] === true })
   }
   if (Object.hasOwn(REMOVED_COMMANDS, command)) {
-    console.error(`dsh-ops: \`${command}\` was removed together with the FastCtx background component; ${REMOVED_COMMANDS[command]}.`)
+    console.error(`${BIN_NAME}: \`${command}\` was removed together with the FastCtx background component; ${REMOVED_COMMANDS[command]}.`)
     return 2
   }
   switch (command) {
@@ -232,11 +238,11 @@ async function main() {
       usage()
       return 0
     default:
-      console.error(`dsh-ops: unknown command ${JSON.stringify(command)}\n`)
+      console.error(`${BIN_NAME}: unknown command ${JSON.stringify(command)}\n`)
       usage()
       return 2
   }
 }
 
 try { process.exitCode = await main() }
-catch (error) { console.error(`dsh-ops: ${error.message}`); process.exitCode = 1 }
+catch (error) { console.error(`${BIN_NAME}: ${error.message}`); process.exitCode = 1 }

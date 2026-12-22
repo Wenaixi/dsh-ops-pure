@@ -50,6 +50,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { collectProcessOutput } from './lib/gate-output.mjs'
+import { REGISTERED_EXCLUDED_SUITES } from './lib/registered-exclusions.mjs'
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const argv = process.argv.slice(2)
@@ -67,7 +68,13 @@ const KEEP_GOING = flag('keep-going')
 const WORKER_TARGET = option('worker-target', undefined)
 
 /**
- * What each platform is allowed to skip, and no more.
+ * What each platform is allowed to skip, why, and no more.
+ *
+ * Each entry is a (suite, reason-code pattern) pair: a suite that skips for a
+ * different reason - a broken dependency, an import failure, a multi-worker
+ * timeout - is not the platform exception this list records, and fails the gate
+ * even though its name is listed. The reason code comes from the suite's own
+ * `skipSuite(..., code)` and travels through the runner.
  *
  * Windows is the interesting one: `file-metadata` and `linux-attributes` are POSIX
  * concepts (mode bits, POSIX ACLs, `user.*` xattrs, inode identity, sparse allocation),
@@ -77,11 +84,13 @@ const WORKER_TARGET = option('worker-target', undefined)
  * A platform that skips anything else is a finding, not a footnote.
  */
 const ALLOWED_SKIPS = TARGET === 'win32-x64'
-  ? ['file-metadata', 'linux-attributes', 'linux-shell']
-  : ['mount', 'result-storage-cache-prep', 'windows-security', 'niubash-consumer', 'niubash-security-host',
+  ? [['file-metadata', /^platform$/u], ['linux-attributes', /^platform$/u], ['linux-shell', /^platform$/u]]
+  : [['mount', /^runtime$/u], ['result-storage-cache-prep', /^platform$/u], ['windows-security', /^platform$/u],
+    ['niubash-consumer', /^(?:platform|fixture)$/u], ['niubash-security-host', /^(?:platform|fixture)$/u],
     // #870/#409/#581/#771: the Windows Niubash runtime branch. These three suites pin a
     // Windows-only code path and skip on every other host, exactly like windows-security.
-    'shells-full-access-confinement', 'shells-msys-shared-section', 'shells-niubash-prepared-boundary']
+    ['shells-full-access-confinement', /^platform$/u], ['shells-msys-shared-section', /^platform$/u],
+    ['shells-niubash-prepared-boundary', /^platform$/u]]
 
 /**
  * Suites that need an *optional external* checkout (`DSH_OPS_TUI_ROOT`, and for the native one also
@@ -91,6 +100,8 @@ const ALLOWED_SKIPS = TARGET === 'win32-x64'
  * `ptc`) are deliberately not on this list.
  */
 const EXTERNAL_SUITE_DEPS = ['tui-host', 'tui-native']
+/** The only reason code an external-checkout suite may skip for. */
+const EXTERNAL_SKIP_REASON = /^external$/u
 
 /**
  * The release gate's execution list excludes exactly these suites, and only these.
@@ -102,17 +113,18 @@ const EXTERNAL_SUITE_DEPS = ['tui-host', 'tui-native']
  * unchanged as a written registration (TASK-0133); a suite that disappears from
  * `test/` is a failure below, so this list can never become a deletion or a rename.
  *
- * What the exclusion does not change: every other suite must still be discovered and
- * executed — the discovery assertion still counts every `test/*.test.mjs` file, with a
- * registered exclusion counted as skipped rather than passed — a skip is still not a
- * pass, and any unexpected failure still fails this gate. `npm test` and
- * `npm run verify` do not set the runner's exclusion variable, so they still execute
- * all suites, including these two.
+ * The same frozen list is shared with `test/run.mjs`: `npm test` and `npm run verify`
+ * exclude these two by default and report them as skipped. Only an explicit
+ * `DSH_OPS_EXCLUDE_SUITES=` (empty string) audits them. The gate still passes the
+ * list explicitly, and every other suite must be discovered and executed — the
+ * discovery assertion still counts every `test/*.test.mjs` file, with a registered
+ * exclusion counted as skipped rather than passed — a skip is still not a pass, and
+ * any unexpected failure still fails this gate.
  *
  * Revocation: remove an entry only under a new maintainer scope decision that puts
  * that host version back inside the supported surface.
  */
-const EXCLUDED_SUITES = ['alpha3-tools-compat', 'alpha3-publication-compat']
+const EXCLUDED_SUITES = REGISTERED_EXCLUDED_SUITES
 
 /** The manifest check count the docs promise. */
 /**
@@ -183,12 +195,13 @@ async function run(title, command, args, { env = {}, optional = false, cwd = PAC
  * has to be readable — "the runner did not finish" would hide which suite broke.
  */
 function parseSummary(output) {
-  // Parse the *runner's* line, not the suites' own: the runner names the suite file it skipped, in
-  // both the green form and the `DSH_OPS_REQUIRE_RUNTIME=1` form, while a suite's own message is a
-  // human label ("dsh-ops TUI host: skipped …") that does not identify the suite for the checks
-  // below.
-  const skipped = [...new Set([...output.matchAll(/^--- (\S+) skipped(?: while DSH_OPS_REQUIRE_RUNTIME=1)?/gm)]
-    .map(match => match[1].replace(/\.test\.mjs$/, '')))]
+  // Parse the *runner's* line, not the suites' own: the runner names the suite file it skipped
+  // and carries the reason code the suite declared, in both the green form and the
+  // `DSH_OPS_REQUIRE_RUNTIME=1` form, while a suite's own message is a human label
+  // ("dsh-ops TUI host: skipped …") that does not identify the suite for the checks below.
+  const named = new Map([...output.matchAll(/^--- (\S+) skipped(?:: ([\w-]+))?/gm)]
+    .map(match => [match[1].replace(/\.test\.mjs$/, ''), match[2] ?? 'unnamed']))
+  const skipped = [...named].map(([name, reason]) => ({ name, reason }))
   const green = /dsh-ops test: (\d+) suite\(s\) passed(?:, (\d+) skipped)?/.exec(output)
   if (green !== null) {
     return { passed: Number(green[1]), failed: 0, skippedCount: green[2] === undefined ? 0 : Number(green[2]), skipped, reported: true }
@@ -268,10 +281,10 @@ async function main() {
   env.DSH_OPS_REQUIRE_RUNTIME = '1'
   // Keep the external-checkout suites as skips: `DSH_OPS_REQUIRE_RUNTIME=1` would otherwise
   // count them as failures and make this gate permanently red on a machine without that checkout.
-  env.DSH_OPS_ALLOW_SKIPS = [...EXTERNAL_SUITE_DEPS, ...ALLOWED_SKIPS].join(',')
-  // The registered exclusions are handed to the runner as one list, so this file stays the
-  // single source of truth. The runner does not execute them and reports them as skipped;
-  // `npm test`/`npm run verify` leave the variable unset and still sweep every suite.
+  env.DSH_OPS_ALLOW_SKIPS = [...EXTERNAL_SUITE_DEPS, ...ALLOWED_SKIPS.map(([suite]) => suite)].join(',')
+  // The registered exclusions are handed to the runner explicitly as the same frozen
+  // list the default runner uses (`scripts/lib/registered-exclusions.mjs`). The runner
+  // does not execute them and reports them as skipped.
   env.DSH_OPS_EXCLUDE_SUITES = EXCLUDED_SUITES.join(',')
   // Plugin and manifest were already built/validated above; do not repeat npm verify's prelude.
   const verify = await run('full suite verification', 'node', ['test/run.mjs'], { env })
@@ -308,9 +321,13 @@ async function main() {
   const discovered = summary.reported ? summary.passed + summary.skippedCount : null
   if (discovered !== null && summary.failed === 0 && discovered !== EXPECTED_SUITES) failures.push(`the runner discovered ${discovered} suite(s); ${EXPECTED_SUITES} test file(s) are on disk (a suite that stops being collected still exits 0)`)
   if (verify.code !== 0 && stepFailures.length === 0) failures.push(`the verification step exited ${verify.code}`)
-  const unexpected = summary.skipped.filter(name => !ALLOWED_SKIPS.includes(name)
-    && !EXTERNAL_SUITE_DEPS.includes(name) && !EXCLUDED_SUITES.includes(name))
-  if (unexpected.length > 0) failures.push(`suites skipped that must not skip on ${TARGET}: ${unexpected.join(', ')} (a skip is not a pass)`)
+  // A skip is allowed only for a listed (suite, reason code) pair: the same suite
+  // skipping because its dependency broke, its import failed or a worker timed out
+  // is not the platform exception this list records.
+  const allowedSkip = ({ name, reason }) => ALLOWED_SKIPS.some(([suite, pattern]) => suite === name && pattern.test(reason))
+    || (EXTERNAL_SUITE_DEPS.includes(name) && EXTERNAL_SKIP_REASON.test(reason))
+  const unexpected = summary.skipped.filter(entry => !allowedSkip(entry) && !EXCLUDED_SUITES.includes(entry.name))
+  if (unexpected.length > 0) failures.push(`suites skipped for a reason ${TARGET} does not allow: ${unexpected.map(({ name, reason }) => `${name} (${reason})`).join(', ')} (a skip is not a pass)`)
   if (summary.reported && summary.skippedCount !== summary.skipped.length) failures.push(`the runner counted ${summary.skippedCount} skip(s) but ${summary.skipped.length} were named`)
   if (missingExcludedSuites.length > 0) failures.push(`registered exclusion(s) missing from test/: ${missingExcludedSuites.join(', ')} (the file stays on disk with its assertions; remove an entry only under a new maintainer scope decision)`)
   if (excludedThatRan.length > 0) failures.push(`registered exclusion(s) were executed: ${excludedThatRan.join(', ')} (outside the supported host surface: the runner must report them as skipped, never run them)`)
@@ -331,7 +348,9 @@ async function main() {
   else {
     process.stdout.write('\n=== summary\n')
     for (const step of steps) process.stdout.write(`  ${step.code === 0 ? 'ok  ' : 'FAIL'} ${step.title}\n`)
-    process.stdout.write(`  ${summary.passed ?? '?'} suites passed${summary.failed === null || summary.failed === 0 ? '' : `, ${summary.failed} failed`}; skipped: ${summary.skipped.join(', ') || 'none'} (allowed: ${[...ALLOWED_SKIPS, ...EXTERNAL_SUITE_DEPS].join(', ')})\n`)
+    const allowedLabel = [...ALLOWED_SKIPS.map(([suite, pattern]) => `${suite} (${pattern.source})`),
+      ...EXTERNAL_SUITE_DEPS.map(suite => `${suite} (${EXTERNAL_SKIP_REASON.source})`)]
+    process.stdout.write(`  ${summary.passed ?? '?'} suites passed${summary.failed === null || summary.failed === 0 ? '' : `, ${summary.failed} failed`}; skipped: ${summary.skipped.map(({ name, reason }) => `${name} (${reason})`).join(', ') || 'none'} (allowed: ${allowedLabel.join(', ')})\n`)
     process.stdout.write(`  registered exclusions (not executed, not passed): ${EXCLUDED_SUITES.join(', ') || 'none'}\n`)
     process.stdout.write(`  manifest: ${manifestChecks ?? '?'}/${MANIFEST_CHECK_FLOOR} checks\n`)
     for (const failure of failures) process.stdout.write(`  FAIL ${failure}\n`)

@@ -9,7 +9,7 @@ body:
         Before filing:
 
         1. run `node <profile>/node_modules/dsh-ops/bin/dsh-ops.mjs ladder --json` (a read-only report of native worker and shell resolution; it spawns nothing);
-        2. read [`docs/troubleshooting.md`](https://github.com/T-Auto/dsh-ops/blob/main/docs/troubleshooting.md);
+        2. read [`docs/troubleshooting.md`](https://github.com/Wenaixi/dsh-ops-pure/blob/main/docs/troubleshooting.md);
         3. if a test suite is red, check the environment prerequisites first — a missing Rust toolchain (`ptc`) or a missing bash payload (`bash-ipc`) is not a defect.
 
   - type: input

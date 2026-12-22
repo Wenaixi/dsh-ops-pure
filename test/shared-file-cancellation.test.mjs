@@ -77,8 +77,8 @@ await test('discovery lifetime, independent PTC, caller abort and source disposa
     const a = await mint('native', 'native'), b = await mint('ptc', 'ptc')
     let id = 0
     const call = (owner, signal) => executeCall(ctx, { agent: owner.agent, toolSet: owner.step.toolSet,
-      name: owner === a ? 'ops_stat' : 'run_code', callId: `cancel-${++id}`, signal,
-      arguments: owner === a ? { path: 'note' } : { description: 'Stat', code: "return await tools.ops_stat({path:'note'});" } })
+      name: owner === a ? 'stat' : 'run_code', callId: `cancel-${++id}`, signal,
+      arguments: owner === a ? { path: 'note' } : { description: 'Stat', code: "return await tools.stat({path:'note'});" } })
     const nativeWork = call(a), native = await next(nativeWork, 'Native lifetime call')
     const ptcWork = call(b), independent = await next(ptcWork, 'independent PTC call')
     await discovery.dispose()

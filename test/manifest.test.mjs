@@ -159,8 +159,8 @@ await test('the bundle patch inserts exactly the one row and no removed FastCtx 
   assert.ok(pkg.files.includes('prompts'), 'the batch-call guidance ships in the package')
   const patch = parse(fs.readFileSync(patchFile, 'utf8'))
   const rows = patch.flatMap((entry) => entry.insert ?? [])
-  assert.deepEqual(rows.map((row) => row.id), ['dsh-ops'])
-  assert.deepEqual(rows.map((row) => row.name), ['dsh-ops'])
+  assert.deepEqual(rows.map((row) => row.id), [pkg.name])
+  assert.deepEqual(rows.map((row) => row.name), [pkg.name])
   // The legacy rows remain exported modules; they are not inserted into new profiles.
   for (const legacy of ['shell', 'file', 'ptc', 'hide-official', 'background']) {
     assert.equal(rows.some((row) => row.id === `dsh-ops-${legacy}`), false, `${legacy} must not be inserted`)
@@ -189,7 +189,9 @@ await test('the card text is translated, not one string repeated across locales'
   const english = read('en')
   const chinese = read('zh')
   assert.equal(english.title, display.title, 'the manifest and the English locale must not drift')
-  assert.equal(english.title, pkg.name, 'the shared brand title is intentionally not translated')
+  // The card title is the short brand name on purpose; the package name is the
+  // Loader specifier, a different identity, so the two are never compared for equality.
+  assert.notEqual(display.title, pkg.name, 'the card keeps the short name')
   assert.equal(chinese.title, english.title)
   assert.notEqual(chinese.description, english.description, 'the Chinese card must not show the English description')
 })

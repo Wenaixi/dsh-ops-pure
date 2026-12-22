@@ -8,9 +8,9 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { PACKAGE_ROOT, assert, report, test, withTempDir } from './lib/harness.mjs'
+import { PACKAGE_ROOT, assert, report, skipCheck, test, withTempDir } from './lib/harness.mjs'
 import { cacheInventory, cacheReclaim } from '../lib/cli/cache-reclaim.js'
-import { NIUBASH_MANIFEST_SHA256, NIUBASH_PIN } from '../lib/cli/niubash-payload.js'
+import { NIUBASH_MANIFEST_SHA256, NIUBASH_PACKAGE_PATH, NIUBASH_PIN } from '../lib/cli/niubash-payload.js'
 import { NIUBASH_FACES } from '../lib/niubash/faces.js'
 import { pendingRoot, recordPendingScratch } from '../lib/cli/pending-scratch.js'
 
@@ -97,6 +97,37 @@ await test('status reports and reclaim previews without deleting, and --yes alon
   })
 })
 
+await test('two reclaimable pending scratches are both deleted and both counted', async () => {
+  await withTempDir('cache-pending-batch', (root) => {
+    const home = path.join(root, 'home'), temp = path.join(root, 'temp')
+    fs.mkdirSync(temp)
+    const now = Date.now(), directories = []
+    try {
+      // Six records, sixteen bytes each: the count budget keeps the newest four, so the
+      // two oldest form one reclaimable batch decided by a single sweep.
+      for (let index = 0; index < 6; index += 1) {
+        const directory = path.join(temp, 'dsh-ops-pwsh-batch' + index)
+        fs.mkdirSync(directory)
+        fs.writeFileSync(path.join(directory, 'payload.bin'), Buffer.alloc(16))
+        directories.push(directory)
+        recordPendingScratch({
+          root: pendingRoot(home), kind: 'pwsh', pinSha256: String(index).repeat(64).slice(0, 64),
+          scratch: directory, reason: 'the downloaded archive did not match the pinned sha256',
+          now: () => now - index * 60_000,
+        })
+      }
+      const result = cacheReclaim({ home, tmpRoot: temp, kinds: ['pending-scratch'], apply: true, allHostsStopped: true, now })
+      const rows = result.items.filter((item) => item.kind === 'pending-scratch')
+      const deleted = rows.filter((item) => item.action === 'deleted')
+      assert.equal(deleted.length, 2, JSON.stringify(rows.map((item) => [item.path, item.action])))
+      assert.equal(result.deletedBytes, 32, 'both reclaimed trees are counted, not just the first')
+      assert.equal(directories.filter((directory) => fs.existsSync(directory)).length, 4)
+    } finally {
+      for (const directory of directories) fs.rmSync(directory, { recursive: true, force: true })
+    }
+  })
+})
+
 await test('audit writer temporaries are reclaimable by namespace, and nothing else in .dsh-ops is', async () => {
   await withTempDir('cache-audit', (root) => {
     const home = path.join(root, 'home'), user = path.join(root, 'user'), store = path.join(root, 'repo', '.dsh-ops')
@@ -147,6 +178,49 @@ await test('offline cleanup reclaims quarantined Bash IPC copies beyond the two 
   })
 })
 
+await test('a reclaimable quarantine is deleted only by the IPC sweep, never renamed aside by the generic loop', async () => {
+  await withTempDir('cache-quarantine-locked', (root) => {
+    const home = path.join(root, 'home'), temp = path.join(root, 'temp'), ipc = path.join(home, 'dsh-ops', 'bash-ipc')
+    fs.mkdirSync(temp)
+    fs.mkdirSync(ipc, { recursive: true })
+    const names = ['a'.repeat(24), 'b'.repeat(24), 'c'.repeat(24)]
+    const directories = names.map((name, index) => {
+      const directory = path.join(ipc, name + '.bad-m' + index)
+      fs.mkdirSync(directory, { recursive: true })
+      fs.writeFileSync(path.join(directory, 'payload.bin'), Buffer.alloc(8))
+      const when = new Date(Date.UTC(2026, 0, 1 + index))
+      fs.utimesSync(directory, when, when)
+      return directory
+    })
+    const oldest = directories[0]
+    // Only the IPC sweep may touch a quarantine: make exactly its rename-then-delete fail and
+    // check the directory survives under its own name, not as a `.reclaim-*` aside.
+    const renames = [], rename = fs.renameSync
+    fs.renameSync = (source, destination) => {
+      renames.push([source, destination])
+      if (destination.includes('.stale-')) throw new Error('EBUSY: held by the fixture')
+      return rename(source, destination)
+    }
+    let failed
+    try {
+      failed = cacheReclaim({ home, tmpRoot: temp, kinds: ['ipc-quarantine'], apply: true, allHostsStopped: true, log: () => {} })
+    } finally {
+      fs.renameSync = rename
+    }
+    assert.equal(failed.items.find((item) => item.path === oldest)?.action, 'kept', 'a failed IPC sweep keeps its row')
+    assert.equal(fs.existsSync(oldest), true, 'the quarantine keeps its original name')
+    const attempted = renames.filter(([source]) => source === oldest).map(([, destination]) => path.basename(destination))
+    assert.equal(attempted.length, 1, 'the IPC sweep is the only path that renamed it: ' + attempted.join(','))
+    assert.match(attempted[0], /\.stale-/u)
+    assert.equal(fs.readdirSync(ipc).some((name) => name.includes('.reclaim-')), false, 'the generic loop never renames a quarantine aside')
+
+    const applied = cacheReclaim({ home, tmpRoot: temp, kinds: ['ipc-quarantine'], apply: true, allHostsStopped: true, log: () => {} })
+    assert.equal(applied.items.find((item) => item.path === oldest)?.action, 'deleted', 'a successful IPC sweep is what deletes it')
+    assert.equal(applied.deletedBytes, 8)
+    assert.equal(fs.existsSync(oldest), false)
+  })
+})
+
 await test('cache status on a clean home succeeds and a bad kind is rejected', async () => {
   await withTempDir('cache-empty', (root) => {
     const home = path.join(root, 'home'), user = path.join(root, 'user')
@@ -164,8 +238,17 @@ const LEGACY_MEMBER = 'winuxcmd/opt/niugit/etc/gitconfig'
 const LEGACY_BYTES = '[http]\n\tsslBackend = schannel\n'
 
 /** Emulate an old interrupted seal without depending on the removed runtime seal API. */
+let aclSkipRecorded = false
 function legacyAcl(directory, operation) {
-  if (process.platform !== 'win32') return
+  if (process.platform !== 'win32') {
+    // The deny-ACL half of the cleanup fixture cannot run here; record it once so
+    // the suite summary never reads as if it had.
+    if (!aclSkipRecorded) {
+      aclSkipRecorded = true
+      skipCheck('legacy deny-ACL cleanup fixture', 'icacls deny ACLs are Windows-only', ['win32'])
+    }
+    return
+  }
   const result = spawnSync('icacls.exe', [directory, ...operation, '/T', '/C', '/Q'], { encoding: 'utf8' })
   assert.equal(result.status, 0, `${result.error ?? ''} ${result.stdout} ${result.stderr}`)
 }
@@ -340,6 +423,41 @@ await test('prepared reclaim renames a live name once before deletion, removes a
     assert.equal(fs.readFileSync(path.join(busy, 'partial.bin'), 'utf8'), 'partial')
     assert.ok(directories.slice(1).every(directory => !fs.existsSync(directory)), 'one busy sibling does not block other candidates')
     assert.deepEqual(fs.readdirSync(prepared), [path.basename(busy)], 'cleanup neither selects nor prepares the missing current version')
+  })
+})
+
+/** Mirror a verified Niubash tree: hardlinks where the volume allows them, copies otherwise. */
+function mirrorNiubash(source, target) {
+  fs.mkdirSync(target, { recursive: true })
+  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    const from = path.join(source, entry.name), to = path.join(target, entry.name)
+    if (entry.isDirectory()) mirrorNiubash(from, to)
+    else {
+      try { fs.linkSync(from, to) } catch { fs.copyFileSync(from, to) }
+    }
+  }
+}
+
+await test('a reused Niubash sibling moves the tree without counting its bytes as reclaimed', async () => {
+  const distribution = path.join(PACKAGE_ROOT, NIUBASH_PACKAGE_PATH)
+  if (!fs.existsSync(path.join(distribution, 'provenance.json'))) {
+    skipCheck('reused Niubash sibling byte accounting', 'the Niubash distribution is not staged in this checkout (npm run stage:niubash)')
+    return
+  }
+  await withTempDir('cache-sibling-reuse', (root) => {
+    const home = path.join(root, 'home'), temp = path.join(root, 'temp')
+    fs.mkdirSync(temp)
+    const target = path.join(home, 'dsh-ops', 'shells', 'niubash')
+    const sibling = target + '.stage-fixture'
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    mirrorNiubash(distribution, sibling)
+    const result = cacheReclaim({ home, tmpRoot: temp, kinds: ['niubash-sibling'], apply: true, allHostsStopped: true, log: () => {} })
+    const row = result.items.find((item) => item.path === sibling)
+    assert.equal(row?.action, 'reused')
+    assert.ok(row.bytes > 0, 'the row really carries payload bytes')
+    assert.equal(result.reused, 1, 'a reuse is counted separately')
+    assert.equal(result.deletedBytes, 0, 'a reused tree only moved; no bytes were freed')
+    assert.equal(fs.existsSync(target), true, 'the staged tree became the target')
   })
 })
 

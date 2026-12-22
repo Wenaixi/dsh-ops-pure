@@ -41,7 +41,7 @@ export function resolveDiscoveryConfig(raw: unknown = {}): DiscoveryConfig {
   if (input.binaryPath !== undefined && (typeof input.binaryPath !== 'string' || !input.binaryPath.trim())) throw new ConfigError('binaryPath must be a nonempty string')
   const allowedTools = names('allowedTools', DISCOVERABLE_TOOLS)
   const alwaysLoaded = names('alwaysLoaded', [])
-  for (const tool of alwaysLoaded) if (!allowedTools.includes(tool)) throw new ConfigError(`alwaysLoaded capability ${tool} must be in allowedTools`)
+  for (const tool of alwaysLoaded) if (!allowedTools.includes(tool)) throw new ConfigError(`alwaysLoaded capability ${tool} must be in allowedTools (both keys of the discovery section)`)
   return { enabled: boolean('enabled', true), maxResults, allowedTools, alwaysLoaded,
     binaryPath: input.binaryPath as string | undefined, required: boolean('required', false),
     denyCredentialReads: boolean('denyCredentialReads', true) }

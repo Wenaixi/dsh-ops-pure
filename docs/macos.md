@@ -45,7 +45,7 @@ part of this change.
 ## Shells
 
 Bash is a **Windows-only optional npm payload** of the main package; PowerShell stays with the host.
-npm installs no payload on a Mac and there is no postinstall downloader. macOS `ops_bash` is enabled
+npm installs no payload on a Mac and there is no postinstall downloader. macOS `bash` is enabled
 by default and resolves an explicit `bashPath`, then PATH and Homebrew/system locations:
 
 - Apple Silicon Homebrew: `/opt/homebrew/bin/bash`
@@ -53,10 +53,8 @@ by default and resolves an explicit `bashPath`, then PATH and Homebrew/system lo
 - System Bash: `/bin/bash`
 
 ```yaml
-- id: dsh-ops-mode-standard
-  name: dsh-ops/mode-standard
-  config:
-    bashPath: /opt/homebrew/bin/bash   # Intel Homebrew: /usr/local/bin/bash
+standard:
+  bashPath: /opt/homebrew/bin/bash   # Intel Homebrew: /usr/local/bin/bash
 ```
 
 `/bin/bash` is usable when Homebrew Bash is not installed. Restricted calls still require DSH

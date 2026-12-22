@@ -1,7 +1,7 @@
 /** Pure append-log recovery, document folding and bounded serialization. */
 import { object, finite, foldEvent } from './types.js'
 import { PANEL_FORMAT, PANEL_DEFAULTS } from './config.js'
-import type { Row, TextField, CoreBucket, UsageBucket, CaptureEvent, ArchiveMember, FoldedEvents, FoldContext } from './types.js'
+import type { Row, TextField, CoreBucket, CaptureEvent, ArchiveMember, FoldedEvents, FoldContext } from './types.js'
 const string = (value: unknown) => typeof value === 'string' && value !== '' ? value : undefined
 const bytes = (text: string) => Buffer.byteLength(text, 'utf8')
 // View guards: a pathological session must not turn the trace into the document.
@@ -13,9 +13,8 @@ const TOOL_NAME_LIMIT = 64
 const PREVIEW_CHARS = 120
 /** Recent call ids that job records can resolve to a named tool. */
 const CALL_NAME_LIMIT = 2_048
-/** The four core usage buckets in `bench/run.schema.json` order, and the optional ones. */
+/** The four core usage buckets in `bench/run.schema.json` order. */
 const USAGE_BUCKETS: readonly CoreBucket[] = Object.freeze(['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens'])
-const OPTIONAL_BUCKETS: readonly UsageBucket[] = Object.freeze(['reasoningTokens', 'totalTokens'])
 
 /**
  * Read one NDJSON append log, counting lines that are not objects instead of
@@ -37,8 +36,8 @@ export function parseAppendLog(text: string): { records: Row[]; malformed: numbe
   return { records, malformed }
 }
 
-/** A fresh four-bucket usage total. */
-const emptyUsage = (): Record<CoreBucket, number> & { grandTotal: number; reasoningTokens?: number } => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, grandTotal: 0 })
+/** A fresh usage total; `reasoningTokens` and the host's own `totalTokens` are kept when reported. */
+const emptyUsage = (): Record<CoreBucket, number> & { grandTotal: number; reasoningTokens?: number; totalTokens: number } => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, grandTotal: 0 })
 /** One conversation row: the fields every captured message shares. */
 function messageRow(record: CaptureEvent, role: string) {
   const payload = record.payload ?? {}
@@ -92,8 +91,12 @@ export function foldRecords(records: readonly unknown[], context: FoldContext = 
   let pruneReplacements = 0
   const usage = emptyUsage()
   const bucketNames = new Set<string>()
-  const eventTypes: Record<string, number> = {}
-  const toolCallsByName: Record<string, number> = {}
+  // Event types and tool names come from the session, so they are untrusted keys:
+  // a null-prototype accumulator keeps `__proto__` / `constructor` as ordinary
+  // counts instead of hitting Object.prototype. Both are copied into plain
+  // objects on output, so the document shape stays unchanged.
+  const eventTypes: Record<string, number> = Object.create(null)
+  const toolCallsByName: Record<string, number> = Object.create(null)
   const counters = {
     turns: 0, steps: 0, stepsWithUsage: 0, toolCalls: 0, toolErrors: 0,
     textChars: 0, thinkingChars: 0, eventCount: 0, usageReported: (context.malformed ?? 0) === 0,
@@ -161,6 +164,7 @@ export function foldRecords(records: readonly unknown[], context: FoldContext = 
           for (const bucket of Array.isArray(record.usageBuckets) ? record.usageBuckets : []) bucketNames.add(bucket)
           for (const key of USAGE_BUCKETS) usage[key] += record.usage?.[key] ?? 0
           if (finite(record.usage?.reasoningTokens)) usage.reasoningTokens = (usage.reasoningTokens ?? 0) + record.usage.reasoningTokens
+          if (finite(record.usage?.totalTokens)) usage.totalTokens = (usage.totalTokens ?? 0) + record.usage.totalTokens
         } else counters.usageReported = false
         pushConversation({ ...messageRow(record, 'assistant'), reasoning: record.reasoning?.text ?? '', toolCalls: calls, interrupted: record.interrupted === true })
         pushTrace(traceRow(record, 'milestone', record.interrupted === true ? 'assistant_interrupted' : 'assistant_message', {
@@ -270,7 +274,7 @@ export function foldRecords(records: readonly unknown[], context: FoldContext = 
   usage.grandTotal = USAGE_BUCKETS.reduce((total, key) => total + usage[key], 0)
   const at = (ms: number | undefined) => (ms === undefined ? undefined : new Date(ms).toISOString())
   const events: FoldedEvents = { layout: 'merged', merged: true, mergedAt: undefined,
-    records: counters.eventCount, malformed: (context.malformed ?? 0) + malformedRecords, types: eventTypes, files: [] }
+    records: counters.eventCount, malformed: (context.malformed ?? 0) + malformedRecords, types: { ...eventTypes }, files: [] }
   const archive: ArchiveMember[] = []
   return {
     schemaVersion: 1,
@@ -284,7 +288,7 @@ export function foldRecords(records: readonly unknown[], context: FoldContext = 
     metrics: {
       format: PANEL_FORMAT, sessionId, startedAt: at(startedAt), endedAt: at(endedAt),
       durationMs: startedAt === undefined || endedAt === undefined ? 0 : Math.max(0, endedAt - startedAt),
-      ...counters, toolCallsByName, usage, usageBucketsSeen: [...bucketNames].sort(),
+      ...counters, toolCallsByName: { ...toolCallsByName }, usage, usageBucketsSeen: [...bucketNames].sort(),
       turnEndReason, malformed: (context.malformed ?? 0) + malformedRecords,
     },
     conversation: [...conversation],

@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 import { PACKAGE_ROOT } from '../paths.js'
 import { shellUpstreamPin } from './pins.js'
 import { provisionedShell } from './paths.js'
+import { CLI_NAME } from '../cli-name.js'
 
 interface PinnedBashOptions { file?: string; env?: NodeJS.ProcessEnv; bundleRoot?: string; required?: boolean }
 export function pinnedBashExecutable(options: PinnedBashOptions & { required: false }): string | undefined
@@ -18,7 +19,7 @@ export function pinnedBashExecutable({ file, env = process.env, bundleRoot = PAC
   }
   if (!candidate) {
     if (!required) return undefined
-    throw new Error('Pinned Bash is unavailable. For legacy MSYS tests, supply the committed SHELL_UPSTREAM_PINS Bash pin using dsh-ops provision-shells --bash --pin <file>, or set DSH_OPS_TEST_BASH to a previously verified pinned bin/bash.exe for offline validation.')
+    throw new Error(`Pinned Bash is unavailable. For legacy MSYS tests, supply the committed SHELL_UPSTREAM_PINS Bash pin using ${CLI_NAME} provision-shells --bash --pin <file>, or set DSH_OPS_TEST_BASH to a previously verified pinned bin/bash.exe for offline validation.`)
   }
   if (!path.isAbsolute(candidate)) throw new Error('Pinned Bash input must be an absolute executable path')
   const pin = shellUpstreamPin({ kind: 'bash', platform: 'win32', arch: 'x64' })

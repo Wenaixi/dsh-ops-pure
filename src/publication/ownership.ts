@@ -7,6 +7,10 @@ const roots = new WeakMap<object, Map<string, State>>()
 /** The nearest plugin row owns the SDK; overlapping rows never double-register one layer. */
 export async function ownScopes(ctx: Context, family: string, changed: () => void, allows: (agent: Agent) => boolean = () => true) {
   const { scopeOf, scopeChainOf } = await loadScopes()
+  // The caller can unload while the host module above is loading. A row pushed
+  // now would never reach a disposer: its changed() would keep running on a dead
+  // context and the family table would keep it (and the agent tree) reachable.
+  ctx.fiber.assertActive()
   const key = rootOf(ctx)
   let families = roots.get(key)
   if (!families) { families = new Map(); roots.set(key, families) }
@@ -36,6 +40,12 @@ export async function ownScopes(ctx: Context, family: string, changed: () => voi
     }, agents: () => [...shared.agents],
     track: (agent: Agent) => { shared.agents.add(agent) },
     forget: (agent: Agent) => { shared.agents.delete(agent) },
-    dispose: () => { shared.rows.splice(shared.rows.indexOf(row), 1); notify(); if (!shared.rows.length) families.delete(family) },
+    dispose: () => {
+      const index = shared.rows.indexOf(row)
+      if (index < 0) return
+      shared.rows.splice(index, 1)
+      notify()
+      if (!shared.rows.length) families.delete(family)
+    },
   }
 }

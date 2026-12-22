@@ -24,11 +24,15 @@ import {
  */
 export async function packDirectory(directory, dist) {
   const manifest = readJsonIfExists(path.join(directory, 'package.json'))
-  if (manifest.name === 'dsh-ops') verifyNiubashTree(path.join(directory, NIUBASH_PACKAGE_PATH))
+  // Only the main package carries the Unix workers and the frozen Niubash payload; platform
+  // packages are plain payloads. The name is compared with this checkout's own manifest so a
+  // rename cannot silently skip the repair and the verification.
+  const isMain = manifest.name === mainManifest().name
+  if (isMain) verifyNiubashTree(path.join(directory, NIUBASH_PACKAGE_PATH))
   const result = npm(['pack', '--ignore-scripts', '--pack-destination', dist, '--json'], { cwd: directory })
   const reported = parseNpmPackReport(result.stdout, `npm pack in ${directory}`, manifest)
   const tarball = path.join(dist, reported.filename)
-  if (manifest.name === 'dsh-ops') {
+  if (isMain) {
     await fixUnixWorkerModes(tarball)
     checkNiubashTarball(tarball)
   }

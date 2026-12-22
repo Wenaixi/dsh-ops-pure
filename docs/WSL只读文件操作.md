@@ -10,7 +10,7 @@ full-access 下，缺少 `sandbox.prepareResultStorage` 的宿主有意不启用
 
 English: [Optional WSL file reads](wsl-readonly.md).
 
-在 Windows x64 上，可在启动 DSH 的环境中设置 `DSH_OPS_WSL_READS=1`，为工作目录位于 `\\wsl.localhost\<发行版>\...` 或 `\\wsl$\<发行版>\...` 的会话启用 Linux 侧 `ops_glob`、`ops_grep` 和 `ops_read_files`。此功能主要减少 WSL 网络文件系统上的重复元数据访问。WSL 启动和校验也有固定开销，小文件读取可能更慢；应先测量实际工作目录再广泛启用。
+在 Windows x64 上，可在启动 DSH 的环境中设置 `DSH_OPS_WSL_READS=1`，为工作目录位于 `\\wsl.localhost\<发行版>\...` 或 `\\wsl$\<发行版>\...` 的会话启用 Linux 侧 `glob`、`grep` 和 `read_files`。此功能主要减少 WSL 网络文件系统上的重复元数据访问。WSL 启动和校验也有固定开销，小文件读取可能更慢；应先测量实际工作目录再广泛启用。
 
 安装包必须同时包含普通 Windows worker，以及版本一致、凭据文件校验通过的 `runtime/linux-x64/dsh-ops-worker`。发行版须已安装、支持 Linux x64，并提供 `/bin/sh`、`/usr/bin/wslpath` 与 `/usr/bin/sha256sum`。OPS 不安装 WSL，也不下载运行时。显式 `workerPath` 或 `DSH_OPS_WORKER_BIN` 选择仍使用原有 Windows 路径。关闭环境开关后，新请求恢复原有路径。
 

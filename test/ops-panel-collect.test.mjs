@@ -185,10 +185,10 @@ await test('a captured session writes JSON and the viewer into <cwd>/.dsh-ops/pa
     collector.observe(session, event('step/start', { turn: 1, step: 1 }, 2))
     collector.observe(session, event('assistant/message', {
       turn: 1, step: 1, stream: [],
-      message: { content: [{ type: 'text', text: '好的' }, { type: 'tool-call', id: 'call-1', name: 'ops_stat', arguments: '{}' }] },
+      message: { content: [{ type: 'text', text: '好的' }, { type: 'tool-call', id: 'call-1', name: 'stat', arguments: '{}' }] },
       usage: { inputTokens: 10, outputTokens: 4, cacheReadTokens: 2, cacheWriteTokens: 1 },
     }, 3))
-    collector.observe(session, event('tool/call', { turn: 1, step: 1, callId: 'call-1', name: 'ops_stat', arguments: '{"path":"a"}' }, 4))
+    collector.observe(session, event('tool/call', { turn: 1, step: 1, callId: 'call-1', name: 'stat', arguments: '{"path":"a"}' }, 4))
     collector.observe(session, event('tool/result', {
       turn: 1, step: 1,
       message: { role: 'tool', content: [{ type: 'text', text: 'size 12' }], source: { kind: 'tool', callId: 'call-1' }, toolCallId: 'call-1' },
@@ -216,9 +216,9 @@ await test('a captured session writes JSON and the viewer into <cwd>/.dsh-ops/pa
     assert.equal(document.metrics.stepsWithUsage, 1)
     assert.equal(document.metrics.usageReported, true)
     assert.deepEqual(document.metrics.usage, {
-      inputTokens: 10, outputTokens: 4, cacheReadTokens: 2, cacheWriteTokens: 1, grandTotal: 17,
+      inputTokens: 10, outputTokens: 4, cacheReadTokens: 2, cacheWriteTokens: 1, totalTokens: 0, grandTotal: 17,
     })
-    assert.deepEqual(document.metrics.toolCallsByName, { ops_stat: 1 })
+    assert.deepEqual(document.metrics.toolCallsByName, { stat: 1 })
     assert.equal(document.metrics.turnEndReason, 'completed')
     assert.equal(document.limits.truncated, false)
     assert.ok(fs.existsSync(paths.html), 'the viewer must land beside the data')
@@ -441,12 +441,70 @@ await test('the sink refuses cwds and ids it cannot write safely', async () => {
   })
 })
 
+await test('a linked .dsh-ops is refused: capture never writes outside the workspace', async () => {
+  await withTempDir('panel-linked', async (cwd) => {
+    await withTempDir('panel-linked-target', async (outside) => {
+      fs.symlinkSync(outside, path.join(cwd, '.dsh-ops'), process.platform === 'win32' ? 'junction' : 'dir')
+      assert.equal(panelPaths(cwd, 'sess-1', { env: SYNTHETIC_HOME }), undefined, 'a linked .dsh-ops is refused')
+
+      const warnings = []
+      const collector = createPanelCollector({
+        config: resolvePanelConfig({ capture: true }), env: SYNTHETIC_HOME,
+        report: (message) => warnings.push(String(message)),
+      })
+      collector.observe(sessionFixture(cwd, 'linked-1'), event('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'must not leak' }] }, 0))
+      await collector.flush()
+      assert.deepEqual(fs.readdirSync(outside), [], 'nothing is written through the link')
+      assert.ok(warnings.some((message) => /not capturing session "linked-1"/u.test(message)), warnings.join(' | '))
+      await collector.stop()
+
+      const plain = path.join(cwd, 'plain')
+      fs.mkdirSync(plain)
+      assert.notEqual(panelPaths(plain, 'sess-1', { env: SYNTHETIC_HOME }), undefined, 'a plain directory still captures')
+    })
+  })
+})
+
+await test('the DSH home guard resolves links before comparing paths', async () => {
+  await withTempDir('panel-home-guard', async (root) => {
+    const home = path.join(root, 'home')
+    fs.mkdirSync(home)
+    const alias = path.join(root, 'alias')
+    fs.symlinkSync(home, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    const workspace = path.join(root, 'workspace')
+    fs.mkdirSync(workspace)
+    const env = { DSH_HOME: home }
+    assert.equal(panelPaths(home, 'sess-1', { env }), undefined, 'the real home is refused')
+    assert.equal(panelPaths(path.join(home, 'nested'), 'sess-1', { env }), undefined, 'a path below the home is refused')
+    assert.equal(panelPaths(alias, 'sess-1', { env }), undefined, 'a link that points at the home is refused too')
+    assert.notEqual(panelPaths(workspace, 'sess-1', { env }), undefined, 'an unrelated workspace is allowed')
+  })
+})
+
+await test("a home child named '..foo' is inside the home, not beside it", async () => {
+  await withTempDir('panel-home-prefix', async (root) => {
+    const home = path.join(root, 'home')
+    fs.mkdirSync(home)
+    const env = { DSH_HOME: home }
+    // '..foo' starts with '..' but is an ordinary child name, not a parent hop.
+    const dotdot = path.join(home, '..foo')
+    fs.mkdirSync(dotdot)
+    assert.equal(panelPaths(dotdot, 'sess-1', { env }), undefined, "a '..foo' workspace below the home is refused")
+    const nested = path.join(home, 'foo')
+    fs.mkdirSync(nested)
+    assert.equal(panelPaths(nested, 'sess-1', { env }), undefined, 'an ordinary home child is refused')
+    const workspace = path.join(root, 'workspace', 'sub')
+    fs.mkdirSync(workspace, { recursive: true })
+    assert.notEqual(panelPaths(workspace, 'sess-1', { env }), undefined, 'a workspace child is still allowed')
+  })
+})
+
 await test('a tool call and its result keep the turn the host event carries', () => {
   const config = resolvePanelConfig({ capture: true, textLimit: 64 })
   // A step number restarts at 1 in every turn, so the pair is only unambiguous with both fields.
   const call = projectEvent({
     type: 'tool/call', seq: 4, time: 11,
-    data: { turn: 2, step: 3, callId: 'call-1', name: 'ops_grep', arguments: '{}' },
+    data: { turn: 2, step: 3, callId: 'call-1', name: 'grep', arguments: '{}' },
   }, config)
   assert.equal(call.turn, 2, 'the projected tool call keeps its turn')
   assert.equal(call.step, 3, 'the projected tool call keeps its step')
@@ -518,8 +576,12 @@ await test('the documented metric names are the bench schema names where the two
 
     const schema = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'bench', 'run.schema.json'), 'utf8'))
     const usageProperties = Object.keys(schema.$defs.usage.properties)
+    // `totalTokens` is the host's own reported total, kept verbatim for the
+    // reader; the bench schema models only the buckets it can attribute
+    // (grandTotal is their sum), so this one name is a documented difference.
+    const documentedUsageDifferences = new Set(['totalTokens'])
     for (const key of Object.keys(document.metrics.usage)) {
-      assert.ok(usageProperties.includes(key), `usage.${key} is not a bench/run.schema.json usage name`)
+      assert.ok(usageProperties.includes(key) || documentedUsageDifferences.has(key), `usage.${key} is not a bench/run.schema.json usage name`)
     }
     for (const key of schema.$defs.usage.required) {
       assert.ok(key in document.metrics.usage, `usage.${key} is required by the schema`)
@@ -570,6 +632,8 @@ await test('a real Cordis host mounts the row and the events reach the sink', as
     const document = JSON.parse(fs.readFileSync(data, 'utf8'))
     assert.equal(document.conversation[0].text, 'from the host')
     assert.equal(document.meta.sessionId, 'host-live')
+    const manifest = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
+    assert.equal(document.meta.pluginVersion, manifest.version, 'the panel reports the installed version, not a placeholder')
     const wal = path.join(panelDir(directory), 'host-live.ndjson')
     ctx.emit('session/disposed', captured)
     await waitFor(() => !fs.existsSync(wal), { what: 'the sealed append log' })

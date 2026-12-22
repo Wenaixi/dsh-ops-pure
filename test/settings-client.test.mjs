@@ -16,6 +16,9 @@ import { bundleClient } from '../scripts/lib/build/client.mjs'
 import { assert, test, report, PACKAGE_ROOT, TEST_HOME, withTempDir } from './lib/harness.mjs'
 import { shutdown } from './lib/host.mjs'
 const require = createRequire(import.meta.url)
+// The bundle id, the row key and the inserted row all carry the package's own
+// name, so the suite reads it once instead of hard-coding a name that can be renamed.
+const PACKAGE_NAME = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8')).name
 const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>')
 globalThis.document = dom.window.document
 function capture(file) {
@@ -47,7 +50,7 @@ const external = name => name === '@deepseek-ai/cordis' ? Cordis
 
 await test('shipped browser entry stays lazy and binds the one row page plus one detail section to the real host registry', async () => {
   const definition = capture(path.join(PACKAGE_ROOT, 'lib/client.js')), imports = []
-  assert.equal(definition.id, 'dsh-ops'); assert.equal(typeof definition.factory, 'function')
+  assert.equal(definition.id, PACKAGE_NAME); assert.equal(typeof definition.factory, 'function')
   assert.deepEqual(imports, [])
   const plugin = definition.factory(name => { imports.push(name); return external(name) })
   assert.deepEqual([...new Set(imports)].sort(), ['@deepseek-ai/dsh-client-ui-primitives/client', 'react', 'react/jsx-runtime'])
@@ -112,7 +115,7 @@ await test('shipped browser entry stays lazy and binds the one row page plus one
     assert.equal(result.ok, false); assert.match(result.error.message, /abort/i)
     assert.equal(dictionaries.namespace, 'dshOps')
     assert.deepEqual(Object.keys(dictionaries.values.en).sort(), Object.keys(dictionaries.values.zh).sort())
-    assert.deepEqual(ctx.get('slots').entries('plugins.row.config').map(value => value.options.key), ['dsh-ops#dsh-ops'])
+    assert.deepEqual(ctx.get('slots').entries('plugins.row.config').map(value => value.options.key), [`${PACKAGE_NAME}#${PACKAGE_NAME}`])
     // Two cards: the status/diagnostics card, and the catalog wizard, which costs the
     // operator model quota and therefore may not ride a card that renders everywhere.
     assert.deepEqual(ctx.get('slots').entries('plugins.detail.section').map(value => value.options.id),
@@ -124,6 +127,8 @@ await test('shipped browser entry stays lazy and binds the one row page plus one
     assert.deepEqual(Object.keys(definition.meta().stylesheets), ['src/client/styles.ts'])
     assert.equal(definition.meta().stylesheets['src/client/styles.ts'].text(), SETTINGS_CSS)
     assert.match(SETTINGS_CSS, /\.ops-settings\s*\{/u)
+    // The chevron animates; a reduced-motion reader must get the final position at once.
+    assert.match(SETTINGS_CSS, /@media\(prefers-reduced-motion: reduce\) \{ \.ops-chevron \{ transition:none; \} \}/u)
     assert.equal(document.querySelectorAll('style').length, 0)
     await fiber.dispose()
     assert.equal(ctx.get('slots').entries('plugins.row.config').length, 0)
@@ -165,12 +170,34 @@ await test('browser package declares its client facet and the bundle keeps the s
   assert.ok(!pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-primitives/client'))
   // The bundle inserts one row named like the package, so the browser half mounts
   // there and no carrier bundle is needed.
-  assert.match(fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'), 'utf8'), /- id: dsh-ops\s+name: dsh-ops\s/)
+  const patch = fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'), 'utf8')
+  assert.ok(patch.includes(`- id: '${PACKAGE_NAME}'`), 'the inserted row id is the package name')
+  assert.ok(patch.includes(`name: '${PACKAGE_NAME}'`), 'the inserted row specifier is the package name')
   for (const component of ['mode-minimal', 'mode-standard', 'mode-ptc', 'mode-ops-ptc', 'mode-cordis']) {
     assert.equal(pkg.exports[`./${component}`].default, `./lib/components/${component}/index.js`, component)
   }
   // A saved legacy row stays loadable even though the bundle no longer inserts it.
   assert.equal(pkg.exports['./file'].default, './lib/components/file/index.js')
+})
+// #30: every package the shipped browser entry requires must be declared. The host
+// supplies the `dsh.client.inject` rows (a `pkg/subpath` request belongs to the bare
+// package), and this package declares the rest; React is the host's global client
+// runtime, so it stays a peer even though the host loads it.
+await test('the client manifest declares every package the shipped browser entry requires', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
+  const declared = new Set([
+    ...pkg.dsh.client.inject,
+    ...Object.keys(pkg.peerDependencies ?? {}),
+    ...Object.keys(pkg.dependencies ?? {}),
+  ])
+  const source = fs.readFileSync(path.join(PACKAGE_ROOT, 'lib/client.js'), 'utf8')
+  const required = new Set([...source.matchAll(/require\("([^"]+)"\)/gu)].map(match => match[1])
+    .filter(name => !name.startsWith('.') && !name.startsWith('node:'))
+    .map(name => name.startsWith('@') ? name.split('/').slice(0, 2).join('/') : name.split('/')[0]))
+  assert.ok(required.has('react'), 'the browser entry no longer requires react, so the peer check would be vacuous')
+  for (const name of required)
+    assert.ok(declared.has(name), `lib/client.js requires ${name}, but package.json declares no client inject, peer or dependency for it`)
+  assert.equal(pkg.peerDependencies.react, '^19.3.1')
 })
 dom.window.close()
 report('settings-client')

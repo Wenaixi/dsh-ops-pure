@@ -8,6 +8,7 @@ import { PACKAGE_ROOT, dshHome } from '../paths.js'
 import { provisionedShellStore } from './pins.js'
 import { executableNames, isSpawnableFile, isWslBashLauncher, wellKnownCandidates } from './paths.js'
 import { restrictedCompatibility } from '../bash-ipc.js'
+import { CLI_NAME } from '../cli-name.js'
 
 export interface BashRuntimeOptions { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; arch?: string }
 export interface ManagedBashVersion { directory: string; version: string; owned: boolean; sha256?: string; backend?: 'niubash' }
@@ -142,7 +143,7 @@ export function selectBashRuntime(source: BashSelectionSource, options: BashSele
     return { source, clear: true, engine: 'niubash',
       ...(resolved === undefined ? {} : { file: resolved }),
       detail: resolved === undefined
-        ? `No complete pinned Niubash ${NIUBASH_PIN.upstreamVersion} payload is installed; saving clears bashPath and the row reports the missing payload. Run dsh-ops bash-runtime install first.`
+        ? `No complete pinned Niubash ${NIUBASH_PIN.upstreamVersion} payload is installed; saving clears bashPath and the row reports the missing payload. Run ${CLI_NAME} bash-runtime install first.`
         : `Niubash ${NIUBASH_PIN.upstreamVersion} resolved from the deployment's own payload.`,
       restriction: resolved === undefined ? '' : restrictedCompatibility(resolved, options).reason ?? '' }
   }

@@ -11,7 +11,7 @@ shorten task time and make the model more capable — by giving it low-cognitive
 inputs/outputs, honest feedback that stops retry loops, and progressive disclosure of advanced
 capabilities.
 
-- **Minimal and low-intrusion.** It only adds `ops_*` tools (including `ops_bash` on Windows) and can
+- **Minimal and low-intrusion.** It only adds its own tools (including `bash` on Windows) and can
   optionally replace some official tools. It does not change host logic, rewrite the shared tool
   registry, or depend on other plugins; integration code with other plugins lives apart from the core.
 - **Native and PTC are separate projections of one kernel.** Native mode output is read by the model
@@ -45,7 +45,7 @@ capabilities.
 | `test/` | One `*.test.mjs` file = one suite = one process; shared helpers in `test/lib/` (never named `*.test.mjs`) |
 | `bench/` | Repository-only benchmarks; never shipped, never part of the default gate |
 | `scripts/`, `bin/` | Gate, manifest validation, packaging, CLI |
-| `docs/` | Bilingual docs: every document exists in English and Chinese |
+| `docs/` | User-facing docs are bilingual; TASK records and internal evidence docs may be single-language |
 
 ## Commands
 
@@ -70,7 +70,7 @@ node scripts/verify-gate.mjs --skip-install              # the full release gate
 
 - English for code, comments, CLI output and commit messages; user-facing docs in both languages,
   updated in the same PR.
-- Tool names always come from `publicToolName()` in `src/policy.ts`; never hand-write `ops_`.
+- Tool names always come from `publicToolName()` in `src/policy.ts`; never hand-write a tool name.
 - Config is validated in `src/config.ts`; unknown keys are errors that name the key. Defaults in
   `cordis.patch.yml` must equal the defaults in code.
 - The host half must not import `@deepseek-ai/*` values at load time; use `ctx.inject` / `ctx.get`.

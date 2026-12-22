@@ -7,7 +7,7 @@ import { resolveConfig } from '../lib/config.js'
 import { MODE_CONFIG_KEYS, resolveModeConfig } from '../lib/modes/config.js'
 import { COMPONENTS, componentEnabled, componentEntry } from '../lib/components/defaults.js'
 import { BASH_TOOL_NAME, ENV_OVERRIDES, shellEnvOverrides, resolveShells } from '../lib/shells.js'
-import { assert, PACKAGE_ROOT, TEST_HOME, report, test, withTempDir } from './lib/harness.mjs'
+import { assert, PACKAGE_NAME, PACKAGE_ROOT, TEST_HOME, report, skipCheck, test, withTempDir } from './lib/harness.mjs'
 import { config, makeExecutable } from './lib/shells-fixtures.mjs'
 const PATCH_TEXT = fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'), 'utf8')
 const patchEntries = () => parseDocument(PATCH_TEXT).toJS()
@@ -22,7 +22,7 @@ await test('the manifest declares the plugin\'s own shell tools as their own nam
     serverName: 'dsh-ops',
     transport: 'in-process',
     source: "the plugin's bash layer via host subprocess",
-    publicPrefix: 'ops_',
+    publicPrefix: '',
     tools: ['bash'],
     shellPermission: 'Mode row enabled with the matching preset AND publishBashTool AND authoritative per-session DSH policy; restricted modes require host confinement',
   })
@@ -34,8 +34,8 @@ await test('the bundle patch declares the single row, with no persistent pwsh ov
   // The preset moved to runtime registration: the patch holds exactly this row.
   const entries = patchEntries()
   assert.equal(entries.length, 1)
-  assert.deepEqual(entries[0].insert.map(row => row.id), ['dsh-ops'])
-  assert.deepEqual(entries[0].insert.map(row => row.name), ['dsh-ops'])
+  assert.deepEqual(entries[0].insert.map(row => row.id), [PACKAGE_NAME])
+  assert.deepEqual(entries[0].insert.map(row => row.name), [PACKAGE_NAME])
   const config = entries[0].insert[0].config
   for (const key of ['bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools']) assert.equal(config.global[key], true, key)
   for (const section of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis', 'discovery']) assert.equal(config[section].enabled, true, section)
@@ -97,7 +97,7 @@ await test('Windows never implicitly discovers ambient Bash; POSIX retains syste
   })
 })
 
-await test('an inherited LC_ALL cannot un-pin the message locale, and encoding survives it', () => {
+await test('an inherited LC_ALL cannot un-pin the message locale', () => {
   // Reported by @Haoming9527 in review of #81: POSIX resolves LC_ALL before LC_MESSAGES, so on a host
   // that sets LC_ALL (`zh_CN.UTF-8` desktops commonly set nothing else) the English pin below was
   // silently ineffective, and a localized libc stopped matching the host's English
@@ -113,7 +113,13 @@ await test('an inherited LC_ALL cannot un-pin the message locale, and encoding s
   // A caller's own LC_ALL is neutralized the same way, so the seam cannot un-pin it either.
   assert.equal(shellEnvOverrides({}, { LC_ALL: 'zh_CN.UTF-8' }).LC_ALL, '')
   assert.equal(shellEnvOverrides({}, { LC_ALL: 'zh_CN.UTF-8' }).LC_CTYPE, 'zh_CN.UTF-8')
-  if (process.platform === 'win32') return
+})
+
+await test('the pinned message locale is what libc resolves, and UTF-8 input still counts characters', () => {
+  if (process.platform === 'win32') {
+    skipCheck('effective LC_MESSAGES and UTF-8 character count read back from libc', 'POSIX locale readback only', ['linux', 'darwin'])
+    return
+  }
   // Effective locale, read back from the C library rather than from the environment: `locale` prints
   // what libc resolved, and `wc -m` counts characters, which `LC_ALL=C` would break (6 for `中文`).
   const utfLocale = process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8'

@@ -1,7 +1,7 @@
 # 在 Linux x64 上构建与运行 dsh-ops
 
 Linux x64 是 **file**、**ptc**、**shell** 三个组件的受支持目标。Linux 上 shell
-组件的 `ops_bash` 使用发行版自带的 bash（见[配置 shell 通道](#配置-shell-通道)）；随包
+组件的 `bash` 使用发行版自带的 bash（见[配置 shell 通道](#配置-shell-通道)）；随包
 PowerShell 7 与 bash IPC 代理仍仅限 Windows x64。
 
 Linux 上**没有任何东西随安装包下载**：原生 worker 一律由本地源码构建后落到安装相对
@@ -10,16 +10,16 @@ Linux 上**没有任何东西随安装包下载**：原生 worker 一律由本�
 
 | 组件 | Linux x64 | 说明 |
 | --- | --- | --- |
-| `dsh-ops/mode-standard` | 支持 | 常驻 OPS 文件工具，`ops_bash` 使用宿主 bash；Linux 上不替换官方工具 |
+| `dsh-ops/mode-standard` | 支持 | 常驻 OPS 文件工具，`bash` 使用宿主 bash；Linux 上不替换官方工具 |
 | `dsh-ops/mode-cordis` | 支持 | 与 Standard 相同的工具面，使用自己的路由段 |
-| `dsh-ops/mode-minimal` | 支持 | 动态加载入口与 `ops_bash` |
-| `dsh-ops/mode-ptc` | 支持 | PTC SDK：`ops_batch`、`ops_result` 及类型化目录 |
+| `dsh-ops/mode-minimal` | 支持 | 动态加载入口与 `bash` |
+| `dsh-ops/mode-ptc` | 支持 | PTC SDK：`batch`、`result` 及类型化目录 |
 
 ## 前置条件
 
 | 依赖 | 版本 | 依据 |
 | --- | --- | --- |
-| Node.js | `^22.19 \|\| >=24` | `package.json` 的 `engines` |
+| Node.js | `^24.22.3 \|\| >=26.13.1` | `package.json` 的 `engines` |
 | Rust | `1.88` 或更高（`cargo`） | `native/Cargo.toml` 的 `rust-version` |
 | pnpm | 近期版本即可 | `dsh plugin` 会转发给它 |
 | DSH | `0.2.0-rc.2` | 本版目标宿主 |
@@ -40,7 +40,7 @@ added 45 packages in 499ms
 
 根包的 `os` 已声明为 `["win32", "linux"]`，因此 npm 在 Linux 上不会施加平台否决。
 若你手上的树其 `os` 仍是 Windows-only（例如已发布的 0.3.0 tarball），同一条命令会在
-`EBADPLATFORM` 停下，已发布的 `npx dsh-ops@latest install` 入口在 Linux 上也不可用。
+`EBADPLATFORM` 停下，已发布的 `npx @wenaixi/dsh-ops-pure@latest install` 入口在 Linux 上也不可用。
 与 tarball 如何发布无关、始终可用的路径见
 [第 5 节：安装进 profile](#5-安装进-profile)。
 
@@ -150,7 +150,7 @@ Validated 1 native runtime(s); no install-time scripts or permission changes.
 
 ## 5. 安装进 profile
 
-`npx dsh-ops@latest install` 是文档里的 Windows 路径，依赖一个 Windows-only 的 npm
+`npx @wenaixi/dsh-ops-pure@latest install` 是文档里的 Windows 路径，依赖一个 Windows-only 的 npm
 tarball。在 Linux 上，请通过 DSH 自己的插件管理器从检出目录安装，它会转发给 pnpm：
 
 ```console
@@ -162,8 +162,10 @@ worker 会随 tarball 一起走）：
 
 ```console
 $ npm pack
-$ dsh plugin --profile <profile> add ./dsh-ops-0.3.1.tgz
+$ dsh plugin --profile <profile> add ./wenaixi-dsh-ops-pure-*.tgz
 ```
+
+把通配换成 `npm pack` 实际打印的文件名。
 
 确认宿主到底合成了什么：
 
@@ -173,7 +175,7 @@ $ dsh --profile <profile> --dump-config
 
 ## 配置 shell 通道
 
-Linux 上 `ops_bash` 开箱可用：`shell` 组件不随包提供 shell，而是解析发行版自带的
+Linux 上 `bash` 开箱可用：`shell` 组件不随包提供 shell，而是解析发行版自带的
 bash（`config.bashPath` → `PATH` → `/bin/bash`、`/usr/bin/bash`、`/usr/local/bin/bash`）；
 受限模式必须由宿主沙箱落实约束，沙箱无法约束时拒绝执行，绝不无约束运行。
 

@@ -262,8 +262,9 @@ export function planPendingSweep(options: PendingOptions = {}): PendingPlan {
   const { records, invalid } = readPendingRecords(root)
   const items: PendingItem[] = []
   for (const record of records) {
-    const measured = directoryBytes(record.scratch)
-    const item: PendingItem = { ...record, measuredBytes: measured.bytes, files: measured.files, decision: 'unverified' }
+    // Measure only after the path is verified: a corrupt record must never cost a full
+    // tree walk of whatever directory it names.
+    const item: PendingItem = { ...record, measuredBytes: 0, files: 0, decision: 'unverified' }
     let stat: fs.Stats
     try {
       stat = fs.lstatSync(record.scratch)
@@ -277,6 +278,9 @@ export function planPendingSweep(options: PendingOptions = {}): PendingPlan {
     else if (!PENDING_SCRATCH_NAME.test(path.basename(record.scratch))) item.detail = 'the directory name is not this module own prefix'
     else if (!stat.isDirectory() || stat.isSymbolicLink()) item.detail = 'the registered path is not a plain directory'
     else {
+      const measured = directoryBytes(record.scratch)
+      item.measuredBytes = measured.bytes
+      item.files = measured.files
       item.decision = 'kept'
       item.detail = 'inside the retention budget'
     }

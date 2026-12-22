@@ -4,12 +4,20 @@ import path from 'node:path'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { RUNTIME_DESCRIPTORS } from '../lib/settings/runtime-contract.js'
 import { WizardActions } from '../lib/settings/wizard-actions.js'
-import { parseToolIndex } from '../lib/ptc/tool-index.js'
+import { resolveCatalogTarget, writeCatalogAtomic } from '../lib/settings/wizard-file.js'
+import { parsePtcConfig } from '../lib/ptc/config.js'
+import { loadToolIndex, parseToolIndex } from '../lib/ptc/tool-index.js'
+import { ROW_ID } from '../lib/client/row-schema.js'
+
+const OWN = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 
 const catalog = JSON.stringify({ version: 2, tools: [
   { id: 'web', name: 'Web tools', description: 'Fetch and search web pages.', kind: 'host', target: 'webctl_tools' },
   { id: 'office', name: 'Office files', description: 'Read and write office documents.', kind: 'host', target: 'office_tools' },
-  { id: 'bogus', name: 'Bogus', description: 'Refused target.', kind: 'host', target: 'ops_bash' },
+  // The target is refused on its own grammar (a space is never a host tool name),
+  // not because it happens to be one of this package's names: the bare-name rename
+  // made the old `bash` literal a legal host target.
+  { id: 'bogus', name: 'Bogus', description: 'Refused target.', kind: 'host', target: 'not a tool name' },
 ] })
 const answer = (body = catalog) => 'Here you go:\n\n' + body
 
@@ -117,6 +125,97 @@ await test('a second identical run reports unchanged and does not rewrite the fi
   assert.equal(fs.statSync(path.join(home, 'ops-tools.user.json')).mtimeMs, before)
 }))
 
+await test('an identical catalog on an unconfigured row still configures the row and remembers the route', () => withTempDir('wizard-same-unconfigured', async root => {
+  const seedHome = path.join(root, 'seed')
+  const home = path.join(root, 'home')
+  fs.mkdirSync(seedHome); fs.mkdirSync(home)
+  const chunks = () => [{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }]
+  const seeder = host(seedHome, { llm: () => model(chunks()), tools: () => tools('webctl_tools', 'office_tools') })
+  assert.equal((await seeder.run({ provider: 'prov', model: 'model-a' })).status, 'written')
+  fs.copyFileSync(path.join(seedHome, 'ops-tools.user.json'), path.join(home, 'ops-tools.user.json'))
+  const before = fs.statSync(path.join(home, 'ops-tools.user.json')).mtimeMs
+  const store = settings()
+  const wizard = host(home, { config: () => ({}), settings: () => store,
+    llm: () => model(chunks()), tools: () => tools('webctl_tools', 'office_tools') })
+  const result = await wizard.run({ provider: 'prov', model: 'model-a' })
+  assert.notEqual(result.status, 'failed', JSON.stringify(result))
+  assert.equal(fs.statSync(path.join(home, 'ops-tools.user.json')).mtimeMs, before, 'the identical catalog is not rewritten')
+  assert.equal(store.written.length, 1, 'the unconfigured row must still be pointed at the catalog')
+  assert.deepEqual(store.written[0], { namespace: OWN.name, value: { 'ops-ptc': { toolIndexFile: 'ops-tools.user.json' } } })
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'dsh-ops', 'wizard.json'), 'utf8')).model, 'model-a')
+  assert.equal((await wizard.models()).selected, 'prov\u0000model-a')
+}))
+
+await test('a failed settings write is retried on the next identical answer instead of being reported unchanged', () => withTempDir('wizard-same-retry', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home)
+  const chunks = () => [{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }]
+  const failing = { written: [], async update(namespace, value) { this.written.push({ namespace, value }); throw new Error('settings are read-only here') } }
+  const first = host(home, { config: () => ({}), settings: () => failing,
+    llm: () => model(chunks()), tools: () => tools('webctl_tools', 'office_tools') })
+  const failed = await first.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(failed.status, 'failed', JSON.stringify(failed))
+  assert.match(failed.message, /settings are read-only here/u)
+  assert.equal(failing.written.length, 1)
+  assert.ok(fs.existsSync(path.join(home, 'ops-tools.user.json')))
+  const healthy = settings()
+  const retry = host(home, { config: () => ({}), settings: () => healthy,
+    llm: () => model(chunks()), tools: () => tools('webctl_tools', 'office_tools') })
+  const retried = await retry.run({ provider: 'prov', model: 'model-a' })
+  assert.notEqual(retried.status, 'failed', JSON.stringify(retried))
+  assert.equal(healthy.written.length, 1, 'the identical answer must retry the failed settings write')
+  assert.deepEqual(healthy.written[0], { namespace: OWN.name, value: { 'ops-ptc': { toolIndexFile: 'ops-tools.user.json' } } })
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'dsh-ops', 'wizard.json'), 'utf8')).model, 'model-a')
+}))
+
+await test('an identical catalog still updates the remembered route when the model changes', () => withTempDir('wizard-same-route', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home)
+  const chunks = () => [{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }]
+  const first = host(home, { llm: () => model(chunks()), tools: () => tools('webctl_tools', 'office_tools') })
+  assert.equal((await first.run({ provider: 'prov', model: 'model-a' })).status, 'written')
+  const before = fs.statSync(path.join(home, 'ops-tools.user.json')).mtimeMs
+  const second = host(home, { llm: () => model(chunks()), tools: () => tools('webctl_tools', 'office_tools') })
+  const result = await second.run({ provider: 'prov', model: 'model-b' })
+  assert.equal(result.status, 'unchanged', JSON.stringify(result))
+  assert.equal(fs.statSync(path.join(home, 'ops-tools.user.json')).mtimeMs, before)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'dsh-ops', 'wizard.json'), 'utf8')).model, 'model-b')
+  assert.equal((await second.models()).selected, 'prov\u0000model-b')
+}))
+
+await test('a run merges into the existing catalog instead of overwriting entries it did not propose', () => withTempDir('wizard-merge', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  const file = path.join(home, 'ops-tools.user.json')
+  fs.writeFileSync(file, JSON.stringify({ version: 2, tools: [
+    { id: 'mine', name: 'My tool', description: 'Hand-written entry.', kind: 'host', target: 'webctl_tools' },
+    { id: 'web', name: 'Old web', description: 'Will be replaced.', kind: 'host', target: 'webctl_tools' },
+  ] }, null, 2) + '\n')
+  const mergeAnswer = JSON.stringify({ tools: [
+    { id: 'web', name: 'Web tools', description: 'Fetch web pages.', kind: 'host', target: 'webctl_tools' },
+    { id: 'office', name: 'Office files', description: 'Office documents.', kind: 'host', target: 'office_tools' },
+  ] })
+  const wizard = host(home, { llm: () => model([{ type: 'text-delta', text: mergeAnswer }, { type: 'finish', reason: { kind: 'stop' } }]),
+    tools: () => tools('webctl_tools', 'office_tools') })
+  const result = await wizard.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(result.status, 'written', JSON.stringify(result))
+  assert.equal(result.kept, 2)
+  assert.match(result.message, /1 replaced/u)
+  assert.match(result.message, /1 kept/u)
+  const written = JSON.parse(fs.readFileSync(file, 'utf8'))
+  assert.deepEqual(written.tools.map(entry => entry.id), ['mine', 'web', 'office'])
+  assert.equal(written.tools.find(entry => entry.id === 'web').name, 'Web tools', 'the same id is the deliberate replacement')
+  assert.equal(written.tools.find(entry => entry.id === 'mine').name, 'My tool', 'the hand-written entry survives')
+  // A document the parser refuses is never overwritten: the run reports and stops.
+  fs.writeFileSync(file, 'not a catalog')
+  const second = host(home, { llm: () => model([{ type: 'text-delta', text: mergeAnswer }, { type: 'finish', reason: { kind: 'stop' } }]),
+    tools: () => tools('webctl_tools', 'office_tools') })
+  const refused = await second.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(refused.status, 'failed')
+  assert.match(refused.message, /existing catalog cannot be read/u)
+  assert.equal(fs.readFileSync(file, 'utf8'), 'not a catalog', 'the unreadable document is left untouched')
+}))
+
 await test('a failed call, an unusable answer and a missing tool list all write nothing', () => withTempDir('wizard-failures', async root => {
   const home = path.join(root, 'home')
   fs.mkdirSync(home, { recursive: true })
@@ -153,6 +252,32 @@ await test('a catalog path that would escape the DSH home is refused before any 
   assert.equal(fs.existsSync(path.join(root, 'outside.json')), false)
 }))
 
+await test('the wizard accepts the same relative catalog spellings as the reader', () => withTempDir('wizard-path-rules', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(path.join(home, 'a'), { recursive: true })
+  for (const file of ['catalog.json', path.join('a', 'b.json')]) fs.writeFileSync(path.join(home, file), JSON.stringify({ version: 2, tools: [] }))
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  try {
+    // The row validator and the reader open both spellings; the wizard must not be
+    // stricter than the side that actually reads the file.
+    for (const spelling of ['./catalog.json', 'a//b.json']) {
+      assert.equal(parsePtcConfig({ toolIndexFile: spelling }).toolIndexFile, spelling)
+      const resolved = resolveCatalogTarget(spelling, home)
+      assert.equal(resolved.absolute, path.resolve(home, spelling), spelling)
+      assert.equal(loadToolIndex({ userFile: spelling }).sourceCount, 2, spelling)
+    }
+    // Escaping the home is still refused on both sides.
+    for (const refused of ['../outside.json', 'a/../b.json', '/etc/passwd', 'C:/catalog.json']) {
+      assert.ok(resolveCatalogTarget(refused, home).reason, refused)
+      assert.throws(() => parsePtcConfig({ toolIndexFile: refused }), refused)
+    }
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previous
+  }
+}))
+
 await test('an unconfigured row gets the default catalog and the setting that reads it', () => withTempDir('wizard-default', async root => {
   const home = path.join(root, 'home')
   fs.mkdirSync(home, { recursive: true })
@@ -164,7 +289,10 @@ await test('an unconfigured row gets the default catalog and the setting that re
   assert.equal(result.status, 'written', JSON.stringify(result))
   assert.equal(result.file, 'ops-tools.user.json')
   assert.ok(fs.existsSync(path.join(home, 'ops-tools.user.json')))
-  assert.deepEqual(store.written, [{ namespace: 'dsh-ops', value: { 'ops-ptc': { toolIndexFile: 'ops-tools.user.json' } } }])
+  // The settings namespace is the mounted row id, which is the installed package
+  // name: a pre-rename literal would address a row that does not exist.
+  assert.equal(OWN.name, ROW_ID, 'the client row key and the manifest agree')
+  assert.deepEqual(store.written, [{ namespace: OWN.name, value: { 'ops-ptc': { toolIndexFile: 'ops-tools.user.json' } } }])
 }))
 
 await test('an id the bundled catalog already uses is refused instead of written', () => withTempDir('wizard-collision', async root => {
@@ -219,7 +347,10 @@ await test('a symlinked directory cannot carry the write outside the DSH home', 
   const home = path.join(root, 'home')
   const outside = path.join(root, 'outside')
   fs.mkdirSync(home, { recursive: true }); fs.mkdirSync(outside, { recursive: true })
-  fs.symlinkSync(outside, path.join(home, 'nested'), 'dir')
+  // A junction is the Windows spelling of a directory link; a plain 'dir' symlink
+  // needs a privilege an ordinary shell does not have. Both resolve through
+  // realpath the same way, which is the boundary this case exercises.
+  fs.symlinkSync(outside, path.join(home, 'nested'), process.platform === 'win32' ? 'junction' : 'dir')
   const llm = model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }])
   const wizard = new WizardActions({ context: { get: () => undefined }, env: { DSH_HOME: home },
     config: () => ({ 'ops-ptc': { toolIndexFile: 'nested/ops-tools.json' } }), llm: () => llm, tools: () => tools('webctl_tools', 'office_tools') })
@@ -228,6 +359,33 @@ await test('a symlinked directory cannot carry the write outside the DSH home', 
   assert.equal(result.status, 'failed', JSON.stringify(result))
   assert.match(result.message, /outside the DSH home/u)
   assert.deepEqual(fs.readdirSync(outside), [], 'nothing was written through the link')
+}))
+
+await test('writeCatalogAtomic refuses a missing directory under a symlinked parent without creating it', () => withTempDir('wizard-link-parent', async root => {
+  const home = path.join(root, 'home')
+  const outside = path.join(root, 'outside')
+  fs.mkdirSync(home); fs.mkdirSync(outside)
+  fs.symlinkSync(outside, path.join(home, 'link'), process.platform === 'win32' ? 'junction' : 'dir')
+  assert.throws(() => writeCatalogAtomic(path.join(home, 'link', 'fresh', 'catalog.json'), '{}', home),
+    /outside the DSH home/u)
+  assert.equal(fs.existsSync(path.join(outside, 'fresh')), false, 'no outside directory may be created before the refusal')
+  assert.deepEqual(fs.readdirSync(outside), [])
+  assert.deepEqual(fs.readdirSync(home).filter(name => name.includes('.tmp')), [])
+}))
+
+await test('writeCatalogAtomic rolls back only the directories it created and keeps existing empty ones', () => withTempDir('wizard-rollback', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home)
+  assert.throws(() => writeCatalogAtomic(path.join(home, 'new', 'sub') + path.sep, '{}', home))
+  assert.equal(fs.existsSync(path.join(home, 'new')), false, 'a failed write must remove the empty directory it created')
+  const existing = path.join(home, 'keep')
+  fs.mkdirSync(existing)
+  writeCatalogAtomic(path.join(existing, 'catalog.json'), '{"kept":true}', home)
+  assert.equal(fs.existsSync(existing), true, 'a pre-existing directory must not be removed')
+  assert.equal(fs.readFileSync(path.join(existing, 'catalog.json'), 'utf8'), '{"kept":true}')
+  writeCatalogAtomic(path.join(home, 'nested', 'deep', 'catalog.json'), '{"deep":true}', home)
+  assert.equal(fs.readFileSync(path.join(home, 'nested', 'deep', 'catalog.json'), 'utf8'), '{"deep":true}')
+  assert.deepEqual(fs.readdirSync(home).filter(name => name.includes('.tmp')), [])
 }))
 
 await test('a row that cannot be configured reports it instead of claiming a clean write', () => withTempDir('wizard-setting-failure', async root => {
@@ -259,6 +417,31 @@ await test('a stream that never ends still returns instead of holding the card',
   assert.equal(result.status, 'failed', JSON.stringify(result))
   assert.match(result.message, /timed out after 20ms/u)
   assert.equal(fs.existsSync(path.join(home, 'ops-tools.user.json')), false)
+}))
+
+await test('an unloaded wizard cancels the run in flight and writes nothing', () => withTempDir('wizard-unload', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  const store = settings()
+  // The stream ignores the abort signal and answers only after a macrotask: the run
+  // is already past the point of no return when the component unloads.
+  const slow = { calls: [], listProviders: () => [{ id: 'prov' }], async listModels() { return [{ id: 'model-a' }] },
+    stream(options) { this.calls.push(options); return (async function* () {
+      await new Promise(resolve => setTimeout(resolve, 10))
+      yield { type: 'text-delta', text: answer() }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    })() } }
+  // An unconfigured row: a run that got through would also write the setting.
+  const wizard = new WizardActions({ context: { get: () => undefined }, env: { DSH_HOME: home }, config: () => ({}),
+    llm: () => slow, tools: () => tools('webctl_tools', 'office_tools'), settings: () => store })
+  const pending = wizard.run({ provider: 'prov', model: 'model-a' })
+  await wizard.dispose()
+  const result = await pending
+  assert.equal(result.status, 'failed', JSON.stringify(result))
+  assert.match(result.message, /unloaded/u)
+  assert.equal(fs.existsSync(path.join(home, 'ops-tools.user.json')), false, 'the catalog is not written')
+  assert.equal(fs.existsSync(path.join(home, 'dsh-ops', 'wizard.json')), false, 'the route is not remembered')
+  assert.deepEqual(store.written, [], 'the row is not configured')
 }))
 
 await test('the host services are reached through context.get, not only through injected hooks', () => withTempDir('wizard-context', async root => {

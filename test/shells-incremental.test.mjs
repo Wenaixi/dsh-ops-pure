@@ -27,14 +27,14 @@ await test('unrelated attach and disposal preserve existing Bash definitions and
   try {
     const old = []
     for(let i=0;i<12;i++) old.push(await mint('old-'+i))
-    const before = old.map(a => tools.get('ops_bash', a))
+    const before = old.map(a => tools.get('bash', a))
     let changes = 0; const off = ctx.on('tools/change', () => { changes++ })
     const added = await mint('new')
-    assert.deepEqual(old.map(a => tools.get('ops_bash', a)), before)
+    assert.deepEqual(old.map(a => tools.get('bash', a)), before)
     assert.equal(changes, 1, 'only the new Bash registration changes')
     await ctx.serial('agent/disposed', {agent:added})
     assert.equal(changes, 2, 'only the departed Bash registration changes')
-    old.forEach((a,i) => assert.equal(tools.get('ops_bash',a),before[i]))
+    old.forEach((a,i) => assert.equal(tools.get('bash',a),before[i]))
     off()
   } finally { await shutdown(ctx) }
 })
@@ -42,19 +42,19 @@ await test('authority transitions preserve siblings and masks on restricted desc
   const {ctx,tools,mint} = await setup()
   try {
     const parent=await mint('parent'), child=await mint('child',parent,'read-only'), sibling=await mint('sibling')
-    const stable=tools.get('ops_bash',sibling)
-    assert.equal(tools.get('ops_bash',child), undefined, 'restricted child cannot inherit parent Bash without sandbox')
+    const stable=tools.get('bash',sibling)
+    assert.equal(tools.get('bash',child), undefined, 'restricted child cannot inherit parent Bash without sandbox')
     parent.session.mode='read-only'
     await ctx.serial('session/event',parent.session,{type:'sandbox/mode'})
     await flush()
-    assert.equal(tools.get('ops_bash',parent),undefined)
-    assert.equal(tools.get('ops_bash',sibling),stable)
+    assert.equal(tools.get('bash',parent),undefined)
+    assert.equal(tools.get('bash',sibling),stable)
     parent.session.mode='danger-full-access'
     await ctx.serial('session/event',parent.session,{type:'sandbox/mode'})
     await flush()
-    assert.ok(tools.get('ops_bash',parent))
-    assert.equal(tools.get('ops_bash',child),undefined)
-    assert.equal(tools.get('ops_bash',sibling),stable)
+    assert.ok(tools.get('bash',parent))
+    assert.equal(tools.get('bash',child),undefined)
+    assert.equal(tools.get('bash',sibling),stable)
   } finally {await shutdown(ctx)}
 })
 report('shells-incremental')

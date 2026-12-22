@@ -62,7 +62,7 @@ await test('measure PTC enhancement separately from the existing file/shell decl
     for (const [, agent] of agents) await ctx.serial('agent/created', { agent })
     const pure = agents.find(([mode]) => mode === 'ptc')[1]
     const deadline = Date.now() + 5000
-    while (!lookupOf(ctx.get('tools'), 'ops_load_sdk', pure)) {
+    while (!lookupOf(ctx.get('tools'), 'load_sdk', pure)) {
       if (Date.now() > deadline) throw new Error('PTC declarations did not become available')
       await new Promise(resolve => setTimeout(resolve, 10))
     }
@@ -72,7 +72,7 @@ await test('measure PTC enhancement separately from the existing file/shell decl
     const ptcStep = await prepareStep(ctx, pure)
     try {
       assert.ok(ptcStep.assembly.sections.some(section => section.text.includes('OPS APIs return typed Outcome values.')))
-      assert.ok(ptcStep.assembly.sections.some(section => section.name === 'tools:sdk' && section.text.includes('ops_read_files')),
+      assert.ok(ptcStep.assembly.sections.some(section => section.name === 'tools:sdk' && section.text.includes('read_files')),
         'authoritative PTC assembly retains the admitted SDK')
     } finally { ptcStep.dispose() }
     const deltas = agents.map(([mode]) => {

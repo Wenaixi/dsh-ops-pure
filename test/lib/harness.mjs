@@ -16,15 +16,20 @@
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tryResolveWorker } from '../../lib/execution/runtime.js'
+import { pinnedBashExecutable } from '../../lib/shells/pinned.js'
 import { fixtureOwnerSid } from './fixture-owner.mjs'
 import { isInside } from './test-roots.mjs'
 
 /** The repository root, resolved from this file (`test/lib/`). */
 export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+/** The shipped package name: bundle row ids and profile bundle lists use it verbatim. */
+export const PACKAGE_NAME = JSON.parse(readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8')).name
 
 // Compilers/packers need parallel-load headroom, still below CI's 300s suite watchdog.
 export const CPU_PROCESS_TIMEOUT_MS = 120_000
@@ -75,7 +80,10 @@ export function canonical(file) {
 }
 
 let failures = 0
+let skips = 0
 const names = []
+/** Whether the check currently running recorded a skip through {@link skipCheck}. */
+let skippedInBody = false
 
 /**
  * Run one named check.
@@ -85,9 +93,11 @@ const names = []
  */
 export async function test(name, body) {
   names.push(name)
+  skippedInBody = false
   try {
     await body()
-    console.log(`  ok   ${name}`)
+    // A body that only skipped did not pass: skipCheck already printed why.
+    if (!skippedInBody) console.log(`  ok   ${name}`)
   } catch (error) {
     failures += 1
     console.error(`  FAIL ${name}\n       ${String(error?.stack ?? error).split('\n').join('\n       ')}`)
@@ -172,6 +182,29 @@ export async function waitFor(condition, { timeoutMs = 30_000, intervalMs = 50, 
 export const tick = () => new Promise((resolve) => setImmediate(resolve))
 
 /**
+ * Prove that a forbidden state does not appear during a bounded window.
+ *
+ * A sleep followed by one assertion only samples the state once: work that lands
+ * after the sleep reads as "never happened". This polls until the deadline and
+ * fails the moment the state appears, so the window is continuous observation
+ * instead of a single blind spot.
+ * @param {() => boolean | Promise<boolean>} condition - the forbidden state.
+ * @param {object} [options] - observation inputs.
+ * @param {number} [options.timeoutMs] - how long to keep proving its absence.
+ * @param {number} [options.intervalMs] - how long to wait between proofs.
+ * @param {string} [options.what] - what must stay absent, for the error.
+ * @returns {Promise<void>} resolves once the window elapsed without the state.
+ */
+export async function waitAbsent(condition, { timeoutMs = 800, intervalMs = 20, what = 'forbidden state' } = {}) {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    if (await condition()) throw new Error(`${what} appeared within ${timeoutMs} ms; it must not happen at all`)
+    if (Date.now() >= deadline) return
+    await wait(intervalMs)
+  }
+}
+
+/**
  * The exit code `test/run.mjs` reads as "this suite skipped itself on purpose".
  *
  * A skip is explicitly NOT a pass: the runner counts it apart from the suites
@@ -190,11 +223,94 @@ export const SUITE_SKIPPED_EXIT = 77
  * mistaken for "everything passed".
  * @param {string} label - the suite label used in the summary line.
  * @param {string} reason - why this suite cannot run in this environment.
+ * @param {string} [code] - a short reason code the release gate matches against
+ *   its per-platform allowlist; an unclassified skip outside that allowlist is a
+ *   gate failure.
  * @returns {never} does not return.
  */
-export function skipSuite(label, reason) {
-  console.log(`\ndsh-ops ${label}: skipped (${reason})`)
+export function skipSuite(label, reason, code = 'unclassified') {
+  // A skip after a red check must not launder it: the runner counts exit 77 as
+  // "skipped", which would hide the failure that already happened.
+  if (failures > 0) {
+    console.error(`dsh-ops ${label}: skip requested after ${failures} failed check(s); reporting failure instead (${reason})`)
+    process.exit(1)
+  }
+  if (names.length > 0) {
+    console.error(`dsh-ops ${label}: WARNING skipping after ${names.length} check(s) already ran; the suite is counted as skipped, not passed (${reason})`)
+  }
+  // The bracketed code is the machine-readable half: the runner forwards it to
+  // the release gate, which allows a skip only for a matching (suite, code) pair.
+  console.log(`\ndsh-ops ${label}: skipped (${reason}) [code: ${code}]`)
   process.exit(SUITE_SKIPPED_EXIT)
+}
+
+/**
+ * Resolve the native PTC worker at suite load, or skip the whole suite visibly.
+ *
+ * A checkout without a built worker cannot exercise the suites that mount the
+ * PTC, discovery or resident file components; running them would report every
+ * check as a failure and blur "this machine has no runtime" with a regression.
+ * `DSH_OPS_REQUIRE_RUNTIME=1` rethrows instead, so an integration gate that
+ * claims the runtime exists still fails.
+ * @param {string} label - the suite label used in the summary.
+ * @returns {string} the resolved worker executable.
+ */
+export function workerOrSkip(label) {
+  const attempt = tryResolveWorker()
+  if (attempt.ok) return attempt.file
+  if (process.env.DSH_OPS_REQUIRE_RUNTIME === '1') throw new Error(attempt.reason)
+  skipSuite(label, attempt.reason.split('\n')[0], 'runtime')
+}
+
+/**
+ * Resolve the pinned Windows Bash payload at suite load, or skip the suite.
+ *
+ * The legacy MSYS suites cannot answer without the pinned payload. On a host
+ * that has no payload this is an environment fact, not a regression, so the
+ * suite skips (the same policy as {@link workerOrSkip}); requiring the runtime
+ * turns it back into a failure.
+ * @param {string} label - the suite label used in the summary.
+ * @returns {string} the pinned Bash executable.
+ */
+export function bashOrSkip(label) {
+  try {
+    return pinnedBashExecutable({ file: process.env.DSH_OPS_TEST_BASH })
+  } catch (error) {
+    if (process.env.DSH_OPS_REQUIRE_RUNTIME === '1') throw error
+    skipSuite(label, String(error?.message ?? error).split('\n')[0], 'runtime')
+  }
+}
+
+/**
+ * Record one check this host cannot exercise, without pretending it passed.
+ *
+ * A suite that lacks an optional tool prints why and moves on; the tally keeps
+ * that apart from both a pass and a failure, and {@link report} prints it. Under
+ * `DSH_OPS_REQUIRE_RUNTIME=1` the same policy as a whole-suite skip applies: an
+ * unexercised check is a failure, because the caller has declared the runtime
+ * required and a green gate must not hide the gap.
+ *
+ * A check written for one platform is different from a missing runtime: on
+ * another platform it can never run, whatever is installed. Passing the
+ * platforms it is written for keeps it a visible skip there, while the same
+ * check still fails under `DSH_OPS_REQUIRE_RUNTIME=1` on a platform it was
+ * supposed to exercise.
+ * @param {string} name - the check name.
+ * @param {string} reason - why it cannot run here.
+ * @param {readonly string[]} [platforms] - the platforms this check is written
+ *   for; omitted means every platform, which keeps the strict behaviour.
+ * @returns {void}
+ */
+export function skipCheck(name, reason, platforms) {
+  skippedInBody = true
+  const inapplicable = platforms !== undefined && !platforms.includes(process.platform)
+  if (process.env.DSH_OPS_REQUIRE_RUNTIME === '1' && !inapplicable) {
+    failures += 1
+    console.error(`  FAIL ${name}\n       skipped (${reason}) while DSH_OPS_REQUIRE_RUNTIME=1`)
+    return
+  }
+  skips += 1
+  console.log(`  skip ${name} (${reason})`)
 }
 
 /**
@@ -208,10 +324,16 @@ export function skipSuite(label, reason) {
  * @returns {void}
  */
 export function report(label) {
+  const skipNote = skips === 0 ? '' : `, ${skips} check(s) skipped`
+  // A suite where every check skipped executed nothing: saying "all passed"
+  // would turn the skip tally back into a green claim.
+  const allSkipped = names.length > 0 && failures === 0 && skips === names.length
   console.log(
-    failures === 0
-      ? `\ndsh-ops ${label}: all ${names.length} checks passed`
-      : `\ndsh-ops ${label}: ${failures} of ${names.length} check(s) failed`,
+    allSkipped
+      ? `\ndsh-ops ${label}: 0 of ${names.length} checks executed (${skips} skipped)`
+      : failures === 0
+        ? `\ndsh-ops ${label}: all ${names.length} checks passed${skipNote}`
+        : `\ndsh-ops ${label}: ${failures} of ${names.length} check(s) failed${skipNote}`,
   )
   process.exitCode = failures === 0 ? 0 : 1
   process.once('beforeExit', () => process.exit(failures === 0 ? 0 : 1))

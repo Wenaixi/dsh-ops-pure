@@ -1,49 +1,33 @@
 # Roadmap
 
-中文：[路线图](路线图.md)。
+中文：[路线图](路线图.md).
 
-> Directional, not a schedule or a commitment. Priorities can change with
-> upstream DSH releases and community feedback. Shipped work is recorded in
-> [CHANGELOG.md](CHANGELOG.md).
+This page covers only the pure release line (the main package `@wenaixi/dsh-ops-pure`
+and its bare variant `dsh-ops-pure`). Version numbers restart at `0.1.0`; see
+[CHANGELOG.md](CHANGELOG.md). The upstream `dsh-ops` 0.3 line and 0.4 candidate
+narrative are upstream history, not this package's release state; check the upstream
+repository for its direction.
+
+Directional, not a schedule or a commitment. Priorities can change with upstream DSH
+releases and community feedback.
 
 ## Shipped
 
-- **0.3.0** — native Rust file tools and confined PTC batching (Windows x64).
-- **0.3.1** — cross-platform: Windows x64, Linux x64 and macOS Apple Silicon
-  (`darwin-arm64`). See [linux-build.md](linux-build.md) and
-  [macos.md](macos.md).
-
-## 0.4.0 candidate
-
-Separate Native/PTC projections, scoped discovery, bounded CSV/TSV, DOCX and restricted PDF readers, runtime/settings changes and strict TypeScript source are implemented. This is not a release announcement: final evidence must satisfy the approved OPS 0.3.x BM-01 threshold and file/discovery BM-03 budget, while separately reporting the official comparison and full Bash-inclusive startup total. See [candidate status and format limits](release-0.4.0.md).
-
-- macOS Intel (`darwin-x64`) on macOS 13+ is implemented and in review; macOS 12's
-  `CLONE_ACL` fallback remains a separate follow-up. See [macOS](macos.md).
+- 0.1.0 — the first pure-line release: both npm names ship the same content, tools
+  register under their bare names, and the plugin accepts the whole DSH 0.3 line.
+  Details are in the changelog.
 
 ## Later
 
-### Platform coverage
-
-- Windows ARM64 and Linux ARM64 targets.
-- macOS 12 (`CLONE_ACL` fallback for Intel and arm64) after the macOS 13+ support lands.
-
-### Tool surface (progressive disclosure)
-
-- Broader document-format coverage beyond the bounded 0.4.0 DOCX/PDF subsets.
-- Web search and crawl4ai-style HTML-to-Markdown tools.
-- More PTC tools and bounded result projections.
-
-### Documentation
-
-- Keep the English/Chinese doc pairs in sync; expand the troubleshooting and
-  Windows verification notes.
-
-### Ecosystem
-
-- Track upstream DSH releases (currently `0.2.0-rc.2`) and adapt the plugin
-  APIs promptly.
+- Platform coverage: Windows ARM64 and Linux ARM64; macOS Intel and older macOS
+  fallbacks as host support allows.
+- Tool surface: document formats beyond the bounded DOCX/PDF subsets; web search,
+  HTML-to-Markdown, more PTC tools and bounded result projections.
+- Documentation: keep the English/Chinese pairs in sync and expand the
+  troubleshooting and Windows verification notes.
+- Ecosystem: track upstream DSH releases and adapt the plugin APIs promptly.
 
 ## How to influence it
 
-Open an issue describing the use case. See
-[贡献指南.md](贡献指南.md) for the contribution workflow.
+Open an issue describing the use case. See [贡献指南.md](贡献指南.md) for the
+contribution workflow.

@@ -108,7 +108,7 @@ await test("a Bash job does not invent a tool call when either host identity is 
   }
 });
 
-await test("real LocalJobs and ops_bash lifecycle records retain root and sub-call identity", () => withTempDir("panel-real-jobs", async root => {
+await test("real LocalJobs and bash lifecycle records retain root and sub-call identity", () => withTempDir("panel-real-jobs", async root => {
   const workspace = path.join(root, "workspace"); fs.mkdirSync(workspace);
   const home = path.join(root, "collector-home");
   const configuredBash = process.env.DSH_OPS_TEST_BASH ? { bashPath: process.env.DSH_OPS_TEST_BASH } : { allowSystemShellFallback: true };
@@ -135,7 +135,7 @@ await test("real LocalJobs and ops_bash lifecycle records retain root and sub-ca
     await ctx.plugin(inner => inner.provide("agents", { get: id => id === agent.id ? agent : undefined }));
     await ctx.plugin(LocalJobs, {});
     await ctx.plugin(inner => { jobs = inner.get("jobs"); jobs.attachController("panel-real-jobs"); });
-    await waitFor(() => ctx.get("tools").get(BASH_TOOL, agent)?.parameters.properties.run_in_background !== undefined, { what: "real jobs-enabled ops_bash" });
+    await waitFor(() => ctx.get("tools").get(BASH_TOOL, agent)?.parameters.properties.run_in_background !== undefined, { what: "real jobs-enabled bash" });
     const native = await executeCall(ctx, { name: BASH_TOOL, callId: "panel-native-root", agent, signal: AbortSignal.timeout(20000),
       arguments: { command: "printf REAL_NATIVE_PANEL", description: "Run the real native panel job", run_in_background: true } });
     assert.equal(native.isError, false, JSON.stringify(native)); assert.equal(native.value.kind, "background", JSON.stringify(native));

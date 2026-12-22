@@ -1,6 +1,7 @@
+import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { outcomeSchema } from '../lib/projections/ptc/schema.js'
-import { acquire } from '../lib/publication/registrar.js'
+import { acquire, publicationScopeCount } from '../lib/publication/registrar.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, executeCall } from './lib/executor.mjs'
 import { countDefinitionReads, definitionsOf, executableOf, lookupOf } from './lib/tools-service.mjs'
@@ -42,6 +43,25 @@ const effectLabels = metas => metas.flatMap(meta => [meta.label, ...effectLabels
 const liveEffects = (ctx, label) => effectLabels(ctx.fiber.getEffects()).filter(candidate => candidate === label).length
 /** How many definitions of one name a scope can see: a leaked publication adds one. */
 const definitionsNamed = (tools, view, tool) => definitionsOf(tools, view).filter(candidate => candidate.name === tool).length
+
+// #13: an empty scope table is not harmless. `roots` holds it strongly, and it
+// keys every entry of one agent scope together with its owner Context, so the
+// whole agent tree stays reachable until the table itself is dropped.
+await test('the last close of a scope releases its table', async () => {
+  const { ctx } = await bootHost()
+  try {
+    const a = agentScope(ctx, 'scope-release')
+    const first = await acquire(a.ctx, a, name + '_scope_one', canonical)
+    const second = await acquire(a.ctx, a, name + '_scope_two', canonical)
+    first.grant(grant(a, 'one'))
+    second.grant(grant(a, 'two'))
+    assert.equal(publicationScopeCount(ctx), 1, 'one live scope table')
+    first.dispose()
+    assert.equal(publicationScopeCount(ctx), 1, 'a sibling publication still needs the table')
+    second.dispose()
+    assert.equal(publicationScopeCount(ctx), 0, 'the empty table must not outlive its last publication')
+  } finally { await shutdown(ctx) }
+})
 
 await test('shared canonical generation merges consumers and isolates exact agents', async () => {
   const { ctx, tools } = await bootHost()
@@ -673,6 +693,76 @@ await test('real membership change invalidates shared old steps without side eff
     assert.equal(effects, 1)
     lease.dispose()
   } finally { steps.forEach(step => step.dispose()); await shutdown(ctx) }
+})
+
+await test('a failed acquire leaves no empty scope table', async () => {
+  const ctx = new Context(); ctx.logger.level = 0
+  try {
+    ctx.provide('tools', { register: () => () => {} })
+    await assert.rejects(acquire(ctx, undefined, 'f04_bad', canonical), /neither the alpha\.3 registry/)
+    assert.equal(publicationScopeCount(ctx), 0, 'a rejected dialect check must not retain the attempted scope table')
+  } finally { await ctx.fiber.dispose() }
+})
+
+await test('canonical conflicts and inherited leases do not retain an attempted scope table', async () => {
+  const { ctx } = await bootHost()
+  try {
+    const a = agentScope(ctx, 'f04-conflict')
+    const first = await acquire(a.ctx, a, 'f04_conflict', canonical)
+    await assert.rejects(acquire(a.ctx, a, 'f04_conflict', { ...canonical }), /Conflicting canonical publication definition/)
+    assert.equal(publicationScopeCount(ctx), 1, 'a conflicting acquire adds no table')
+    const child = agentScope(ctx, 'f04-child', a)
+    const inherited = await acquire(child.ctx, child, 'f04_conflict', canonical)
+    assert.equal(publicationScopeCount(ctx), 1, 'an inherited lease creates no child table')
+    inherited.dispose()
+    assert.equal(publicationScopeCount(ctx), 1)
+    first.dispose()
+    assert.equal(publicationScopeCount(ctx), 0)
+  } finally { await shutdown(ctx) }
+})
+
+await test('a revoke re-entering a busy refresh does not leave a stale conditional registration', async () => {
+  const ctx = new Context(); ctx.logger.level = 0
+  try {
+    const state = { includeCalls: 0, included: new Set(), failOnIncludeCall: 2 }
+    let revokeFirst, revokeFirstArmed = false
+    const tools = {
+      registered(name, scope) {
+        for (const registry of state.included) {
+          const found = registry.get(name, scope)
+          if (found !== undefined) return found
+        }
+        return undefined
+      },
+      registrations: { getAll(scope) { return [...state.included].flatMap(registry => registry.getAll(scope)) } },
+      getAll(scope) { return [...state.included].flatMap(registry => registry.getAll(scope)) },
+      get(name, scope) { return tools.registered(name, scope) },
+      register() { return () => {} },
+      include(registry) {
+        const call = ++state.includeCalls
+        if (call === state.failOnIncludeCall) throw new Error('injected one-shot include failure')
+        state.included.add(registry)
+        ctx.emit('tools/change')
+        return () => { state.included.delete(registry) }
+      },
+    }
+    ctx.provide('tools', tools)
+    ctx.on('tools/change', () => {
+      if (revokeFirstArmed) { revokeFirstArmed = false; revokeFirst() }
+    })
+    const lease = await acquire(ctx, undefined, 'c06_fixture', canonical)
+    revokeFirst = lease.grant(grant({ id: 'c06-a' }, 'a'))
+    assert.equal(tools.registered('c06_fixture')?.name, 'c06_fixture')
+    let failed
+    try { lease.grant(grant({ id: 'c06-b' }, 'b')) } catch (error) { failed = error }
+    assert.notEqual(failed, undefined, 'the second include fails once')
+    assert.equal(tools.registered('c06_fixture'), undefined, 'the failed rotation leaves the old grant without a registration')
+    revokeFirstArmed = true
+    ctx.emit('tools/change')
+    assert.equal(state.included.size, 0, 'the re-entrant revoke withdraws the last conditional registration immediately')
+    assert.equal(tools.registered('c06_fixture'), undefined, 'no registered-but-unadmitted definition remains')
+    lease.dispose()
+  } finally { await ctx.fiber.dispose() }
 })
 
 report('publication-registrar')

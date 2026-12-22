@@ -13,7 +13,7 @@ import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { assert, test, report, withTempDir, waitFor } from './lib/harness.mjs'
-import { definitionsOf, lookupOf } from './lib/tools-service.mjs'
+import { definitionsOf, isOwnedToolName, lookupOf } from './lib/tools-service.mjs'
 process.env.DSH_OPS_LEGACY_ROWS = '1'
 requireWorker('mode-contract-audit')
 const official = ['read', 'glob', 'grep', 'edit', 'read_image']
@@ -44,7 +44,7 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
       agents.push(agent); await ctx.serial('agent/created', { agent })
       // Each row publishes a different anchor: native files, the typed loader, the
       // typed directory. Waiting for the wrong one would assert on a half-built surface.
-      const anchor = mode === 'standard' ? 'ops_glob' : mode === 'ops-ptc' ? 'ops_discover_tool' : 'ops_load_sdk'
+      const anchor = mode === 'standard' ? 'glob' : mode === 'ops-ptc' ? 'discover_tool' : 'load_sdk'
       if (component) await waitFor(() => lookupOf(ctx.tools, anchor, agent))
       const capture = async stage => {
         const step = await prepareStep(ctx, agent)
@@ -58,7 +58,7 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
           assert.doesNotMatch(text, /runtimeVersion|OPS batch-call guidance/u, 'unqueried version and disabled teaching add no text')
           if (mode === 'standard') {
             for (const name of ['read', 'glob', 'grep']) assert.equal(direct.includes(name), false)
-            for (const name of ['ops_inspect_local_file', 'ops_glob', 'ops_grep', 'edit', 'read_image']) assert.ok(direct.includes(name), name)
+            for (const name of ['inspect_local_file', 'glob', 'grep', 'edit', 'read_image']) assert.ok(direct.includes(name), name)
           } else {
             assert.deepEqual(direct, ['run_code'])
             if (!component) {
@@ -71,14 +71,14 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
               // inspect; and because the consumer mounts no replacement controller
               // for typed discovery (src/consumer/mount.ts skips it), the official
               // trio deliberately stays visible rather than being replaced.
-              for (const name of ['ops_discover_tool', 'ops_tool_info']) {
+              for (const name of ['discover_tool', 'tool_info']) {
                 assert.ok(admitted.includes(name), name + ' is admitted')
                 assert.ok(sdk.includes(name + ':'), name + ' is declared')
               }
-              assert.equal(admitted.includes('ops_load_sdk'), false, 'the directory row publishes no typed loader')
-              assert.equal(sdk.includes('ops_load_sdk:'), false, 'no loader declaration either')
-              assert.equal(admitted.includes('ops_inspect_local_file'), false, 'no resident surface in the directory first round')
-              assert.equal(sdk.includes('ops_inspect_local_file:'), false)
+              assert.equal(admitted.includes('load_sdk'), false, 'the directory row publishes no typed loader')
+              assert.equal(sdk.includes('load_sdk:'), false, 'no loader declaration either')
+              assert.equal(admitted.includes('inspect_local_file'), false, 'no resident surface in the directory first round')
+              assert.equal(sdk.includes('inspect_local_file:'), false)
               for (const name of official) assert.ok(admitted.includes(name), name + ' stays: typed discovery mounts no replacement')
               for (const name of ['edit', 'read_image']) assert.ok(admitted.includes(name), name + ' stays')
             } else {
@@ -89,7 +89,7 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
                 assert.doesNotMatch(sdk, new RegExp('(?:^|\\n)\\s*' + name + ':', 'u'), `${name} must leave the SDK`)
               }
               for (const name of ['edit', 'read_image']) assert.ok(admitted.includes(name), `${name} stays`)
-              assert.ok(sdk.includes('ops_inspect_local_file:'))
+              assert.ok(sdk.includes('inspect_local_file:'))
             }
           }
           return { direct, admitted, sdk }
@@ -104,26 +104,26 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
         if (mode === 'ops-ptc') {
           // One exact selection must mount only on the next model step: the current
           // run_code snapshot is frozen for the whole program.
-          const selected = await run("const receipt = await tools.ops_discover_tool({query:'id:stat'}); return {receipt, early: typeof tools.ops_stat}")
+          const selected = await run("const receipt = await tools.discover_tool({query:'id:stat'}); return {receipt, early: typeof tools.stat}")
           assert.equal(selected.receipt.status, 'completed', JSON.stringify(selected))
           assert.equal(selected.early, 'undefined', 'a selected tool mounts on the next model step')
           await ctx.serial('session/event', agent.session, { type: 'step/end' })
           const next = await capture('selected')
-          assert.ok(next.admitted.includes('ops_stat'), 'the exact selection is admitted next step')
-          assert.ok(next.sdk.includes('ops_stat:'), 'the exact selection is declared next step')
-          const value = await run("return { stat: await tools.ops_stat({path:'note.txt'}), load: typeof tools.ops_load_sdk }")
+          assert.ok(next.admitted.includes('stat'), 'the exact selection is admitted next step')
+          assert.ok(next.sdk.includes('stat:'), 'the exact selection is declared next step')
+          const value = await run("return { stat: await tools.stat({path:'note.txt'}), load: typeof tools.load_sdk }")
           assert.equal(value.stat.status, 'completed', JSON.stringify(value))
           // The directory publishes no loader, so the loader binding never exists.
           assert.equal(value.load, 'undefined', 'the directory row publishes no loader binding')
         } else {
-          const loaded = await run("return await tools.ops_load_sdk({tools:['glob','grep','read_files']});")
+          const loaded = await run("return await tools.load_sdk({tools:['glob','grep','read_files']});")
           assert.equal(loaded.status, 'completed')
           await ctx.serial('session/event', agent.session, { type: 'step/end' })
           const next = await capture('loaded')
-          assert.ok(next.admitted.includes('ops_glob')); assert.ok(next.sdk.includes('ops_glob:'))
+          assert.ok(next.admitted.includes('glob')); assert.ok(next.sdk.includes('glob:'))
           assert.match(next.sdk, /paths \(default\): string\[\]/u)
           assert.match(next.sdk, /files_with_matches: \{path\}\[\]/u)
-          const value = await run("const kind = typeof tools.glob; return {kind, ops: await tools.ops_glob({pattern:['*.txt'],outputMode:'paths'})};")
+          const value = await run("const kind = typeof tools.glob; return {kind, ops: await tools.glob({pattern:['*.txt'],outputMode:'paths'})};")
           assert.equal(value.kind, 'undefined', 'the replaced official glob binding is gone from the SDK')
           assert.equal(value.ops.status, 'completed')
           assert.ok(value.ops.data.items.some(file => file.endsWith('note.txt')))
@@ -139,7 +139,7 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
         const step = await prepareStep(ctx, agent)
         try {
           const admitted = definitionsOf(ctx.tools, agent, step.toolSet).map(tool => tool.name)
-          assert.equal(admitted.some(name => name.startsWith('ops_')), false)
+          assert.equal(admitted.some(isOwnedToolName), false)
           for (const name of official) assert.ok(admitted.includes(name))
         } finally { step.dispose() }
       }

@@ -289,6 +289,13 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
       })
     }
     ownership = await ownScopes(ctx, 'discovery', refresh, gate.allows)
+    // The row above is already in the family table. If this fiber entered
+    // UNLOADING during that await, every later registration throws
+    // INACTIVE_EFFECT and no disposer would ever reach the row: bind its
+    // lifecycle first, and a failed registration disposes it here.
+    try {
+      ctx.effect(() => async () => { stopped = true; await Promise.allSettled([...entries.keys()].map(detach)); ownership?.dispose() }, 'dsh-ops: discovery lifecycle')
+    } catch (error) { ownership?.dispose(); throw error }
     ctx.on('agent/created', async ({ agent }) => { await attach(agent) })
     ctx.on('agent/disposed', async ({ agent }) => { retired.add(agent); await detach(agent) })
     ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
@@ -339,7 +346,6 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
       const policy = renderToolingPolicy({ published, hosted: callable, shellComponent: false, extraGuidance: gate.extraGuidanceOwner?.(agent) ? '' : gate.extraGuidance })
       return [policy, directory].filter(Boolean).join('\n\n')
     } }), 'dsh-ops: discovered capability guidance')
-    ctx.effect(() => async () => { stopped = true; await Promise.allSettled([...entries.keys()].map(detach)); ownership?.dispose() }, 'dsh-ops: discovery lifecycle')
     ownership.refresh()
     await Promise.all((ctx.get('agents')?.list() ?? []).map(attach))
   })

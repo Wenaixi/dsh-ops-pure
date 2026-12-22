@@ -44,9 +44,16 @@ function lifetime(owner: Context, agent: Agent, cleanup: PromptDisposer): Prompt
     active = false
     try { cleanup() } finally { stopOwner?.(); stopAgent?.() }
   }
-  // Either the registering plugin or the target agent can end the contribution.
-  stopOwner = owner.effect(() => stop)
-  stopAgent = agent.ctx.effect(() => stop)
+  // 两侧 effect 任一步抛错（如 INACTIVE_EFFECT）都必须回滚已登记的副作用与另一侧 effect，
+  // 否则注册报失败却留下可见 section/tail；清理自身的错误不能覆盖原始注册错误。
+  try {
+    // Either the registering plugin or the target agent can end the contribution.
+    stopOwner = owner.effect(() => stop)
+    stopAgent = agent.ctx.effect(() => stop)
+  } catch (error) {
+    try { stop() } catch { /* 保留原始注册错误 */ }
+    throw error
+  }
   return stop
 }
 /** Add an exact-agent literal section without shadowing another producer's section names. */
@@ -138,12 +145,18 @@ export function registerStepTailProvider(owner: Context, agent: Agent, options: 
   const state = stateFor(agent)
   if (state.tails.has(options.id)) throw new Error(`Duplicate step-tail provider id: ${options.id}`)
   const entry: TailEntry = { options: Object.freeze({ ...options }), active: true, lifetime: new AbortController() }
-  state.tails.set(options.id, entry)
-  state.stopTail ??= agent.ctx.on('agent/pre-step', async (payload, next) => {
-    const decision = await next()
-    if (payload.agent !== agent) return decision
-    return appendTails(state, payload, decision)
-  })
+  // 监听器安装本身也可能因失活 context 抛错；此时尚未进入 lifetime，必须自行撤回刚写入的条目。
+  try {
+    state.tails.set(options.id, entry)
+    state.stopTail ??= agent.ctx.on('agent/pre-step', async (payload, next) => {
+      const decision = await next()
+      if (payload.agent !== agent) return decision
+      return appendTails(state, payload, decision)
+    })
+  } catch (error) {
+    state.tails.delete(options.id)
+    throw error
+  }
   return lifetime(owner, agent, () => {
     entry.active = false
     entry.lifetime.abort()

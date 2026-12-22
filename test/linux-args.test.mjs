@@ -18,7 +18,7 @@
  *   whoever unifies them has to update this suite deliberately.
  * - `multiline` means per-line anchors, not cross-line matching (report L6):
  *   `^beta$` matches, `alpha\nbeta` does not.
- * - `ops_glob` `details` timestamps are real epoch milliseconds and
+ * - `glob` `details` timestamps are real epoch milliseconds and
  *   `sort: "modified"` orders by them, newest first, with equal timestamps left
  *   in the walk's path order (#236); and an update lock leaves nothing behind —
  *   not after a published write, not after a refusal (#319).
@@ -297,7 +297,7 @@ await test('bounded hostile input stays bounded: a huge grep pattern and a 128 K
 })
 
 await test('the update lock file is invisible to a walk, a grep and a replace plan', async () => {
-  // `ops_replace` serialises writers on a stable sidecar beside the target
+  // `replace` serialises writers on a stable sidecar beside the target
   // (`.dsh-ops-update-<sha256 of the name>.lock`, never the target itself), so that artifact has to
   // stay out of every selection the file tools make: a directory-wide `replace` must not rewrite it
   // and a `glob` must not report it as a result. The walker's hidden-component rule is what keeps it
@@ -350,10 +350,10 @@ await test('glob details report a real mtime, and sort:modified orders by it rat
       assert.equal(typeof item.modified, 'number', `modified must be a number: ${JSON.stringify(item)}`)
       assert.ok(item.modified > 1_000_000_000_000, `${name}: modified must be epoch milliseconds, got ${item.modified}`)
       assert.ok(Math.abs(item.modified - stamped) < 1, `${name}: modified ${item.modified} must be the path mtime ${stamped}`)
-      // The unit and the instant are the ones ops_stat reports, so the two tools
+      // The unit and the instant are the ones stat reports, so the two tools
       // can be compared directly instead of being assumed to agree.
       const stat = envelopeOf(await callTool('stat', { path: item.path }, { root: workspace }), assert)
-      assert.equal(item.modified, stat.modifiedMs, `${name}: ops_glob.modified must equal ops_stat.modifiedMs`)
+      assert.equal(item.modified, stat.modifiedMs, `${name}: glob.modified must equal stat.modifiedMs`)
     }
 
     // A symlink to a file is not a candidate at all — the walker refuses links

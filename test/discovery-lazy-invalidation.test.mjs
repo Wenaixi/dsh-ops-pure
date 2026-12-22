@@ -4,7 +4,7 @@ import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import * as discoveryModule from '../lib/discovery/index.js'
 import * as ptcModule from '../lib/ptc/index.js'
 import { isPresentationProbe } from '../lib/presentation.js'
-import { assert, test, report, wait, withTempDir } from './lib/harness.mjs'
+import { assert, test, report, waitAbsent, withTempDir } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
@@ -71,10 +71,10 @@ await test('unattributed tools/change probes one session, not every live session
       return agent
     }
 
-    // Create 8 live sessions
+    // Create 8 live sessions. `agent/created` awaits each entry's ready work, so
+    // there is nothing left to settle before the counts are reset.
     const live = []
     for (let i = 0; i < 8; i++) live.push(await create(`live-${i}`))
-    await wait(300)
 
     const countFor = agent => counts.get(agent) ?? 0
     const totalProbes = () => [...counts.values()].reduce((a, b) => a + b, 0)
@@ -84,39 +84,31 @@ await test('unattributed tools/change probes one session, not every live session
 
     // Simulate an unattributed tools/change (official host sends no payload)
     await ctx.serial('tools/change', {})
-    await wait(400)
 
     // After the fix: only one representative session should be probed, not all 8.
     // The fresh session (if any) is not part of this test; we only measure the
-    // re-probe cost on the 8 existing live sessions.
-    const liveProbes = live.reduce((sum, agent) => sum + countFor(agent), 0)
-    const probed = live.filter(agent => countFor(agent) > 0).length
-    const total = totalProbes()
-
-    console.log(`[lazy-invalidation] live=8 liveProbes=${liveProbes} probedSessions=${probed} totalProbes=${total}`)
-
+    // re-probe cost on the 8 existing live sessions. The invalidation work is
+    // asynchronous, so the whole bounded window is observed: a single sleep would
+    // sample once and read late work as "never happened".
     // Before the fix every live session was re-probed (probedSessions = 8). In a PTC
     // deployment discovery answers from the PTC surface claim instead of probing at
     // all, so the bound is zero here and is never the number of live sessions.
-    assert.equal(probed, 0, `an unattributed change must not scale with live sessions (probed ${probed} of 8)`)
-    assert.equal(total, liveProbes, 'no session outside the live set may be probed')
+    await waitAbsent(() => totalProbes() > 0, { what: 'a session probe after an unattributed tools/change' })
+    console.log(`[lazy-invalidation] live=8 probedSessions=${live.filter(agent => countFor(agent) > 0).length} totalProbes=${totalProbes()}`)
 
     // Verify that a second unattributed change also probes only once
     counts.clear()
     await ctx.serial('tools/change', {})
-    await wait(400)
-    const secondProbes = live.filter(agent => countFor(agent) > 0).length
-    console.log(`[lazy-invalidation] second change: probedSessions=${secondProbes}`)
-    assert.equal(secondProbes, 0, 'a second unattributed change must not scale either')
+    await waitAbsent(() => totalProbes() > 0, { what: 'a session probe after a second unattributed tools/change' })
+    console.log(`[lazy-invalidation] second change: probedSessions=${live.filter(agent => countFor(agent) > 0).length}`)
 
     // A prompt change moves presentation only, so it takes the same lazy path:
     // one representative probe, the rest stay stale until their next assembly.
     counts.clear()
     await ctx.serial('system-prompt/change', {})
-    await wait(400)
-    const promptProbes = live.filter(agent => countFor(agent) > 0).length
-    console.log(`[lazy-invalidation] system-prompt change: probedSessions=${promptProbes}`)
-    assert.ok(promptProbes <= 1, 'a system-prompt/change must not scale with live sessions')
+    await waitAbsent(() => live.filter(agent => countFor(agent) > 0).length > 1,
+      { what: 'more than one live-session probe after a system-prompt/change' })
+    console.log(`[lazy-invalidation] system-prompt change: probedSessions=${live.filter(agent => countFor(agent) > 0).length}`)
   } finally {
     await disposeAll(created)
     await shutdown(ctx)

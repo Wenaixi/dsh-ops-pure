@@ -11,11 +11,12 @@ import { NATIVE_FILE_TOOLS } from '../lib/capabilities/registry.js'
 import { DISCOVERABLE_TOOLS } from '../lib/discovery/config.js'
 import { bashToolDefinition } from '../lib/shells/tool.js'
 import { hostBashDefinition } from '../lib/shells/host-tool.js'
-import { assert, test, report, withTempDir, waitFor } from './lib/harness.mjs'
+import { assert, test, report, withTempDir, waitFor, workerOrSkip } from './lib/harness.mjs'
 import { bootDiscoveryHost, mintDiscoveryAgent, discoveryNextStep } from './lib/discovery.mjs'
 import { shutdown, registryNames } from './lib/host.mjs'
 import { definitionsOf, schemaNamesOf } from './lib/tools-service.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
+workerOrSkip('resident-tools')
 const file = legacyComponent(fileModule)
 
 const READ = publicToolName('read_files'), DISCOVER = publicToolName('discover_tools')
@@ -96,7 +97,7 @@ await test('gate the approved file/discovery budget and separately retain full s
     assert.equal(assessed.measurement.tokens, withShell.tokens)
     assert.equal(startupAssessment(assembly.tools, 'win32').status, 'blocked', 'missing Bash cannot pass a narrower budget')
     await assertDeferredDirectory(ctx, agent, assembly, DISCOVERABLE_TOOLS)
-    const selected = await callTool(ctx, DISCOVER, { query: 'select:ops_stat' }, undefined, agent)
+    const selected = await callTool(ctx, DISCOVER, { query: 'select:stat' }, undefined, agent)
     assert.deepEqual(selected.value.activated, [publicToolName('stat')])
     assert.equal((await admitted(ctx, agent)).includes(publicToolName('stat')), false)
     await discoveryNextStep(ctx, agent)
@@ -116,8 +117,8 @@ await test('the assembled directory excludes disallowed, unavailable and read-on
     // Eligibility is proved through the actual loader, not names embedded in prompt text.
     for (const [agent, writes] of [[writer, true], [reader, false]]) {
       assert.deepEqual((await callTool(ctx, DISCOVER, { query: 'metadata revision hash', max_results: 1 }, undefined, agent)).value.activated, [publicToolName('stat')])
-      assert.deepEqual((await callTool(ctx, DISCOVER, { query: 'select:ops_write_file' }, undefined, agent)).value.activated, writes ? [publicToolName('write_file')] : [])
-      assert.deepEqual((await callTool(ctx, DISCOVER, { query: 'select:ops_glob' }, undefined, agent)).value.activated, [], 'disallowed tools cannot be discovered')
+      assert.deepEqual((await callTool(ctx, DISCOVER, { query: 'select:write_file' }, undefined, agent)).value.activated, writes ? [publicToolName('write_file')] : [])
+      assert.deepEqual((await callTool(ctx, DISCOVER, { query: 'select:glob' }, undefined, agent)).value.activated, [], 'disallowed tools cannot be discovered')
       assert.equal((await admitted(ctx, agent)).includes(publicToolName('stat')), false, 'selection waits for the next model step')
     }
     reader.session.mode = 'unavailable'

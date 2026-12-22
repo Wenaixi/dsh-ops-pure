@@ -15,7 +15,7 @@
  * - Simulated Windows without a bundled/provisioned Niubash reports `missing`.
  * - The POSIX candidates are POSIX paths (no drive letter, no backslash) even when the suite runs on
  *   another host, and PowerShell 7 has no POSIX rung here.
- * - `ops_bash` really runs on this host: the tool is published and a command's stdout comes back.
+ * - `bash` really runs on this host: the tool is published and a command's stdout comes back.
  * - A confined mode never falls back to unrestricted execution: an unusable confinement result is
  *   refused with `SANDBOX_UNAVAILABLE`, and read-only publishes no bash tool at all.
  *
@@ -45,7 +45,7 @@ import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 const CLI = path.join(process.cwd(), 'bin', 'dsh-ops.mjs')
 
 if (process.platform === 'win32') {
-  skipSuite('linux-shell', "this suite's subject is the POSIX bash rung; it asserts Windows separately and runs on a POSIX host")
+  skipSuite('linux-shell', "this suite's subject is the POSIX bash rung; it asserts Windows separately and runs on a POSIX host", 'platform')
 }
 
 /** Mount one component into a host context, the way the bundle row does. */
@@ -133,7 +133,7 @@ await test('the CLI refuses to provision shells on this host and says what to do
   assert.match(`${result.stderr}${result.stdout}`, /config\.bashPath/)
 })
 
-await test('ops_bash runs a real command through the host bash', async () => {
+await test('bash runs a real command through the host bash', async () => {
   const { ctx } = await bootHost()
   try {
     if (!ctx.get('subprocess')) await ctx.plugin(Subprocess)
@@ -141,14 +141,14 @@ await test('ops_bash runs a real command through the host bash', async () => {
     await withTempDir('linux-shell-run', async workspace => {
       await mountComponent(ctx, 'shell', {})
       const agent = await agentFor(ctx, 'linux-shell-run', 'danger-full-access', workspace)
-      // `ops_bash` is published per agent scope, not host-wide, so the deadline is on the scoped view.
+      // `bash` is published per agent scope, not host-wide, so the deadline is on the scoped view.
       const deadline = Date.now() + 5000
       let definition = ctx.get('tools').get(BASH_TOOL, agent)
       while (!definition && Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 50))
         definition = ctx.get('tools').get(BASH_TOOL, agent)
       }
-      assert.ok(definition, `ops_bash must be published to the session on Linux, got ${publicToolNames(ctx).join(', ')}`)
+      assert.ok(definition, `bash must be published to the session on Linux, got ${publicToolNames(ctx).join(', ')}`)
       const value = await definition.execute({ description: 'Check confined Bash execution', command: 'echo dsh-ops-linux-bash' }, { agent, signal: new AbortController().signal })
       assert.equal(value.sandbox?.mode, 'danger-full-access', JSON.stringify(value.sandbox))
       assert.match(String(value.stdout?.text ?? ''), /dsh-ops-linux-bash/, `the host bash must have run: ${JSON.stringify(value)}`)
@@ -192,7 +192,7 @@ await test('a confined mode is refused rather than run unrestricted', async () =
         await new Promise(resolve => setTimeout(resolve, 50))
         definition = ctx.get('tools').get(BASH_TOOL, agent)
       }
-      assert.ok(definition, 'a confined session with a provider must still see ops_bash')
+      assert.ok(definition, 'a confined session with a provider must still see bash')
       const value = await definition.execute({ description: 'Check invalid confinement refuses execution', command: 'echo no' }, { agent, signal: new AbortController().signal })
       // The refusal arrives as an error envelope rather than a thrown exception — the plugin's
       // documented shape, and the same one Windows gets (#44 status stamping). What matters here is
@@ -239,7 +239,7 @@ await test('session bash resolves workdir before validating or spawning it (#180
       while (!(definition = ctx.get('tools').get(BASH_TOOL, agent)) && Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 50))
       }
-      assert.ok(definition, 'the session must publish ops_bash')
+      assert.ok(definition, 'the session must publish bash')
       const execute = args => definition.execute({ description: 'Check session Bash execution', ...args }, { agent, signal: new AbortController().signal })
       for (const [workdir, expected] of [
         [undefined, workspace], ['', workspace], ['   ', workspace], ['.', workspace],

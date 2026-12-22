@@ -4,6 +4,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { CPU_PROCESS_TIMEOUT_MS, assert, test, report, PACKAGE_ROOT, withTempDir } from './lib/harness.mjs'
+import { BUILD_STAMP, sourceDigest, verifyBuildStamp, writeBuildStamp } from '../scripts/lib/build/stamp.mjs'
 
 function write(root, name, content) {
   const file = path.join(root, name)
@@ -16,7 +17,7 @@ function fixture(root) {
   fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true })
   fs.copyFileSync(path.join(PACKAGE_ROOT, 'scripts/build.mjs'), path.join(root, 'scripts/build.mjs'))
   fs.copyFileSync(path.join(PACKAGE_ROOT, 'tsconfig.json'), path.join(root, 'tsconfig.json'))
-  write(root, 'scripts/lib/build/client.mjs', fs.readFileSync(path.join(PACKAGE_ROOT, 'scripts/lib/build/client.mjs')))
+  fs.cpSync(path.join(PACKAGE_ROOT, 'scripts/lib/build'), path.join(root, 'scripts/lib/build'), { recursive: true })
   write(root, 'cordis.patch.yml', fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml')))
   // Copies also work in Windows sandboxes where directory junctions are unavailable.
   for (const name of ['typescript', '@types/node', 'undici-types', 'yaml']) {
@@ -51,6 +52,8 @@ await test('build emits TypeScript as runnable JavaScript at the existing packag
     for (const name of ['index.ts', 'nested/module.mts', 'nested/module.cts', 'types.d.ts']) {
       assert.equal(fs.existsSync(path.join(root, 'lib', name)), false, `uncompiled source copied: ${name}`)
     }
+    assert.equal(fs.existsSync(path.join(root, 'lib', BUILD_STAMP)), true, 'a successful build records its source input')
+    assert.deepEqual(verifyBuildStamp(root, { skip: false }), { skipped: false, files: 5 })
   }))
 
 await test('rebuild removes retired modules and assets while preserving every asset byte', () =>
@@ -96,6 +99,37 @@ await test('compiler errors fail the build with diagnostics and no stale or part
     assert.match(result.output, /error TS2322/u)
     assert.equal(fs.existsSync(path.join(root, 'lib/index.js')), false)
     assert.equal(fs.existsSync(path.join(root, 'lib/panel/panel.html')), false)
+    assert.equal(fs.existsSync(path.join(root, 'lib', BUILD_STAMP)), false, 'a failed build records no stamp')
+  }))
+
+await test('the build stamp covers every src byte and refuses a stale, missing or reshaped lib/', () =>
+  withTempDir('build-stamp', root => {
+    write(root, 'src/index.ts', 'export const answer = 42\n')
+    write(root, 'src/assets/note.txt', 'asset\n')
+    fs.mkdirSync(path.join(root, 'lib'), { recursive: true })
+    // No stamp yet: an unverifiable lib/ is not a fresh one.
+    assert.throws(() => verifyBuildStamp(root, { skip: false }), /no readable .*build-stamp\.json.*Run npm run build first/u)
+    const stamp = writeBuildStamp(root)
+    assert.deepEqual(Object.keys(stamp.files), ['assets/note.txt', 'index.ts'])
+    assert.deepEqual(stamp.files, sourceDigest(root))
+    assert.deepEqual(verifyBuildStamp(root, { skip: false }), { skipped: false, files: 2 })
+    // The documented opt-out exists for testing an existing lib/ on purpose.
+    assert.deepEqual(verifyBuildStamp(root, { skip: true }), { skipped: true })
+    // A changed source file, an added one and a removed one are each a mismatch.
+    write(root, 'src/index.ts', 'export const answer = 43\n')
+    assert.throws(() => verifyBuildStamp(root, { skip: false }), /src\/index\.ts changed since the last build/u)
+    write(root, 'src/index.ts', 'export const answer = 42\n')
+    write(root, 'src/added.ts', 'export {}\n')
+    assert.throws(() => verifyBuildStamp(root, { skip: false }), /src\/added\.ts is newer than the last build/u)
+    fs.rmSync(path.join(root, 'src/added.ts'))
+    fs.rmSync(path.join(root, 'src/assets/note.txt'))
+    assert.throws(() => verifyBuildStamp(root, { skip: false }), /src\/assets\/note\.txt was removed since the last build/u)
+    // A malformed document is refused like a missing one, not trusted.
+    fs.writeFileSync(path.join(root, 'lib', BUILD_STAMP), '{"version":2,"files":{}}\n')
+    assert.throws(() => verifyBuildStamp(root, { skip: false }), /unknown shape/u)
+    // The environment switch is the documented default, not a hidden bypass.
+    process.env.DSH_OPS_SKIP_BUILD_STAMP = '1'
+    try { assert.deepEqual(verifyBuildStamp(root), { skipped: true }) } finally { delete process.env.DSH_OPS_SKIP_BUILD_STAMP }
   }))
 
 await test('unimported JavaScript source fails packaging instead of silently disappearing', () =>
@@ -114,5 +148,11 @@ await test('unimported JavaScript source fails packaging instead of silently dis
       fs.unlinkSync(path.join(root, unsupported))
     }
   }))
+
+await test('the platform-package pipeline defaults --dist to the checkout dist, not a parent directory', async () => {
+  const { parseArgs } = await import('../scripts/build-platform-packages.mjs')
+  assert.equal(parseArgs([]).dist, path.join(PACKAGE_ROOT, 'dist'))
+  assert.equal(parseArgs(['check', '--dist', 'dist-release']).dist, path.resolve('dist-release'))
+})
 
 report('build')

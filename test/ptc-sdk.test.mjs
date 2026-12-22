@@ -21,14 +21,14 @@ import { resolvePtcConfig } from '../lib/config.js'
 import { sdkDefinition, requestedApis } from '../lib/ptc/sdk.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
 import { inspectPresentation } from '../lib/presentation.js'
-import { executableOf, isRegistryHost, lookupOf, schemasOf } from './lib/tools-service.mjs'
+import { executableOf, isOwnedToolName, isRegistryHost, lookupOf, schemasOf } from './lib/tools-service.mjs'
 const ptc = legacyComponent(ptcModule)
 requireWorker('ptc-sdk')
 let serial = 0
 const tick = () => new Promise(resolve => setImmediate(resolve))
 async function visible(ctx, agent) {
   const captured = await prepareStep(ctx, agent)
-  try { return schemasOf(ctx.get('tools'), agent, captured.toolSet).map(tool => tool.name).filter(name => name.startsWith('ops_')).sort() }
+  try { return schemasOf(ctx.get('tools'), agent, captured.toolSet).map(tool => tool.name).filter(isOwnedToolName).sort() }
   finally { captured.dispose() }
 }
 async function setup(root, { native = false, config = {}, real = false, catalog = false } = {}) {
@@ -54,7 +54,7 @@ async function setup(root, { native = false, config = {}, real = false, catalog 
     await value.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { value.lift = selectExecutor(inner, mode) } })
     agents.push(value)
     await ctx.serial('agent/created', { agent: value })
-    await waitFor(() => lookupOf(ctx.tools, catalog ? 'ops_discover_tool' : 'ops_load_sdk', value) !== undefined, { what: 'the PTC row has attached stable scoped definitions' })
+    await waitFor(() => lookupOf(ctx.tools, catalog ? 'discover_tool' : 'load_sdk', value) !== undefined, { what: 'the PTC row has attached stable scoped definitions' })
     return value
   }
   return { ctx, component, agent, mountFile }
@@ -74,7 +74,7 @@ async function code(ctx, agent, body) {
 await test('SDK config and request validation name unknown keys and reject unsupported selections atomically', async () => {
   assert.deepEqual(resolvePtcConfig().alwaysLoaded, [])
   assert.throws(() => resolvePtcConfig({ surprise: true }), /surprise/)
-  assert.throws(() => resolvePtcConfig({ allowedTools: ['ops_grep'] }), /allowedTools.*ops_grep/)
+  assert.throws(() => resolvePtcConfig({ allowedTools: ['bash'] }), /allowedTools.*bash/)
   assert.throws(() => resolvePtcConfig({ alwaysLoaded: ['load_sdk'] }), /alwaysLoaded.*sdk/)
   for (const input of [{ tools: [] }, { tools: Array(6).fill('grep') }, { tools: ['grep', 'foreign'] }, { tools: ['grep'], root: '/' }]) assert.equal(typeof requestedApis(input, ['grep']), 'string')
   assert.deepEqual(requestedApis({ tools: ['grep', 'grep'] }, ['grep']), ['grep'])
@@ -89,24 +89,24 @@ await test('real host SDK stays lean without Native file row and activates reque
     try {
       fs.writeFileSync(path.join(root, 'note.txt'), 'first\nsecond\n')
       const owner = await agent(), sibling = await agent()
-      assert.deepEqual((await visible(ctx, owner)), ['ops_inspect_local_file', 'ops_load_sdk'])
+      assert.deepEqual((await visible(ctx, owner)), ['inspect_local_file', 'load_sdk'])
       const before = await assembleFor(ctx, owner)
       assert.deepEqual(before.tools.map(tool => tool.name), ['run_code'])
       const sdk = before.sections.find(section => section.name === 'tools:sdk').text
-      assert.match(sdk, /status: "completed"/); assert.doesNotMatch(sdk, /ops_stat:/)
-      const sameCall = await code(ctx, owner, `const invalid = await tools.ops_load_sdk({tools:['stat','unknown']}); const loaded = await tools.ops_load_sdk({tools:['stat','grep','read_files','batch','result']});
-        let refused = false; try { await tools.ops_stat({path:'note.txt'}); } catch { refused = true; }
-        const read = await tools.ops_inspect_local_file({path:'note.txt',offset:0,limit:1}); return {invalid,loaded,refused,read};`)
+      assert.match(sdk, /status: "completed"/); assert.doesNotMatch(sdk, /["']stat["']\s*:/)
+      const sameCall = await code(ctx, owner, `const invalid = await tools.load_sdk({tools:['stat','unknown']}); const loaded = await tools.load_sdk({tools:['stat','grep','read_files','batch','result']});
+        let refused = false; try { await tools.stat({path:'note.txt'}); } catch { refused = true; }
+        const read = await tools.inspect_local_file({path:'note.txt',offset:0,limit:1}); return {invalid,loaded,refused,read};`)
       assert.equal(sameCall.invalid.error.code, 'INVALID_ARGUMENT'); assert.equal(sameCall.loaded.status, 'completed'); assert.equal(sameCall.loaded.data.nextTurn, true)
       assert.equal(sameCall.refused, true); assert.equal(sameCall.read.status, 'partial', JSON.stringify(sameCall.read)); assert.ok(sameCall.read.data.items)
       await assembleFor(ctx, owner); await ctx.serial('tools/change')
-      assert.equal((await visible(ctx, owner)).includes('ops_stat'), false, 'assembly and registry events cannot activate pending selections')
+      assert.equal((await visible(ctx, owner)).includes('stat'), false, 'assembly and registry events cannot activate pending selections')
       await step(ctx, owner)
       const afterStep = await visible(ctx, owner)
-      assert.equal(afterStep.includes('ops_stat'), true)
-      assert.equal(afterStep.includes('ops_batch'), true)
-      assert.equal(afterStep.includes('ops_result'), true)
-      assert.deepEqual((await visible(ctx, sibling)), ['ops_inspect_local_file', 'ops_load_sdk'])
+      assert.equal(afterStep.includes('stat'), true)
+      assert.equal(afterStep.includes('batch'), true)
+      assert.equal(afterStep.includes('result'), true)
+      assert.deepEqual((await visible(ctx, sibling)), ['inspect_local_file', 'load_sdk'])
       // This fixture keeps full access for the real PTC runtime (see setup), but a result cache
       // needs a workspace-write grant: a full-access session gets none from a host without the
       // cache-only preparation API (test/result-storage-cache-prep.test.mjs pins that
@@ -114,10 +114,10 @@ await test('real host SDK stays lean without Native file row and activates reque
       // page receives an undefined id and the host runtime rejects the call as "binding
       // arguments must be lossless JSON" — a symptom that hides the real refusal.
       owner.session.mode = 'workspace-write'
-      const nextCall = await code(ctx, owner, `const stat = await tools.ops_stat({path:'note.txt'});
-        const batch = await tools.ops_batch({action:'plan',operations:[{op:'copy',path:'note.txt',to:'copy.txt'}]});
-        const stored = await tools.ops_result({action:'put',items:[{n:1}]});
-        const page = await tools.ops_result({action:'page',id:stored.data.id}); return {stat,batch,stored,page};`)
+      const nextCall = await code(ctx, owner, `const stat = await tools.stat({path:'note.txt'});
+        const batch = await tools.batch({action:'plan',operations:[{op:'copy',path:'note.txt',to:'copy.txt'}]});
+        const stored = await tools.result({action:'put',items:[{n:1}]});
+        const page = await tools.result({action:'page',id:stored.data.id}); return {stat,batch,stored,page};`)
       for (const result of Object.values(nextCall)) { assert.equal(result.status, 'completed', JSON.stringify(result)); assert.ok(result.data) }
       assert.equal(nextCall.stat.data.exists, true); assert.equal(nextCall.batch.data.status, 'planned')
       // The reference id crosses the PTC binding as a plain string; page must return the exact
@@ -125,7 +125,7 @@ await test('real host SDK stays lean without Native file row and activates reque
       assert.equal(typeof nextCall.stored.data.id, 'string', 'put must return the reference id page needs')
       assert.deepEqual(nextCall.page.data.items, [{ n: 1 }])
       owner.session.mode = 'read-only'
-      const denied = await code(ctx, owner, `try { await tools.ops_batch({action:'run',operations:[{op:'remove',path:'note.txt'}]}); return {refused:false}; } catch { return {refused:true}; }`)
+      const denied = await code(ctx, owner, `try { await tools.batch({action:'run',operations:[{op:'remove',path:'note.txt'}]}); return {refused:false}; } catch { return {refused:true}; }`)
       assert.equal(denied.refused, true, 'a fresh read-only SDK omits the mutating batch binding')
       assert.equal(fs.existsSync(path.join(root, 'note.txt')), true)
     } finally { await shutdown(ctx) }
@@ -136,23 +136,23 @@ await test('Native/PTC child scopes preserve projections and same-layer file row
     const { ctx, agent, mountFile, component } = await setup(root, { native: true })
     try {
       const parent = await agent(), child = await agent('native', parent), nativePeer = await agent('native'), independent = await agent()
-      assert.deepEqual((await visible(ctx, parent)), ['ops_inspect_local_file', 'ops_load_sdk', 'ops_read_files'])
-      for (const scope of [child, nativePeer]) { await waitFor(async () => (await visible(ctx, scope)).includes('ops_grep'), { timeoutMs: 5000, what: 'configured Native advanced tools' }); assert.equal((await visible(ctx, scope)).includes('ops_load_sdk'), false) }
-      assert.equal(lookupOf(ctx.get('tools'), 'ops_result', child).parameters.properties.action.enum.includes('put'), true)
-      const previousNative = lookupOf(ctx.get('tools'), 'ops_stat', child)
+      assert.deepEqual((await visible(ctx, parent)), ['inspect_local_file', 'load_sdk', 'read_files'])
+      for (const scope of [child, nativePeer]) { await waitFor(async () => (await visible(ctx, scope)).includes('grep'), { timeoutMs: 5000, what: 'configured Native advanced tools' }); assert.equal((await visible(ctx, scope)).includes('load_sdk'), false) }
+      assert.equal(lookupOf(ctx.get('tools'), 'result', child).parameters.properties.action.enum.includes('put'), true)
+      const previousNative = lookupOf(ctx.get('tools'), 'stat', child)
       const scopedFile = await mountFile(parent.ctx)
-      await waitFor(async () => (await visible(ctx, parent)).length === 3 && lookupOf(ctx.get('tools'), 'ops_stat', child) !== previousNative, { timeoutMs: 5000, what: 'own-layer handoff' })
+      await waitFor(async () => (await visible(ctx, parent)).length === 3 && lookupOf(ctx.get('tools'), 'stat', child) !== previousNative, { timeoutMs: 5000, what: 'own-layer handoff' })
       await step(ctx, parent) // A real provider call begins after this public reconciliation boundary.
-      const loaded = await direct(ctx, parent, 'ops_load_sdk', { tools: ['grep'] }); assert.equal(loaded.status, 'completed', JSON.stringify(loaded))
-      await step(ctx, parent); assert.ok((await visible(ctx, parent)).includes('ops_grep'))
-      assert.equal((await visible(ctx, independent)).includes('ops_grep'), false)
-      assert.equal((await visible(ctx, child)).includes('ops_load_sdk'), false)
-      const retained = lookupOf(ctx.get('tools'), 'ops_grep', parent)
+      const loaded = await direct(ctx, parent, 'load_sdk', { tools: ['grep'] }); assert.equal(loaded.status, 'completed', JSON.stringify(loaded))
+      await step(ctx, parent); assert.ok((await visible(ctx, parent)).includes('grep'))
+      assert.equal((await visible(ctx, independent)).includes('grep'), false)
+      assert.equal((await visible(ctx, child)).includes('load_sdk'), false)
+      const retained = lookupOf(ctx.get('tools'), 'grep', parent)
       parent.lift(); await parent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { parent.lift = selectExecutor(inner, 'native') } })
       const assembled = await assembleFor(ctx, parent)
-      assert.equal(assembled.tools.some(tool => tool.name === 'ops_load_sdk'), false)
+      assert.equal(assembled.tools.some(tool => tool.name === 'load_sdk'), false)
       assert.equal((await retained.execute({ path: root, pattern: 'x' }, { agent: parent, signal: new AbortController().signal })).error.code, 'PUBLICATION_IDENTITY_MISMATCH')
-      await component.dispose(); await waitFor(async () => (await visible(ctx, parent)).includes('ops_grep'), { timeoutMs: 5000, what: 'Native discovery restoration after PTC unload' }); assert.equal((await visible(ctx, child)).includes('ops_load_sdk'), false)
+      await component.dispose(); await waitFor(async () => (await visible(ctx, parent)).includes('grep'), { timeoutMs: 5000, what: 'Native discovery restoration after PTC unload' }); assert.equal((await visible(ctx, child)).includes('load_sdk'), false)
       await scopedFile.dispose(); assert.equal(Object.hasOwn(ctx.get('tools'), 'register'), false)
     } finally { await shutdown(ctx) }
   })
@@ -162,16 +162,16 @@ await test('allowed pools, always-loaded selections, pending cancellation and re
     const { ctx, agent, component } = await setup(root, { config: { allowedTools: ['grep'], alwaysLoaded: ['stat'] } })
     try {
       const owner = await agent(), sibling = await agent(), child = await agent('ptc', owner)
-      assert.ok((await visible(ctx, owner)).includes('ops_stat'))
-      const retained = lookupOf(ctx.get('tools'), 'ops_load_sdk', owner)
+      assert.ok((await visible(ctx, owner)).includes('stat'))
+      const retained = lookupOf(ctx.get('tools'), 'load_sdk', owner)
       assert.equal((await retained.execute({ tools: ['grep'] }, { agent: sibling, signal: new AbortController().signal })).error.code, 'POLICY_DENIED')
-      assert.equal((await direct(ctx, owner, 'ops_load_sdk', { tools: ['grep', 'batch'] })).error.code, 'INVALID_ARGUMENT')
-      await step(ctx, owner); assert.equal((await visible(ctx, owner)).includes('ops_grep'), false)
-      await direct(ctx, owner, 'ops_load_sdk', { tools: ['grep'] })
+      assert.equal((await direct(ctx, owner, 'load_sdk', { tools: ['grep', 'batch'] })).error.code, 'INVALID_ARGUMENT')
+      await step(ctx, owner); assert.equal((await visible(ctx, owner)).includes('grep'), false)
+      await direct(ctx, owner, 'load_sdk', { tools: ['grep'] })
       await ctx.serial('session/event', owner.session, { type: 'sandbox/mode' })
-      await step(ctx, owner); assert.equal((await visible(ctx, owner)).includes('ops_grep'), false)
-      await direct(ctx, owner, 'ops_load_sdk', { tools: ['grep'] }); await step(ctx, owner)
-      assert.ok((await visible(ctx, owner)).includes('ops_grep')); assert.equal((await visible(ctx, sibling)).includes('ops_grep'), false); assert.equal((await visible(ctx, child)).includes('ops_grep'), false)
+      await step(ctx, owner); assert.equal((await visible(ctx, owner)).includes('grep'), false)
+      await direct(ctx, owner, 'load_sdk', { tools: ['grep'] }); await step(ctx, owner)
+      assert.ok((await visible(ctx, owner)).includes('grep')); assert.equal((await visible(ctx, sibling)).includes('grep'), false); assert.equal((await visible(ctx, child)).includes('grep'), false)
       await ctx.serial('agent/disposed', { agent: owner })
       assert.equal((await retained.execute({ tools: ['grep'] }, { agent: owner, signal: new AbortController().signal })).error.code, 'POLICY_DENIED')
       await component.dispose(); assert.deepEqual((await visible(ctx, sibling)), [])
@@ -185,17 +185,17 @@ await test('Native child restoration honors external ancestor masks and late par
       const parent = await agent(), child = await agent('native', parent)
       assert.deepEqual((await visible(ctx, child)), [])
       const file = await mountFile(parent.ctx)
-      await waitFor(async () => (await visible(ctx, child)).includes('ops_grep'), { timeoutMs: 5000, what: 'late parent Native provider' })
-      assert.deepEqual((await visible(ctx, parent)), ['ops_inspect_local_file', 'ops_load_sdk'])
+      await waitFor(async () => (await visible(ctx, child)).includes('grep'), { timeoutMs: 5000, what: 'late parent Native provider' })
+      assert.deepEqual((await visible(ctx, parent)), ['inspect_local_file', 'load_sdk'])
       await file.dispose()
       await waitFor(async () => (await visible(ctx, child)).length === 0, { timeoutMs: 5000, what: 'late provider disposal' })
       await mountFile(ctx)
-      await waitFor(async () => (await visible(ctx, child)).includes('ops_grep'), { timeoutMs: 5000, what: 'global Native provider' })
-      const mask = await parent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(scoped) { scoped.tools.restrict({ deny: ['ops_read_files'] }) } })
-      await waitFor(async () => !(await visible(ctx, child)).includes('ops_read_files'), { timeoutMs: 5000, what: 'external ancestor restriction' })
-      assert.ok((await visible(ctx, child)).includes('ops_stat'))
+      await waitFor(async () => (await visible(ctx, child)).includes('grep'), { timeoutMs: 5000, what: 'global Native provider' })
+      const mask = await parent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(scoped) { scoped.tools.restrict({ deny: ['read_files'] }) } })
+      await waitFor(async () => !(await visible(ctx, child)).includes('read_files'), { timeoutMs: 5000, what: 'external ancestor restriction' })
+      assert.ok((await visible(ctx, child)).includes('stat'))
       await mask.dispose()
-      await waitFor(async () => (await visible(ctx, child)).includes('ops_read_files'), { timeoutMs: 5000, what: 'external restriction release' })
+      await waitFor(async () => (await visible(ctx, child)).includes('read_files'), { timeoutMs: 5000, what: 'external restriction release' })
     } finally { await shutdown(ctx) }
   })
 })
@@ -204,20 +204,20 @@ await test('nearer overlapping PTC rows own their scopes without duplicate regis
     const { ctx, agent } = await setup(root)
     try {
       const parent = await agent(), child = await agent('ptc', parent), sibling = await agent()
-      const former = lookupOf(ctx.get('tools'), 'ops_load_sdk', parent)
+      const former = lookupOf(ctx.get('tools'), 'load_sdk', parent)
       let events = 0; ctx.on('tools/change', () => { if (++events > 2000) throw new Error('publication event loop') })
       const scoped = await parent.ctx.plugin({ name: 'nearer-ptc-row', apply(inner) { ptc.apply(inner, { binaryPath: WORKER, required: true, allowedTools: ['grep'], alwaysLoaded: ['stat'] }) } })
-      await waitFor(async () => (await visible(ctx, parent)).includes('ops_stat') && (await visible(ctx, child)).includes('ops_stat'), { timeoutMs: 5000, what: 'nearer PTC row' }).catch(async error => { throw new Error(String(error) + ' parent=' + (await visible(ctx, parent)) + ' child=' + (await visible(ctx, child)) + ' events=' + events) })
-      assert.equal((await visible(ctx, sibling)).includes('ops_stat'), false)
+      await waitFor(async () => (await visible(ctx, parent)).includes('stat') && (await visible(ctx, child)).includes('stat'), { timeoutMs: 5000, what: 'nearer PTC row' }).catch(async error => { throw new Error(String(error) + ' parent=' + (await visible(ctx, parent)) + ' child=' + (await visible(ctx, child)) + ' events=' + events) })
+      assert.equal((await visible(ctx, sibling)).includes('stat'), false)
       assert.equal((await former.execute({ tools: ['batch'] }, { agent: parent, signal: new AbortController().signal })).error.code, 'POLICY_DENIED')
-      assert.equal((await direct(ctx, parent, 'ops_load_sdk', { tools: ['batch'] })).error.code, 'INVALID_ARGUMENT')
-      await direct(ctx, sibling, 'ops_load_sdk', { tools: ['grep'] }); await step(ctx, sibling)
-      assert.equal((await visible(ctx, child)).includes('ops_grep'), false)
+      assert.equal((await direct(ctx, parent, 'load_sdk', { tools: ['batch'] })).error.code, 'INVALID_ARGUMENT')
+      await direct(ctx, sibling, 'load_sdk', { tools: ['grep'] }); await step(ctx, sibling)
+      assert.equal((await visible(ctx, child)).includes('grep'), false)
       const before = events; await assembleFor(ctx, child); await step(ctx, child)
       assert.ok(events - before < 100, 'an unchanged boundary must not repeatedly rebuild overlapping rows')
       await scoped.dispose()
-      await waitFor(async () => !(await visible(ctx, parent)).includes('ops_stat') && !(await visible(ctx, child)).includes('ops_stat') && (await visible(ctx, parent)).includes('ops_load_sdk') && (await visible(ctx, child)).includes('ops_load_sdk'), { timeoutMs: 5000, what: 'outer row restored' })
-      assert.equal((await direct(ctx, parent, 'ops_load_sdk', { tools: ['batch'] })).status, 'completed')
+      await waitFor(async () => !(await visible(ctx, parent)).includes('stat') && !(await visible(ctx, child)).includes('stat') && (await visible(ctx, parent)).includes('load_sdk') && (await visible(ctx, child)).includes('load_sdk'), { timeoutMs: 5000, what: 'outer row restored' })
+      assert.equal((await direct(ctx, parent, 'load_sdk', { tools: ['batch'] })).status, 'completed')
     } finally { await shutdown(ctx) }
   })
 })
@@ -226,16 +226,16 @@ await test('Native to PTC and unsignalled executor changes admit the resident SD
     const {ctx,agent}=await setup(root)
     try {
       const owner=await agent('native')
-      assert.equal((await visible(ctx, owner)).includes('ops_load_sdk'),false)
+      assert.equal((await visible(ctx, owner)).includes('load_sdk'),false)
       owner.lift()
       await owner.ctx.plugin({inject:['tools','systemPrompt'],apply(inner){owner.lift=selectExecutor(inner, 'ptc')}})
       await step(ctx,owner)
-      assert.ok((await visible(ctx, owner)).includes('ops_load_sdk'))
+      assert.ok((await visible(ctx, owner)).includes('load_sdk'))
       const other = await agent('native')
-      assert.equal((await visible(ctx, other)).includes('ops_load_sdk'), false)
+      assert.equal((await visible(ctx, other)).includes('load_sdk'), false)
       other.lift()
       await other.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { other.lift = selectExecutor(inner, 'ptc') } })
-      assert.ok((await visible(ctx, other)).includes('ops_load_sdk'), 'a fresh resolve admits the SDK without requiring another session event')
+      assert.ok((await visible(ctx, other)).includes('load_sdk'), 'a fresh resolve admits the SDK without requiring another session event')
     } finally {await shutdown(ctx)}
   })
 })
@@ -244,7 +244,7 @@ await test('nested foreign ancestor masks cannot borrow an unrelated OPS attribu
     const {ctx,agent}=await setup(root,{native:true})
     try {
       const parent=await agent(),child=await agent('native',parent),unrelated=await agent()
-      await waitFor(()=>lookupOf(ctx.get('tools'),'ops_read_files',child)!==undefined)
+      await waitFor(()=>lookupOf(ctx.get('tools'),'read_files',child)!==undefined)
       const captured = await prepareStep(ctx, child)
       let parentTools, unrelatedTools
       await parent.ctx.plugin({inject:['tools','systemPrompt'],apply(inner){parentTools=inner.tools}})
@@ -253,14 +253,14 @@ await test('nested foreign ancestor masks cannot borrow an unrelated OPS attribu
       ctx.on('tools/change',()=>{
         if(!armed)return
         armed=false
-        mask=parentTools.restrict({deny:['ops_read_files']})
+        mask=parentTools.restrict({deny:['read_files']})
       })
       const remove=withToolChange([unrelated],()=>unrelatedTools.register({name:'nested_trigger',description:'fixture',parameters:{type:'object'},output:{schema:{type:'object'},render:()=>[]},execute:async()=>({})}))
-      await waitFor(()=>lookupOf(ctx.get('tools'),'ops_read_files',child)===undefined,{timeoutMs:5000,what:'nested foreign restriction'})
-      const stale = await executeCall(ctx, { name: 'ops_read_files', arguments: { files: [{ path: 'never-read' }] }, agent: child, toolSet: captured.toolSet })
+      await waitFor(()=>lookupOf(ctx.get('tools'),'read_files',child)===undefined,{timeoutMs:5000,what:'nested foreign restriction'})
+      const stale = await executeCall(ctx, { name: 'read_files', arguments: { files: [{ path: 'never-read' }] }, agent: child, toolSet: captured.toolSet })
       assert.equal(stale.isError, true, JSON.stringify(stale)); captured.dispose()
       mask();remove()
-      await waitFor(()=>lookupOf(ctx.get('tools'),'ops_read_files',child)!==undefined)
+      await waitFor(()=>lookupOf(ctx.get('tools'),'read_files',child)!==undefined)
     } finally {await shutdown(ctx)}
   })
 })
@@ -270,7 +270,7 @@ await test('an unattributed tools/change assembles no prompt for a live Native s
     try {
       const ptcOwner = await agent(), natives = [await agent('native'), await agent('native'), await agent('native')]
       await waitFor(async () => (await visible(ctx, ptcOwner)).length > 0, { timeoutMs: 5000, what: 'the PTC row publishes' })
-      for (const native of natives) assert.equal((await visible(ctx, native)).includes('ops_load_sdk'), false, 'a Native row stays Native')
+      for (const native of natives) assert.equal((await visible(ctx, native)).includes('load_sdk'), false, 'a Native row stays Native')
       const prompt = ctx.get('systemPrompt'), assemble = prompt.assemble.bind(prompt)
       let assemblies = 0
       prompt.assemble = context => { ++assemblies; return assemble(context) }
@@ -283,7 +283,7 @@ await test('an unattributed tools/change assembles no prompt for a live Native s
       // Losing no capability: the next step still probes and the published rows survive.
       await step(ctx, ptcOwner)
       assert.ok((await visible(ctx, ptcOwner)).length > 0, 'the PTC row stays published across the deferred change')
-      assert.equal((await visible(ctx, natives[0])).includes('ops_load_sdk'), false, 'Native sessions stay Native')
+      assert.equal((await visible(ctx, natives[0])).includes('load_sdk'), false, 'Native sessions stay Native')
     } finally { await shutdown(ctx) }
   })
 })
@@ -294,11 +294,11 @@ await test('a scoped executor change is observed by the next resolved admission'
     const { ctx, agent } = await setup(root)
     try {
       const value = await agent('native')
-      assert.equal((await visible(ctx, value)).includes('ops_load_sdk'), false, 'a Native row starts Native')
+      assert.equal((await visible(ctx, value)).includes('load_sdk'), false, 'a Native row starts Native')
       value.lift()
       await value.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { value.lift = selectExecutor(inner, 'ptc') } })
       await ctx.serial('tools/change', {})
-      await waitFor(async () => (await visible(ctx, value)).includes('ops_load_sdk'), { timeoutMs: 5000, what: 'the flipped session publishes the PTC row' })
+      await waitFor(async () => (await visible(ctx, value)).includes('load_sdk'), { timeoutMs: 5000, what: 'the flipped session publishes the PTC row' })
     } finally { await shutdown(ctx) }
   })
 })
@@ -312,7 +312,7 @@ await test('registry and prompt notifications never spend an admission probe wit
         return ''
       } })
       await prompt.assemble({ scope: owner }); await step(ctx, owner)
-      assert.ok((await visible(ctx, owner)).includes('ops_load_sdk'))
+      assert.ok((await visible(ctx, owner)).includes('load_sdk'))
       // Registering the counter is itself a prompt change; spend that evidence first so
       // the case below is a registry change with no prompt change behind it.
       await ctx.serial('tools/change')
@@ -329,7 +329,7 @@ await test('registry and prompt notifications never spend an admission probe wit
       for (let i = 0; i < 4; i++) await tick()
       console.log('  after unattributed registration: probes=' + (probes.get(owner) ?? 0))
       assert.equal(probes.get(owner) ?? 0, 0, 'an unattributed registry change must not re-derive a settled verdict')
-      assert.ok((await visible(ctx, owner)).includes('ops_load_sdk'), 'the deferred change still republishes')
+      assert.ok((await visible(ctx, owner)).includes('load_sdk'), 'the deferred change still republishes')
       // A changed prompt still owes no background probe; the explicit resolve
       // above is the only operation that consumed an admission context.
       await ctx.serial('system-prompt/change')
@@ -358,17 +358,20 @@ await test('ops-ptc publishes only the JSON directory and tool info, then admits
     try {
       fs.writeFileSync(path.join(root, 'note.txt'), 'test')
       const owner = await agent(), sibling = await agent()
-      assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
+      assert.deepEqual(await visible(ctx, owner), ['discover_tool', 'tool_info'])
       const initial = await assembleFor(ctx, owner)
       assert.deepEqual(initial.tools.map(tool => tool.name), ['run_code'])
       const promptText = initial.sections.filter(section => section.name.startsWith('tools:')).map(section => section.text).join(' ')
-      assert.ok(promptText.includes('ops_discover_tool') && promptText.includes('ops_tool_info'), 'both directory entries are described')
-      assert.ok(!promptText.includes('ops_stat') && !promptText.includes('ops_load_sdk'))
-      const receipt = await code(ctx, owner, `const matches = await tools.ops_discover_tool({query:'inspect file'});
-        const searchMatches = await tools.ops_discover_tool({query:'workspace search'});
-        const info = await tools.ops_tool_info({id:'stat'});
-        const selected = await tools.ops_discover_tool({query:'id:stat'});
-        return {matches, searchMatches, info, selected, mounted: Object.hasOwn(tools, 'ops_stat')};`)
+      assert.ok(promptText.includes('discover_tool') && promptText.includes('tool_info'), 'both directory entries are described')
+      // Word-bounded: the bare names are short enough that a substring test
+      // would also hit ordinary prose like "status" or "state".
+      assert.doesNotMatch(promptText, /\bstat\b/)
+      assert.doesNotMatch(promptText, /\bload_sdk\b/)
+      const receipt = await code(ctx, owner, `const matches = await tools.discover_tool({query:'inspect file'});
+        const searchMatches = await tools.discover_tool({query:'workspace search'});
+        const info = await tools.tool_info({id:'stat'});
+        const selected = await tools.discover_tool({query:'id:stat'});
+        return {matches, searchMatches, info, selected, mounted: Object.hasOwn(tools, 'stat')};`)
       assert.ok(receipt.matches.data.matches.some(item => item.id === 'stat'))
       assert.ok(receipt.searchMatches.data.matches.some(item => item.id === 'search'))
       assert.equal(receipt.info.status, 'completed', JSON.stringify(receipt.info))
@@ -388,15 +391,15 @@ await test('ops-ptc publishes only the JSON directory and tool info, then admits
       assert.ok(mounted, 'the stat tool is mounted in this scope')
       assert.equal(receipt.info.data?.description, mounted.description)
       assert.equal(receipt.selected.status, 'completed', JSON.stringify(receipt.selected))
-      assert.equal(receipt.selected.data?.tool, 'ops_stat', JSON.stringify(receipt.selected))
+      assert.equal(receipt.selected.data?.tool, 'stat', JSON.stringify(receipt.selected))
       assert.equal(receipt.mounted, false)
-      assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
+      assert.deepEqual(await visible(ctx, owner), ['discover_tool', 'tool_info'])
       await step(ctx, owner)
-      assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_stat', 'ops_tool_info'])
-      assert.deepEqual(await visible(ctx, sibling), ['ops_discover_tool', 'ops_tool_info'])
-      assert.equal((await code(ctx, owner, `return await tools.ops_stat({path:'note.txt'});`)).data.exists, true)
+      assert.deepEqual(await visible(ctx, owner), ['discover_tool', 'stat', 'tool_info'])
+      assert.deepEqual(await visible(ctx, sibling), ['discover_tool', 'tool_info'])
+      assert.equal((await code(ctx, owner, `return await tools.stat({path:'note.txt'});`)).data.exists, true)
       sibling.session.mode = 'read-only'
-      const blocked = await direct(ctx, sibling, 'ops_discover_tool', { query: 'id:write' })
+      const blocked = await direct(ctx, sibling, 'discover_tool', { query: 'id:write' })
       assert.equal(blocked.status, 'rejected')
       assert.equal(blocked.error.code, 'POLICY_DENIED')
     } finally { await shutdown(ctx) }

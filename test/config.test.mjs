@@ -7,6 +7,9 @@
  */
 
 import { ConfigError, DEFAULT_DENIED_HOST_TOOLS, LEGACY_FASTCTX_KEYS, resolveConfig } from '../lib/config.js'
+import { resolveModeConfig } from '../lib/presets/config.js'
+import { parsePtcConfig } from '../lib/ptc/config.js'
+import { resolveActivityConfig } from '../lib/tui/activity.js'
 import { assert, report, test } from './lib/harness.mjs'
 
 await test('an absent config resolves to the documented defaults', () => {
@@ -26,6 +29,20 @@ await test('an absent config resolves to the documented defaults', () => {
     assert.equal(config.publishBashTool, true)
     assert.equal(config.allowSystemShellFallback, false)
   }
+})
+
+await test('the default denied-host list is a copy, never the shared constant', () => {
+  const first = resolveConfig({}).deniedHostTools
+  assert.notStrictEqual(first, DEFAULT_DENIED_HOST_TOOLS, 'the default list must not be handed out by identity')
+  // A consumer that sorts, de-duplicates or pushes into its own result must not
+  // poison the defaults every later resolveConfig in this process returns.
+  first.push('poisoned-by-a-consumer')
+  assert.deepEqual(resolveConfig({}).deniedHostTools, DEFAULT_DENIED_HOST_TOOLS)
+  assert.equal(DEFAULT_DENIED_HOST_TOOLS.includes('poisoned-by-a-consumer'), false, 'the constant itself is untouched')
+  // An explicit list is copied too: mutating the result never edits the caller's input.
+  const explicit = ['pwsh']
+  resolveConfig({ deniedHostTools: explicit }).deniedHostTools.push('also-poisoned')
+  assert.deepEqual(explicit, ['pwsh'])
 })
 
 await test('an explicit config overrides every default', () => {
@@ -101,6 +118,18 @@ await test('a wrong-typed value is rejected with its own key', () => {
 await test('a non-object config is rejected', () => {
   for (const raw of ['fastctx', 7, true, []]) {
     assert.throws(() => resolveConfig(raw), ConfigError)
+  }
+})
+
+await test('the mode, PTC and activity validators throw the public ConfigError', () => {
+  // One identity for every configuration failure: the row page and the callers
+  // that catch ConfigError must not have to know which module validated.
+  for (const [label, run] of [
+    ['mode', () => resolveModeConfig({ bogus: true })],
+    ['ptc', () => parsePtcConfig({ bogus: true })],
+    ['activity', () => resolveActivityConfig({ bogus: 1 })],
+  ]) {
+    assert.throws(run, error => error instanceof ConfigError && error.name === 'ConfigError' && error.message.startsWith('dsh-ops config: '), label)
   }
 })
 

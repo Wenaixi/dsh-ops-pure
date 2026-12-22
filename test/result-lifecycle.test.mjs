@@ -6,7 +6,8 @@ import {
   deferredCleanupCount, resultSessionNonce, registerResultCleanup, retryDeferredResultCleanup,
   withResultSession, expireResultSession, mountResultLifecycle,
 } from '../lib/kernel/result-lifecycle.js'
-import { listPendingCleanup, registerCleanupRoot, resetCleanupHostBoot, setCleanupRegistryDir } from '../lib/kernel/result-cleanup-registry.js'
+import { listPendingCleanup, registerCleanupRoot, resetCleanupHostBoot, setCleanupRegistryDir, liveCleanupRoots, releaseCleanupRootLive } from '../lib/kernel/result-cleanup-registry.js'
+import { resultStorage } from '../lib/kernel/result-storage.js'
 import { invoke as fileCall } from '../lib/file/worker.js'
 import { withTempDir } from './lib/harness.mjs'
 
@@ -34,6 +35,22 @@ await test('disposal cancels owned work, waits for settlement, then purges exact
   assert.deepEqual(events, ['aborted', 'settled', 'purged', 'reopened'])
   assert.notEqual(resultSessionNonce(ctx, reopened), nonce)
   await expireResultSession(ctx, reopened)
+})
+
+await test('a read-only registration never replaces an earlier writer purge', async () => {
+  await withTempDir('lifecycle-authority', async dir => {
+    setCleanupRegistryDir(path.join(dir, 'registry'))
+    const ctx = {}, session = { id: 'authority' }, root = path.join(dir, 'dsh-ops-results-' + 'b'.repeat(64)), events = []
+    try {
+      registerCleanupRoot(root, { sessionHeading: 'heading', workspaceRoot: dir })
+      registerResultCleanup(ctx, session, 'cache', async () => { events.push('writer') }, root, 'workspace-write')
+      // A read-only call reaches resultStorage too; its closure can only fail the authority
+      // check, so it must not displace the writer's purge.
+      registerResultCleanup(ctx, session, 'cache', async () => { events.push('reader') }, root, 'read-only')
+      await expireResultSession(ctx, session)
+      assert.deepEqual(events, ['writer'], 'the read-only closure owns no purge authority and must not win')
+    } finally { setCleanupRegistryDir(undefined); resetCleanupHostBoot() }
+  })
 })
 
 await test('two component owners share the live session; last unload expires it', async () => {
@@ -145,4 +162,50 @@ await test('permission changes cancel the owning Native session while sibling wo
     } finally { siblingGate.resolve({ exitCode: 0 }); await shutdown(ctx) }
   })
 })
+// #16: a mount whose effect registration is rejected (the fiber is already
+// unloading) must not count as an owner, or the leaked count keeps the last
+// real owner's teardown from ever running.
+await test('a mount on a disposed fiber never counts as an owner', async () => {
+  const { ctx } = await bootHost(), session = { id: 'failed-mount' }
+  let purged = 0, inner
+  try {
+    registerResultCleanup(ctx, session, 'cache', async () => { purged++ })
+    const dead = await ctx.plugin(innerCtx => { inner = innerCtx })
+    await dead.dispose()
+    assert.throws(() => mountResultLifecycle(inner), /inactive context|INACTIVE_EFFECT/)
+    const owner = await ctx.plugin(context => mountResultLifecycle(context))
+    await owner.dispose()
+    assert.equal(purged, 1, 'the only real owner unloads as the last owner')
+  } finally { await shutdown(ctx) }
+})
+
+// #19, Windows only: the ACL grant await is the one window between reading the
+// session nonce and registering the cleanup that owns the cache root. A session
+// closing in that window must not leave the root (and its absolute path) in the
+// live set forever.
+if (process.platform === 'win32') await test('a session closing during the cache grant leaves no live root', async () => {
+  await withTempDir('storage-close-race', async dir => {
+    const session = { id: 'close-race' }
+    const policy = { mode: 'workspace-write', workspaceRoot: dir, sessionId: session.id }
+    const cacheRoot = path.join(dir, 'cache')
+    setCleanupRegistryDir(path.join(dir, 'registry'))
+    let sandbox
+    const ctx = { logger: { warn() {} }, get: name => name === 'sandbox' ? sandbox
+      : name === 'sandboxPolicy' ? { resolve: () => policy } : undefined }
+    try {
+      sandbox = { prepareResultStorage: async () => {
+        // The nonce was read before this await; the session now closes.
+        await expireResultSession(ctx, session)
+        return { enforcement: 'partial', argv: ['runner', '--temp', cacheRoot, '--temp-write-sid', 'S-1-4-101-202-1', '--', 'worker'] }
+      } }
+      await assert.rejects(resultStorage(ctx, session, undefined, 'worker', 'result', policy, [], false), /expired|closing/)
+      assert.equal(liveCleanupRoots().has(cacheRoot), false, 'a cleanup that never registered must not leave its root live')
+    } finally {
+      releaseCleanupRootLive(cacheRoot)
+      setCleanupRegistryDir(undefined)
+      resetCleanupHostBoot()
+    }
+  })
+})
+
 report('result-lifecycle')

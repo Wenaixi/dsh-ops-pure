@@ -104,7 +104,7 @@ await test('host descriptions are required and timeout overrides cap at ten minu
 await test('approval rejection and missing approval never execute or create jobs', async () => {
   for (const result of ['rejected', 'cancelled', 'unavailable', 'unexpected']) {
     const f = fixture({ mode: 'read-only', approval: { async request(req) {
-      assert.equal(req.toolName, 'ops_bash'); assert.equal(req.callId, 'shell-call'); return result
+      assert.equal(req.toolName, 'bash'); assert.equal(req.callId, 'shell-call'); return result
     } } })
     const value = await f.definition.execute({ command: 'true', description: 'Check explicit wider access', sandbox_permissions: 'danger-full-access', justification: 'Need the requested command access.' }, f.exec)
     assert.match(value.error, /APPROVAL_/); assert.equal(f.calls.length, 0)
@@ -277,7 +277,7 @@ await test('background returns a host job id and cancellation stops work', async
 })
 
 await test('the bound registry serves background work even when a re-read would not be identity-equal', async () => {
-  // This is the regression that made `ops_bash` refuse background work in the real host: the
+  // This is the regression that made `bash` refuse background work in the real host: the
   // registry is a tracked service, so `ctx.get('jobs')` returns a new proxy each call. The fixture
   // throws on that read, so only a definition that uses the bound registry can pass.
   const jobs = jobRegistry(), f = fixture({ jobs, settle: false })

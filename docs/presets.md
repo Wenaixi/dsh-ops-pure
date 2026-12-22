@@ -21,7 +21,7 @@ the sync script, how to make it the default, and the ordering required before di
   by the host loader. It then finds the declaration with `name: '@deepseek-ai/dsh-agent-preset'` and
   `config.id: 'ops-ptc'`, verifies that `plugins` is non-empty, and hands it to the registry. An unresolvable
   app-boot or fragment only warns and leaves the preset unavailable.
-- **Consequences**: there is no `ops-ptc` preset row in the plugin manager; the preset and the `ops_*` tool
+- **Consequences**: there is no `ops-ptc` preset row in the plugin manager; the preset and the OPS tool
   surface belong to the same `dsh-ops` row. Enabling the row brings both; disabling or unloading it releases
   the registration and removes both. A missing or malformed fragment, a host without the preset registry, or a
   rejected registration only warns once and leaves the preset unavailable; it never takes down the plugin row
@@ -80,7 +80,7 @@ bundle:
 - The action only changes the default preset choice; it changes no tool surface, permission or preset content.
 
 In the host picker the preset is named `OPS (PTC)` and described as
-"代码驱动的 PTC 工具面，由 dsh-ops 的 ops_* 工具扩展。".
+"代码驱动的 PTC 工具面，由 dsh-ops 的工具扩展。".
 
 ## Setting another default preset manually
 
@@ -127,11 +127,11 @@ default comes from that profile's own composition.
 | --- | --- | --- |
 | Preset declaration | `dsh-web-app` bundle's `presets/ptc.patch.yml` | registered at runtime by `dsh-ops` at apply time; definition from the shipped `presets/ops-ptc.patch.yml` fragment |
 | Plugin-manager row | a dedicated preset row | no preset row; lives and dies with the `dsh-ops` row |
-| Publication surface | official PTC tools | The OPS JSON directory exposes `ops_discover_tool` and `ops_tool_info` as `run_code` bindings; no `ops_load_sdk` or resident file tools. The plugin-level `ops_status` diagnosis is mounted for every built-in mode and is not a directory entry |
+| Publication surface | official PTC tools | The OPS JSON directory exposes `discover_tool` and `tool_info` as `run_code` bindings; no `load_sdk` or resident file tools. The plugin-level `status` diagnosis is mounted for every built-in mode and is not a directory entry |
 | Compaction | official `compaction-basic` | Registration keeps only five entries (`persona`, `agent-instructions`, `time-context`, `delegation`, and `tool-executor-ptc`) and drops the entire upstream `compaction` group, including `compaction-basic` |
-| Subagent delegation | upstream `delegation` group | Retains the upstream `delegation` group (`subagent`, `subagent_fork`, and `subagent-control`) because the `run_code` directory has no equivalent (#1139). The group's workflow plugins are disabled upstream |
+| Subagent delegation | upstream `delegation` group | Retains the upstream `delegation` group (`subagent`, `subagent_fork`, `send_message`, `interrupt_agent`, `list_agents`, `wait_agent`; the control tools are what the `subagent-control` Loader row registers) because the `run_code` directory has no equivalent (#1139). The group's workflow plugins are disabled upstream |
 | Batch-call guidance | none | `batchingGuidance`: defaults true in code and the packaged `ops-ptc` section, including legacy whole-row overrides that omit the section; explicit false disables it; one lesson riding the first accepted pre-step batch, then shape notices for root `run_code` programs (`bypass`/`plan`/`shape`, each latched per turn and re-armed by compliance); both are delivered as user-role messages that enter logged history, with the lesson under `dsh-ops:batching-guidance` and corrections under `dsh-ops:batching-notice` (no plugin envelope); text in the editable `prompts/batching-guidance.md` |
-| Single-row section | `ptc` | `ops-ptc` (`enabled`, `dynamicTools`, `toolIndexFile`, `batchingGuidance`; no `bashPath` or `disclosurePolicy`) |
+| Single-row section | `ptc` | `ops-ptc` (`enabled`, `dynamicTools`, `toolIndexFile`, `batchingGuidance`; no `bashPath`; `disclosurePolicy` is YAML-only and applies to both `ptc` and `ops-ptc`) |
 | Default preset | decided by the host/operator | set once by the detail page's button (`applied`/`no-update`); never forced; unloading restores the host default only when the current selection is still `ops-ptc` |
 | Ordering | order 2 | order 6, sorted after the official rows |
 
@@ -143,4 +143,4 @@ conditions, delivery and how to edit the text file.
 
 - [Configuration reference](configuration-reference.md) — every key and default of the `ops-ptc` section
 - [Component reference](component-reference.md) — the `dsh-ops/mode-ops-ptc` legacy row versus the merged section
-- [Dynamic tool directory](dynamic-tool-directory.md) — `dynamicTools` and next-turn visibility of `ops_load_sdk`
+- [Dynamic tool directory](dynamic-tool-directory.md) — `dynamicTools` and next-turn visibility of `load_sdk`

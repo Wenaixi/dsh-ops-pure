@@ -25,6 +25,9 @@ export function onIntegrationsChange(ctx: Context, listener: () => void): () => 
 }
 export async function joinIntegration(ctx: Context, config: IntegrationConfig) {
   const { scopeOf, scopeChainOf } = await loadScopes()
+  // A fiber can enter UNLOADING during the await above; the binding below would
+  // then outlive the context that was supposed to dispose it.
+  ctx.fiber.assertActive()
   const key = rootOf(ctx)
   let state = states.get(key)
   if (!state) { state = { bindings: [], listeners: new Set(), chain: scopeChainOf }; states.set(key, state) }

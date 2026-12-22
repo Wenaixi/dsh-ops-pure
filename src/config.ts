@@ -114,7 +114,10 @@ function optionalInteger(raw: Record<string, unknown>, key: string, fallback: nu
  */
 function optionalStringList(raw: Record<string, unknown>, key: string, fallback: string[]): string[] {
   const value = raw[key]
-  if (value === undefined || value === null) return fallback
+  // A copy even when the key is absent: the fallback is a shared constant, and one
+  // consumer sorting, de-duplicating or pushing into the result would otherwise
+  // poison every later resolveConfig in this process.
+  if (value === undefined || value === null) return [...fallback]
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string' || entry.trim() === '')) {
     throw new ConfigError(`${key} must be an array of non-empty strings, got ${JSON.stringify(value)}`)
   }

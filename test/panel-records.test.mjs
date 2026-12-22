@@ -43,8 +43,38 @@ await test('valid projected records retain partial usage, new event types and nu
   assert.equal(document.verify.degraded, false)
   assert.equal(document.events.types['future/event'], 1)
   assert.equal(document.metrics.eventCount, 3)
-  assert.deepEqual(document.metrics.usage, { inputTokens: 1, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 4, grandTotal: 4 })
+  assert.deepEqual(document.metrics.usage, { inputTokens: 1, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 4, totalTokens: 0, grandTotal: 4 })
   assert.deepEqual(document.conversation.map(row => row.text), ['first\nsecond', ''])
+})
+
+await test('the host totalTokens is kept and summed, never dropped by the fold', () => {
+  const record = (seq, usage) => ({ record: 'event', seq, time: 1, type: 'assistant/message',
+    usageReported: true, usageBuckets: Object.keys(usage), usage })
+  const document = foldRecords([
+    record(0, { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 16 }),
+    record(1, { inputTokens: 20, outputTokens: 8, cacheReadTokens: 1, cacheWriteTokens: 0, totalTokens: 30 }),
+  ])
+  assert.equal(document.metrics.usage.totalTokens, 46, 'the host total is the sum of every report')
+  assert.equal(document.metrics.usage.grandTotal, 44, 'grandTotal stays the four core buckets')
+  assert.notEqual(document.metrics.usage.totalTokens, document.metrics.usage.grandTotal, 'the two totals are independent facts')
+  // A document that never reported a total keeps the initial zero.
+  assert.equal(foldRecords([]).metrics.usage.totalTokens, 0)
+})
+
+await test('hostile event types and tool names count as own keys instead of mutating prototypes', () => {
+  const records = [
+    { record: 'event', seq: 0, time: 1, type: '__proto__', payload: { text: 'hostile type' } },
+    { record: 'event', seq: 1, time: 2, type: 'tool/call', name: 'constructor' },
+    { record: 'event', seq: 2, time: 3, type: 'tool/call', name: '__proto__' },
+  ]
+  const document = foldRecords(records)
+  assert.equal(document.events.types['__proto__'], 1, 'the event type is counted, not read from Object.prototype')
+  assert.equal(Object.hasOwn(document.events.types, '__proto__'), true)
+  assert.equal(document.metrics.toolCallsByName.constructor, 1, 'the tool name is counted, not the Object constructor')
+  assert.equal(document.metrics.toolCallsByName['__proto__'], 1)
+  assert.equal(Object.getPrototypeOf(document.events.types), Object.prototype, 'output is a plain object again')
+  assert.equal(Object.getPrototypeOf(document.metrics.toolCallsByName), Object.prototype)
+  assert.equal(Object.getPrototypeOf({}), Object.prototype, 'Object.prototype itself stays untouched')
 })
 
 await test('a malformed persisted event cannot prevent valid crash recovery or explicit sealing', async () => {

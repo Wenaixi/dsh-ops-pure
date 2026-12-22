@@ -1,5 +1,5 @@
 /**
- * Publishing the `ops_bash` tool: which compositions register it, what the
+ * Publishing the `bash` tool: which compositions register it, what the
  * definition looks like to the real registry's schema gate, and what happens
  * when a rung is missing.
  *
@@ -16,6 +16,7 @@ import {
   publishShellTools,
   resolveShells,
 } from '../lib/shells.js'
+import { CLI_NAME } from '../lib/cli-name.js'
 import { assert, TEST_HOME, report, test, withTempDir } from './lib/harness.mjs'
 import { config, fakeRegistry, fakeSubprocess, makeExecutable } from './lib/shells-fixtures.mjs'
 
@@ -40,7 +41,7 @@ await test('a missing bash publishes nothing and warns instead of failing', asyn
     assert.equal(warnings.length, 1)
     assert.match(warnings[0], /bash is unavailable/)
     assert.ok(warnings[0].includes('Pinned complete Niubash v1.5.0 is missing or unsupported.'), warnings[0])
-    assert.ok(warnings[0].includes('Run dsh-ops provision-shells --bash to restore it, or configure an explicit absolute bashPath.'), warnings[0])
+    assert.ok(warnings[0].includes(`Run ${CLI_NAME} provision-shells --bash to restore it, or configure an explicit absolute bashPath.`), warnings[0])
     assert.ok(warnings[0].includes('No automatic Git Bash or system shell fallback.'), warnings[0])
     assert.equal(typeof dispose, 'function')
     dispose()
@@ -60,7 +61,7 @@ await test('publishBashTool:false publishes nothing even when a bash was resolve
   })
 })
 
-await test('no subprocess service means no ops_bash, with a warning', async () => {
+await test('no subprocess service means no bash, with a warning', async () => {
   await withTempDir('shells-nosubprocess', async (dir) => {
     // A resolved bash is not enough: without `ctx.subprocess` the tool could be
     // registered and then fail on every call, which would let the ladder
@@ -78,12 +79,12 @@ await test('no subprocess service means no ops_bash, with a warning', async () =
     assert.equal(live.size, 0)
     assert.equal(warnings.length, 1)
     assert.match(warnings[0], /no subprocess service/)
-    assert.match(warnings[0], /ops_bash is not published/)
+    assert.match(warnings[0], new RegExp(`${BASH_TOOL_NAME} is not published`))
     dispose()
   })
 })
 
-await test('an available bash registers ops_bash, and the disposer removes it', async () => {
+await test('an available bash registers bash, and the disposer removes it', async () => {
   await withTempDir('shells-register', async (dir) => {
     const bash = makeExecutable(path.join(dir, 'bash'))
     const { service } = fakeSubprocess()
@@ -116,7 +117,7 @@ await test('an available bash registers ops_bash, and the disposer removes it', 
   })
 })
 
-await test('the ops_bash definition passes the real registry\'s schema gate', async () => {
+await test('the bash definition passes the real registry\'s schema gate', async () => {
   // The fake registry used above does not validate anything, which is exactly
   // how a type-array schema (`['integer', 'null']`) once shipped and then made
   // the real registry refuse the registration with
@@ -134,7 +135,7 @@ await test('the ops_bash definition passes the real registry\'s schema gate', as
   })
 })
 
-await test('no part of the ops_bash definition declares a type array', async () => {
+await test('no part of the bash definition declares a type array', async () => {
   // An equivalent structural check that does not depend on the host package,
   // walking `output` AND `parameters`, so the same mistake cannot reappear in
   // the argument schema either.

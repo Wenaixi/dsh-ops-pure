@@ -13,7 +13,7 @@ collect [runtime evidence](windows-runtime-evidence.md) before assigning a cause
 
 ## Bash disappears or registration repeats during session changes
 
-Session Bash publication is per agent and generation-aware. Overlapping consumers no longer register the same name twice, a queued registration updates the entry only when it settles, and one failed generation is reported once rather than retried in a synchronous storm. A `turn/start` event re-asserts the current authority, so an interrupted turn cannot leave `ops_bash` missing until an unrelated asynchronous event happens to arrive. If a name conflict is reported, capture that single warning and the following turn boundary rather than restarting the host repeatedly (#579, #842, #873).
+Session Bash publication is per agent and generation-aware. Overlapping consumers no longer register the same name twice, a queued registration updates the entry only when it settles, and one failed generation is reported once rather than retried in a synchronous storm. A `turn/start` event re-asserts the current authority, so an interrupted turn cannot leave `bash` missing until an unrelated asynchronous event happens to arrive. If a name conflict is reported, capture that single warning and the following turn boundary rather than restarting the host repeatedly (#579, #842, #873).
 
 ## Installation and payloads
 
@@ -26,7 +26,7 @@ Measured on 2026-10-12: on `registry.npmmirror.com`, `@dsh-ops/bash-win32-x64` r
 **Preferred remedy**: `provision-shells` bypasses the registry, fetches the pinned asset from the upstream GitHub Release, checks its sha256, unpacks it and writes a `.provisioned.json` receipt.
 
 ```console
-npx --yes dsh-ops@latest provision-shells --bash
+npx --yes @wenaixi/dsh-ops-pure@latest provision-shells --bash
 ```
 
 Behind a proxy (`HTTPS_PROXY` is handed to curl explicitly as `--proxy` and is inherited through the environment as well):
@@ -34,13 +34,13 @@ Behind a proxy (`HTTPS_PROXY` is handed to curl explicitly as `--proxy` and is i
 ```console
 :: cmd
 set HTTPS_PROXY=http://127.0.0.1:<clash-port>
-npx --yes dsh-ops@latest provision-shells --bash
+npx --yes @wenaixi/dsh-ops-pure@latest provision-shells --bash
 ```
 
 ```console
 # PowerShell
 $env:HTTPS_PROXY = 'http://127.0.0.1:<clash-port>'
-npx --yes dsh-ops@latest provision-shells --bash
+npx --yes @wenaixi/dsh-ops-pure@latest provision-shells --bash
 ```
 
 **To check the result, run the profile's own copy**: `ladder` reports the bundled rung of **the copy that runs it**, so `npx … ladder` inspects the npx cache copy and its answer has nothing to do with your profile.
@@ -53,9 +53,9 @@ The provisioned copy lives in `<DSH_HOME>/dsh-ops/shells` (shared across profile
 
 **Do not** work around a missing payload with `allowSystemShellFallback: true`: that lowers the security posture (it uses a system bash with no pinned digest), and the one-time startup configuration migration sets it back to `false`.
 
-### `ops_bash` errors when the bundled bash payload is gone
+### `bash` errors when the bundled bash payload is gone
 
-When the bundled bash payload remains declared in the profile lockfile but its package directory has been removed by the host package manager, `ops_bash` returns a readable `ENOENT` diagnostic instead of exposing a raw `spawn` exception to the model. Restore the dependency with the profile's frozen install or official plugin manager; it does not silently switch to an unauthorized system bash.
+When the bundled bash payload remains declared in the profile lockfile but its package directory has been removed by the host package manager, `bash` returns a readable `ENOENT` diagnostic instead of exposing a raw `spawn` exception to the model. Restore the dependency with the profile's frozen install or official plugin manager; it does not silently switch to an unauthorized system bash.
 
 ### How do I verify what I downloaded from a Release
 
@@ -85,11 +85,11 @@ Long scripts, heredocs and multi-layer quotes and backslashes make the model esc
 
 ### An argument is rejected as unknown
 
-A key the `ops_bash` schema does not declare is refused before execution, and the error names both the unknown keys and the accepted ones. This is deliberate — nothing is silently ignored.
+A key the `bash` schema does not declare is refused before execution, and the error names both the unknown keys and the accepted ones. This is deliberate — nothing is silently ignored.
 
-### The model calls `bash` instead of `ops_bash`
+### The model calls a shell tool by another name
 
-This package publishes exactly one shell tool, named `ops_bash`; there is no `bash` alias. The tool table is assembled by the host from the names this package declares once (`publicToolName` in `src/policy.ts`), and a misnamed call never reaches this package: the host answers with its own unknown-tool message, so any did-you-mean correction also belongs to the host, not here. Point the model back to the real name — the tool table and the prompt both spell `ops_bash` — instead of expecting a silent alias.
+This package publishes exactly one shell tool, named `bash`; there is no alias. The tool table is assembled by the host from the names this package declares once (`publicToolName` in `src/policy.ts`), and a misnamed call never reaches this package: the host answers with its own unknown-tool message, so any did-you-mean correction also belongs to the host, not here. Point the model back to the real name — the tool table and the prompt both spell `bash` — instead of expecting a silent alias.
 
 ### Bash script files, PATH precedence and empty input
 
@@ -105,19 +105,19 @@ NUL device. Programs still see EOF, including scripts and commands that read
 stdin; this avoids the reported MSYS fd-0 device initialization condition
 (#372 section 1) without changing sandbox permissions.
 
-### `ops_bash` cannot run a custom bashPath or Git for Windows in restricted modes
+### `bash` cannot run a custom bashPath or Git for Windows in restricted modes
 
-Symptom, in a read-only or workspace-write session: `EXECUTOR_UNAVAILABLE: ops_bash cannot run the configured bashPath … in restricted modes` (0.3.0 printed `This MSYS version has no verified DSH IPC compatibility build. Rebuild the matching proxies`).
+Symptom, in a read-only or workspace-write session: `EXECUTOR_UNAVAILABLE: bash cannot run the configured bashPath … in restricted modes` (0.3.0 printed `This MSYS version has no verified DSH IPC compatibility build. Rebuild the matching proxies`).
 
 **This is by design.** Under the DSH Windows restricted token, MSYS cannot create its own signal pipe (`couldn't create signal pipe, Win32 error 5` / `0xC0000142`). dsh-ops makes Bash work there with IPC compatibility proxies verified against one pinned `msys-2.0.dll`. Any other MSYS build — your own Git for Windows, a custom `bashPath`, a system bash from `allowSystemShellFallback` — is refused rather than run unconfined. Rebuilding the proxies is not an end-user remedy: `npm run build:bash-ipc` only re-pins the bundled payload.
 
 What to do:
 
-- Remove `bashPath` (and `allowSystemShellFallback`) from the mode row so the bundled pinned bash is used; if that payload is missing, run `npx --yes dsh-ops@latest provision-shells --bash`.
+- Remove `bashPath` (and `allowSystemShellFallback`) from the mode row so the bundled pinned bash is used; if that payload is missing, run `npx --yes @wenaixi/dsh-ops-pure@latest provision-shells --bash`.
 - Or switch the session to `danger-full-access`, where `bashPath` runs directly.
 - Check with the profile's own copy: `node "<profile>\node_modules\dsh-ops\bin\dsh-ops.mjs" ladder --config <file>` reports `restricted: yes/no` for the resolved bash.
 
-### A full-access `ops_bash` child seems to keep the restricted Low token
+### A full-access `bash` child seems to keep the restricted Low token
 
 The session mode projects straight through in full access: the selected payload
 spawns without `sandbox.confine`, a plain `bashPath` runs directly, and the child
@@ -145,18 +145,18 @@ Symptom, in a read-only or workspace-write session: an `EXECUTOR_UNAVAILABLE` wh
 
 Restricted calls run the pinned Bash from a private, verified copy under `<DSH_HOME>/dsh-ops/bash-ipc/<identity>`. The first confined call stages it (about 10 seconds for the 412 MB payload); later calls reuse it. The stage name says whether another call can help:
 
-- `bash-staging-failed` — the copy did not finish (an interrupted host, antivirus holding the freshly written tree, a full disk). The next call stages a fresh copy, so retry once; if it repeats, stop every confined shell and run `dsh-ops bash-runtime clean-cache --yes --all-hosts-stopped`, then retry.
+- `bash-staging-failed` — the copy did not finish (an interrupted host, antivirus holding the freshly written tree, a full disk). The next call stages a fresh copy, so retry once; if it repeats, stop every confined shell and run `dsh-ops-pure bash-runtime clean-cache --yes --all-hosts-stopped`, then retry.
 - `bash-generation-quarantine-failed` — an unverifiable generation is still in use. Stop the confined shells that may own it, then retry; the retry quarantines it and stages a fresh copy.
-- `bash-lifecycle-lock-busy (<pid>)` — a host died while holding `<DSH_HOME>/dsh-ops/bash-ipc/.ops-lifecycle-lock`. The lock is never stolen from an owner that may still be alive. Stop every OPS host and confined shell, run `dsh-ops bash-runtime clean-cache --yes --all-hosts-stopped`, then retry.
-- `bash-runtime-missing` / `bash-ipc-mismatch` — the pinned payload or the IPC compatibility receipt is absent or changed. Restore the profile dependencies or run `dsh-ops provision-shells --bash`; a retry cannot repair these.
+- `bash-lifecycle-lock-busy (<pid>)` — a host died while holding `<DSH_HOME>/dsh-ops/bash-ipc/.ops-lifecycle-lock`. The lock is never stolen from an owner that may still be alive. Stop every OPS host and confined shell, run `dsh-ops-pure bash-runtime clean-cache --yes --all-hosts-stopped`, then retry.
+- `bash-runtime-missing` / `bash-ipc-mismatch` — the pinned payload or the IPC compatibility receipt is absent or changed. Restore the profile dependencies or run `dsh-ops-pure provision-shells --bash`; a retry cannot repair these.
 
 An interrupted staging leaves a `stage-*` directory in the cache. Confined calls reclaim copies older than one hour automatically (the reported reclaimable bytes include them), `clean-cache --yes --all-hosts-stopped` removes all of them, and deleting them by hand while no confined shell is running is equally safe.
 
 ### Windows Niubash preparation is slow or old execution trees remain
 
 Payload bytes are hashed against the frozen manifest once, where they enter the machine: the
-package build and `dsh-ops provision-shells --bash`. Selecting Niubash (mount, the settings page,
-`ops_status`) only checks that every pinned file is present with its pinned size; it reads no
+package build and `dsh-ops-pure provision-shells --bash`. Selecting Niubash (mount, the settings page,
+`status`) only checks that every pinned file is present with its pinned size; it reads no
 contents and writes nothing. The first Bash call in a process prepares one runtime per manifest
 hash at `<DSH_HOME>/dsh-ops/shells/niubash-prepared/<manifest hash>`, asynchronously: it copies the
 payload without source hardlinks, materializes the command faces and six startup directories, and
@@ -181,8 +181,8 @@ not a separate security boundary against the account or an administrator (#870).
   allow-list rules should target the fixed prepared location, not a per-call temporary directory.
 - For leftovers from older releases, stop **every OPS host and Bash job**, then use the installed
   package's CLI with the original `DSH_HOME` and, if set, `DSH_OPS_EXEC_ROOT`:
-  `dsh-ops cache status --kind exec-tree`, then
-  `dsh-ops cache reclaim --kind exec-tree --all-hosts-stopped --yes`.
+  `dsh-ops-pure cache status --kind exec-tree`, then
+  `dsh-ops-pure cache reclaim --kind exec-tree --all-hosts-stopped --yes`.
   `DSH_OPS_EXEC_ROOT` remains relevant only for discovering those legacy trees. Reclamation clears
   legacy seals before deletion and does not reinstall a corrupt source. Do not recursively delete
   trees by wildcard or remove them while jobs are running.
@@ -228,9 +228,9 @@ What to do:
   they can confirm or correct the interpreter-resolution attribution
   (unresolved-upstream).
 
-### `ops_bash` flashes a console window on Windows 10 with Windows Terminal
+### `bash` flashes a console window on Windows 10 with Windows Terminal
 
-Symptom: every `ops_bash` call briefly flashes a black console window when
+Symptom: every `bash` call briefly flashes a black console window when
 Windows Terminal is the system's default terminal application on Windows 10.
 What is observed is the comparison, not the mechanism: switch the default back
 to the Windows Console Host and see whether the flashing stops. The likely
@@ -262,7 +262,7 @@ What to do:
 - Collect the matching event before restoring: Defender
   `Get-MpThreat` / `Get-MpThreatDetection` (or the ESET detection log) with its
   timestamp, action and the exact file path.
-- Restore the complete pinned tree with `dsh-ops provision-shells --bash`, which
+- Restore the complete pinned tree with `dsh-ops-pure provision-shells --bash`, which
   re-verifies every member.
 - An allow-list rule, if you choose one, targets the fixed prepared location —
   never disable protection or broadly trust the payload tree.
@@ -282,7 +282,7 @@ an empty false-success result is a separate problem (#374 and #373).
 
 ### Bash approval is rejected or unavailable
 
-`ops_bash` uses host approval for a strictly wider `sandbox_permissions` mode. Supply a non-empty `justification` for that exact command. A rejection or missing approval service prevents execution; do not retry through another shell. Approval does not repair an incompatible restricted Bash runtime.
+`bash` uses host approval for a strictly wider `sandbox_permissions` mode. Supply a non-empty `justification` for that exact command. A rejection or missing approval service prevents execution; do not retry through another shell. Approval does not repair an incompatible restricted Bash runtime.
 
 ### Desktop runs Bash without Node mode
 
@@ -297,7 +297,7 @@ as Node instead of being refused as before; the sandbox provider is the only pro
 argv, and for a confined call the alternative is Bash that never starts.
 An unconfined call is not touched, a host that supplies a real Node runner keeps its own
 environment, and an explicit `ELECTRON_RUN_AS_NODE=1` is never duplicated. The variable is inherited
-by the command's own children, so an Electron application started from a confined `ops_bash` also
+by the command's own children, so an Electron application started from a confined `bash` also
 runs in Node mode; the sandboxed host process tree already behaves that way, so the exposure does
 not grow. A command that legitimately exits 0 with no output remains successful.
 
@@ -315,7 +315,7 @@ repair token construction, DLL initialization, or a foreign MSYS shared object's
 
 ### Empty placeholder arguments on file tools
 
-Strict tool-call adapters that fill every schema field send `""`, `null` or `[]` for unused optional fields of `ops_inspect_local_file`, `ops_grep`, `ops_glob` and `ops_replace`. The plugin drops those placeholders for optional fields before the native worker runs, so they no longer trip `path`/`encoding`/`view` validation. Required fields, `replacement: ""`, `false` and `0` are forwarded unchanged, so genuinely invalid values still error.
+Strict tool-call adapters that fill every schema field send `""`, `null` or `[]` for unused optional fields of `inspect_local_file`, `grep`, `glob` and `replace`. The plugin drops those placeholders for optional fields before the native worker runs, so they no longer trip `path`/`encoding`/`view` validation. Required fields, `replacement: ""`, `false` and `0` are forwarded unchanged, so genuinely invalid values still error.
 
 ---
 
@@ -323,7 +323,7 @@ Strict tool-call adapters that fill every schema field send `""`, `null` or `[]`
 
 ### Host `edit` says "has not been read" or "changed since it was read" after ops file tools
 
-Fixed since this change: `ops_inspect_local_file` and `ops_replace` report to the host's read-before-edit table like host `read`/`edit`, so host `edit` works right after them. On older versions (FastCtx-backed 0.2.x), ops reads did not count — read the file with the host `read` tool before using host `edit`. (#17)
+Fixed since this change: `inspect_local_file` and `replace` report to the host's read-before-edit table like host `read`/`edit`, so host `edit` works right after them. On older versions (FastCtx-backed 0.2.x), ops reads did not count — read the file with the host `read` tool before using host `edit`. (#17)
 
 ### Do the file tools need command permission?
 
@@ -332,8 +332,9 @@ No. Fixed file operations follow a trusted-operation policy fence matching DSH f
 ### Credential locations are refused in every direction
 
 **This is by design.** The file tools refuse to touch a credential location (`~/.ssh`, `~/.aws`,
-`~/.config/gcloud`, `.netrc`, `.npmrc`, `.pypirc`, `id_rsa`/`id_ed25519`-style keys,
-`*credentials.{json,yaml,ini}`, `.env` and the DSH credential stores) and answer `CREDENTIAL_DENIED`:
+`~/.config/gcloud`, `~/.gnupg`, `~/.config/gh`, `~/.cargo/credentials`, `~/.vault-token`, `~/.pgpass`,
+`.netrc`, `.npmrc`, `.pypirc`, `id_rsa`/`id_ed25519`-style keys, `*credentials.{json,yaml,ini,toml}`,
+`.env` and the DSH credential stores) and answer `CREDENTIAL_DENIED`:
 reads are refused, and so are writes, `copy`/`move` destinations, `replace` targets and `remove`.
 `glob` and `grep` never list those paths either. Under `danger-full-access` the DSH permission mode
 would allow the writes, so this fence is what keeps a credential file from being created, overwritten
@@ -367,11 +368,11 @@ release never creates them.
 
 ### Where did the background tools go?
 
-The `dsh-ops/background` component and its FastCtx-backed tools (`ops_run`, `ops_run_background`, `ops_job_output`, `ops_job_list`, `ops_job_kill`) were removed. A profile row that still names `dsh-ops/background` loads as a no-op and logs `the dsh-ops/background component (FastCtx background jobs) was removed in this version; it publishes no tools`; delete the row to silence it. For a long-running process, use `ops_bash` with `run_in_background` when host jobs are available, then collect it with the host `job_output` tool.
+The `dsh-ops/background` component and its FastCtx-backed tools (`ops_run`, `ops_run_background`, `ops_job_output`, `ops_job_list`, `ops_job_kill`) were removed. A profile row that still names `dsh-ops/background` loads as a no-op and logs `the dsh-ops/background component (FastCtx background jobs) was removed in this version; it publishes no tools`; delete the row to silence it. For a long-running process, use `bash` with `run_in_background` when host jobs are available, then collect it with the host `job_output` tool.
 
 ### `DSH workspace preparation failed`
 
-Before the first restricted `run_code` / `pwsh` / `bash` / `ops_bash` call in a workspace-write session, dsh-ops accepts an existing effective `WRITE_OWNER` grant as-is, whatever the root's owner, or gives the workspace root a directory-only `WRITE_OWNER` ACE; either way the host sandbox gets the grant it needs. When an ACE is added, the original DACL is backed up to `<DSH_HOME>/dsh-ops/acl-backups/` first. Later calls take a fast `ready` path.
+Before the first restricted `run_code` / `pwsh` / `bash` call in a workspace-write session, dsh-ops accepts an existing effective `WRITE_OWNER` grant as-is, whatever the root's owner, or gives the workspace root a directory-only `WRITE_OWNER` ACE; either way the host sandbox gets the grant it needs. When an ACE is added, the original DACL is backed up to `<DSH_HOME>/dsh-ops/acl-backups/` first. Later calls take a fast `ready` path.
 
 This step runs the package's own `bin/prepare-workspace.ps1` with Windows PowerShell 5.1 **as the current user, before sandbox confinement applies**, only on Windows in workspace-write mode, and changes only the workspace root's own DACL. Read-only and danger-full-access sessions skip it.
 
@@ -411,7 +412,7 @@ It is state left by the removed background component and is kept by default; add
 
 ### Legacy provisioned files were not cleaned up
 
-Legacy explicitly provisioned `<DSH_HOME>/dsh-ops/` files must be cleaned separately with `npx --yes dsh-ops@latest uninstall --yes`.
+Legacy explicitly provisioned `<DSH_HOME>/dsh-ops/` files must be cleaned separately with `npx --yes @wenaixi/dsh-ops-pure@latest uninstall --yes`.
 
 ---
 
@@ -467,7 +468,7 @@ effect without a restart.
 
 ## Windows Bash integrity labels
 
-`dsh-ops ladder --json` now includes `shells.bash.integrity`, separate from
+`dsh-ops-pure ladder --json` now includes `shells.bash.integrity`, separate from
 `restricted.compatible`. It reads the resolved image, its physical path, the
 PortableGit `usr/bin/bash.exe` when present, and ancestor directories. A Low or
 lower image label produces a warning: full access does not remove that label,

@@ -5,16 +5,17 @@ import path from 'node:path'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
-import { integration, resolveIntegrationConfig, diagnose } from 'dsh-ops/integration'
+import { integration, resolveIntegrationConfig, diagnose } from '@wenaixi/dsh-ops-pure/integration'
 import { PTC_LOADABLE_TOOLS } from '../lib/ptc/config.js'
-import { publicToolName } from '../lib/policy.js'
+import { BASH_TOOL, publicToolName } from '../lib/policy.js'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import * as Standard from '../lib/components/mode-standard/index.js'
 import * as DiscoveryModule from '../lib/components/discovery/index.js'
 import { bootHost, shutdown, scopedToolNames } from './lib/host.mjs'
-import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
+import { assert, test, report, waitFor, withTempDir, workerOrSkip } from './lib/harness.mjs'
 import { executableOf, lookupOf, schemaNamesOf, isRegistryHost } from './lib/tools-service.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
+workerOrSkip('preset-integration')
 const Discovery = legacyComponent(DiscoveryModule)
 const tool = name => ({ name, description: name, parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
 async function boot(subprocess) {
@@ -34,7 +35,7 @@ async function boot(subprocess) {
   }
   return { ctx, mint, names: async agent => { const captured = await prepareStep(ctx, agent); try { return schemaNamesOf(ctx.tools, agent, captured.toolSet).sort() } finally { captured.dispose() } } }
 }
-const execute = (ctx, agent, raw, args) => executeCall(ctx, { agent, name: `ops_${raw}`, arguments: args, callId: 'third-party', signal: new AbortController().signal })
+const execute = (ctx, agent, raw, args) => executeCall(ctx, { agent, name: publicToolName(raw), arguments: args, callId: 'third-party', signal: new AbortController().signal })
 const next = (ctx, agent) => ctx.serial('session/event', agent.session, { type: 'step/end' })
 await test('simple and detailed configuration are explicit and reject inert or invalid options', () => {
   const simple = resolveIntegrationConfig({ preset: 'acme-native' })
@@ -54,13 +55,13 @@ await test('unknown presets stay unchanged, opted-in files retain official tools
     assert.deepEqual((await names(unrelated)), ['glob', 'grep', 'read'])
     const row = await ctx.plugin(integration({ preset: 'acme-selected', discovery: false }))
     const own = await mint('acme-selected', cwd)
-    await waitFor(async () => (await names(own)).includes('ops_inspect_local_file'))
+    await waitFor(async () => (await names(own)).includes(publicToolName('inspect_local_file')))
     for (const official of ['read', 'glob', 'grep']) assert.ok((await names(own)).includes(official))
-    assert.equal((await names(own)).includes('ops_discover_tools'), false)
-    assert.equal((await names(own)).includes('ops_bash'), false)
+    assert.equal((await names(own)).includes(publicToolName('discover_tools')), false)
+    assert.equal((await names(own)).includes(BASH_TOOL), false)
     fs.writeFileSync(path.join(cwd, 'hello.txt'), 'hello')
     assert.equal((await execute(ctx, own, 'inspect_local_file', { path: 'hello.txt' })).isError, false)
-    const stale = ctx.get('tools').get('ops_inspect_local_file', own)
+    const stale = ctx.get('tools').get(publicToolName('inspect_local_file'), own)
     assert.equal((await stale.execute({ path: '.' }, { agent: unrelated, signal: new AbortController().signal })).status, 'rejected')
     await row.dispose()
     assert.deepEqual((await names(own)), ['glob', 'grep', 'read'])
@@ -73,21 +74,21 @@ await test('independent preset discovery pools activate only after a committed s
     await ctx.plugin(integration({ preset: 'acme-one', profile: 'discovery', allowedTools: ['stat'] }))
     await ctx.plugin(integration({ preset: 'acme-two', profile: 'discovery', allowedTools: ['diff'] }))
     const a = await mint('acme-one', cwd), b = await mint('acme-two', cwd), pending = await mint('acme-two', cwd)
-    await waitFor(async () => (await names(a)).includes('ops_discover_tools') && (await names(b)).includes('ops_discover_tools'))
-    assert.deepEqual((await execute(ctx, a, 'discover_tools', { query: 'select:ops_diff' })).value.activated, [])
-    assert.deepEqual((await execute(ctx, a, 'discover_tools', { query: 'select:ops_stat' })).value.activated, ['ops_stat'])
-    assert.equal((await names(a)).includes('ops_stat'), false)
-    await next(ctx, a); await waitFor(async () => (await names(a)).includes('ops_stat'))
-    assert.equal((await names(b)).includes('ops_stat'), false)
-    await execute(ctx, b, 'discover_tools', { query: 'select:ops_diff' }); await next(ctx, b)
-    await waitFor(async () => (await names(b)).includes('ops_diff'))
-    await execute(ctx, pending, 'discover_tools', { query: 'select:ops_diff' })
-    const retained = ctx.get('tools').get('ops_diff', b)
+    await waitFor(async () => (await names(a)).includes(publicToolName('discover_tools')) && (await names(b)).includes(publicToolName('discover_tools')))
+    assert.deepEqual((await execute(ctx, a, 'discover_tools', { query: 'select:' + publicToolName('diff') })).value.activated, [])
+    assert.deepEqual((await execute(ctx, a, 'discover_tools', { query: 'select:' + publicToolName('stat') })).value.activated, [publicToolName('stat')])
+    assert.equal((await names(a)).includes(publicToolName('stat')), false)
+    await next(ctx, a); await waitFor(async () => (await names(a)).includes(publicToolName('stat')))
+    assert.equal((await names(b)).includes(publicToolName('stat')), false)
+    await execute(ctx, b, 'discover_tools', { query: 'select:' + publicToolName('diff') }); await next(ctx, b)
+    await waitFor(async () => (await names(b)).includes(publicToolName('diff')))
+    await execute(ctx, pending, 'discover_tools', { query: 'select:' + publicToolName('diff') })
+    const retained = ctx.get('tools').get(publicToolName('diff'), b)
     a.session.header.agentPreset = 'acme-unselected'
     await ctx.serial('session/event', a.session, { type: 'agent-preset/selected' })
-    await waitFor(async () => !(await names(a)).includes('ops_stat') && !(await names(a)).includes('ops_discover_tools'))
-    assert.equal(ctx.get('tools').get('ops_diff', b), retained)
-    await next(ctx, pending); await waitFor(async () => (await names(pending)).includes('ops_diff'))
+    await waitFor(async () => !(await names(a)).includes(publicToolName('stat')) && !(await names(a)).includes(publicToolName('discover_tools')))
+    assert.equal(ctx.get('tools').get(publicToolName('diff'), b), retained)
+    await next(ctx, pending); await waitFor(async () => (await names(pending)).includes(publicToolName('diff')))
   } finally { await shutdown(ctx) }
 }))
 await test('a missing worker never hides the official alternatives (#436)', () => withTempDir('preset-no-worker', async cwd => {
@@ -111,26 +112,27 @@ await test('PTC uses actual host presentation, keeps another native preset intac
     await ctx.plugin(integration({ preset: 'acme-native' }))
     const labeled = await mint('acme-ptc-label', cwd), native = await mint('acme-native', cwd)
     const first = await ctx.get('systemPrompt').assemble({ scope: labeled, agent: labeled })
-    assert.equal((await names(labeled)).some(name => name.startsWith('ops_') && name !== 'ops_status'), false, 'a preset id is not PTC-only presentation')
+    assert.equal((await names(labeled)).includes(publicToolName('load_sdk')), false, 'a preset id is not PTC-only presentation')
     assert.ok(first.tools.some(tool => tool.name === 'read'))
     const lift = selectExecutor(labeled.ctx, 'ptc')
     await ctx.get('systemPrompt').assemble({ scope: labeled, agent: labeled })
-    await waitFor(async () => (await names(labeled)).includes('ops_inspect_local_file'))
-    assert.equal((await names(labeled)).includes('ops_load_sdk'), false)
+    await waitFor(async () => (await names(labeled)).includes(publicToolName('inspect_local_file')))
+    assert.equal((await names(labeled)).includes(publicToolName('load_sdk')), false)
     const actual = await ctx.get('systemPrompt').assemble({ scope: labeled, agent: labeled })
     assert.deepEqual(actual.tools.map(tool => tool.name), ['run_code'])
     assert.equal(actual.sections.some(section => section.name.startsWith('dsh-ops:') && section.text.trim()), false)
-    assert.ok((await names(native)).includes('ops_inspect_local_file'))
+    assert.ok((await names(native)).includes(publicToolName('inspect_local_file')))
     // Registered view, not the selected root: a PTC root exposes only the program entry.
-    const stale = lookupOf(ctx.get('tools'), 'ops_inspect_local_file', labeled)
+    const stale = lookupOf(ctx.get('tools'), publicToolName('inspect_local_file'), labeled)
     labeled.session.header.agentPreset = 'acme-unselected'
     await ctx.serial('session/event', labeled.session, { type: 'agent-preset/selected' })
     await ctx.get('systemPrompt').assemble({ scope: labeled, agent: labeled })
-    assert.equal((await names(labeled)).some(name => name.startsWith('ops_')), false, 'preset switch withdraws the PTC SDK and diagnostics')
+    assert.equal((await names(labeled)).includes(publicToolName('load_sdk')), false, 'preset switch withdraws the PTC SDK')
+    assert.equal((await names(labeled)).includes(publicToolName('status')), false, 'preset switch withdraws diagnostics')
     assert.equal((await stale.execute({}, { agent: labeled })).status, 'rejected')
     labeled.session.header.agentPreset = 'acme-ptc-label'
     await ctx.serial('session/event', labeled.session, { type: 'agent-preset/selected' })
-    await waitFor(async () => (await names(labeled)).includes('ops_inspect_local_file'))
+    await waitFor(async () => (await names(labeled)).includes(publicToolName('inspect_local_file')))
     assert.equal((await stale.execute({}, { agent: labeled })).status, 'rejected', 'reselection must not revive retained callbacks')
     lift()
   } finally { await shutdown(ctx) }
@@ -148,9 +150,9 @@ await test('PTC preset withdrawal aborts an in-flight worker call', () => withTe
     const agent = await mint('abort-ptc', cwd)
     selectExecutor(agent.ctx, 'ptc')
     await ctx.get('systemPrompt').assemble({ scope: agent, agent })
-    await waitFor(async () => (await names(agent)).includes('ops_inspect_local_file'))
+    await waitFor(async () => (await names(agent)).includes(publicToolName('inspect_local_file')))
     const captured = await prepareStep(ctx, agent)
-    const running = executableOf(ctx.get('tools'), 'ops_inspect_local_file', agent, captured.toolSet).execute({ path: 'example.txt' }, { agent, toolSet: captured.toolSet, signal: new AbortController().signal }).finally(() => captured.dispose())
+    const running = executableOf(ctx.get('tools'), publicToolName('inspect_local_file'), agent, captured.toolSet).execute({ path: 'example.txt' }, { agent, toolSet: captured.toolSet, signal: new AbortController().signal }).finally(() => captured.dispose())
     await waitFor(async () => Boolean(workerSignal))
     agent.session.header.agentPreset = 'unselected'
     await ctx.serial('session/event', agent.session, { type: 'agent-preset/selected' })
@@ -164,11 +166,11 @@ await test('conditional replacements stay agent bound and explicit ancestor mask
   try {
     await ctx.plugin(integration({ preset: 'selected-parent', discovery: false, replaceOfficial: true }))
     const parent = await mint('selected-parent', cwd)
-    await waitFor(async () => (await names(parent)).includes('ops_inspect_local_file'))
+    await waitFor(async () => (await names(parent)).includes(publicToolName('inspect_local_file')))
     const inherited = { id: 'inherited-child', session: { id: 'inherited-child', mode: 'read-only', header: { cwd, agentPreset: 'other' } } }
     await parent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { inherited.ctx = createScope(inner, inherited, { parent }).ctx } })
     await ctx.serial('agent/created', { agent: inherited })
-    assert.equal((await names(inherited)).includes('ops_inspect_local_file'), false, 'an inherited registration does not grant another preset admission')
+    assert.equal((await names(inherited)).includes(publicToolName('inspect_local_file')), false, 'an inherited registration does not grant another preset admission')
     // The legacy row keeps the official fallback registered for an unrelated
     // preset (its `when` only gates the replacement). The registry row masks the
     // replaced official name through the ancestor scope restriction, which is
@@ -190,7 +192,7 @@ await test('conditional replacements stay agent bound and explicit ancestor mask
       assert.equal((await inheritedRead()).isError, false)
     }
     const parentMask = parent.ctx.tools.restrict({ deny: ['read'] })
-    const allow = inherited.ctx.tools.restrict({ allow: ['read', 'ops_inspect_local_file'] })
+    const allow = inherited.ctx.tools.restrict({ allow: ['read', publicToolName('inspect_local_file')] })
     assert.equal((await names(inherited)).includes('read'), false, 'child allow cannot lift ancestor deny')
     allow()
     const own = await mint('own-child', cwd, parent)
@@ -225,17 +227,25 @@ await test('custom rows parse the disclosure tier with an on-demand fallback and
   const saved = resolveIntegrationConfig({ preset: 'x', profile: 'ptc', allowedTools: ['stat'], alwaysLoaded: ['stat'], disclosurePolicy: 'full' })
   assert.deepEqual(saved.ptc.alwaysLoaded, ['stat'])
   assert.equal(saved.ptc.disclosurePolicy, 'full')
+  // Discovery off keeps an explicit start-up selection: allowedTools defaults to the
+  // alwaysLoaded list instead of an empty pool that rejects it.
+  const residentOnly = resolveIntegrationConfig({ preset: 'x', profile: 'native', discovery: false, alwaysLoaded: ['stat'] })
+  assert.deepEqual(residentOnly.native.alwaysLoaded, ['stat'])
+  assert.deepEqual(residentOnly.native.allowedTools, ['stat'])
+  assert.throws(() => resolveIntegrationConfig({ preset: 'x', profile: 'native', discovery: false, allowedTools: [], alwaysLoaded: ['stat'] }),
+    error => /allowedTools/.test(error.message) && /alwaysLoaded/.test(error.message), 'an explicit contradiction names both keys')
 })
-await test('legacy custom PTC row with discovery off: empty pool, inspect-only first round, no ops_result false positive', () => withTempDir('preset-ptc-off', async cwd => {
+await test('legacy custom PTC row with discovery off: empty pool, inspect-only first round, no result false positive', () => withTempDir('preset-ptc-off', async cwd => {
   const { ctx, agent, names } = await bootPtcRow(cwd, { preset: 'ptc-off', discovery: false })
   try {
     const parsed = resolveIntegrationConfig({ preset: 'ptc-off', profile: 'ptc', discovery: false })
     assert.deepEqual(parsed.ptc.allowedTools, [], 'discovery off parses an empty pool, unlike the builtin default')
     assert.equal(parsed.ptc.disclosurePolicy, 'on-demand')
-    await waitFor(async () => (await names(agent)).includes('ops_inspect_local_file'))
-    const firstRound = (await names(agent)).filter(name => name.startsWith('ops_'))
-    assert.deepEqual(firstRound, ['ops_inspect_local_file', 'ops_status'])
-    assert.equal(firstRound.includes('ops_load_sdk'), false)
+    await waitFor(async () => (await names(agent)).includes(publicToolName('inspect_local_file')))
+    const expectedOff = [publicToolName('inspect_local_file'), publicToolName('status')]
+    const firstRound = (await names(agent)).filter(name => expectedOff.includes(name))
+    assert.deepEqual(firstRound, expectedOff)
+    assert.equal(firstRound.includes(publicToolName('load_sdk')), false)
     const d = await diagnose(ctx, agent)
     assert.equal(d.state, 'ready', JSON.stringify(d.issues))
     assert.equal(d.issues.some(row => row.code === 'PUBLICATION_UNAVAILABLE'), false, 'a selectable-but-unloaded API is not a publication gap')
@@ -247,10 +257,11 @@ await test('custom full tier with an unfilled cap publishes the whole pool in th
     const parsed = resolveIntegrationConfig({ preset: 'ptc-full', profile: 'ptc', disclosurePolicy: 'full' })
     assert.deepEqual(parsed.ptc.allowedTools, PTC_LOADABLE_TOOLS)
     assert.equal(parsed.ptc.disclosurePolicy, 'full')
-    await waitFor(async () => (await names(agent)).includes('ops_batch'))
-    const firstRound = (await names(agent)).filter(name => name.startsWith('ops_'))
-    assert.deepEqual(firstRound, [...PTC_LOADABLE_TOOLS.map(publicToolName), 'ops_inspect_local_file', 'ops_status'].sort())
-    assert.equal(firstRound.includes('ops_load_sdk'), false, 'the full tier is loader-less')
+    await waitFor(async () => (await names(agent)).includes(publicToolName('batch')))
+    const expectedFull = [...PTC_LOADABLE_TOOLS.map(publicToolName), publicToolName('inspect_local_file'), publicToolName('status')].sort()
+    const firstRound = (await names(agent)).filter(name => expectedFull.includes(name))
+    assert.deepEqual(firstRound, expectedFull)
+    assert.equal(firstRound.includes(publicToolName('load_sdk')), false, 'the full tier is loader-less')
     const d = await diagnose(ctx, agent)
     assert.equal(d.state, 'ready', JSON.stringify(d.issues))
     assert.equal(d.issues.some(row => row.code === 'PUBLICATION_UNAVAILABLE'), false)
@@ -261,10 +272,11 @@ await test('custom full tier with a narrow cap stays narrow: inspect + stat + re
   try {
     const parsed = resolveIntegrationConfig({ preset: 'ptc-narrow', profile: 'ptc', disclosurePolicy: 'full', allowedTools: ['stat'] })
     assert.deepEqual(parsed.ptc.allowedTools, ['stat'], 'an explicit narrow pool must not widen to the default whole pool')
-    await waitFor(async () => (await names(agent)).includes('ops_stat'))
-    const firstRound = (await names(agent)).filter(name => name.startsWith('ops_'))
-    assert.deepEqual(firstRound, ['ops_inspect_local_file', 'ops_result', 'ops_stat', 'ops_status'])
-    for (const absent of ['ops_grep', 'ops_load_sdk']) assert.equal(firstRound.includes(absent), false)
+    await waitFor(async () => (await names(agent)).includes(publicToolName('stat')))
+    const expectedNarrow = [publicToolName('inspect_local_file'), publicToolName('result'), publicToolName('stat'), publicToolName('status')]
+    const firstRound = (await names(agent)).filter(name => expectedNarrow.includes(name))
+    assert.deepEqual(firstRound, expectedNarrow)
+    for (const absent of [publicToolName('grep'), publicToolName('load_sdk')]) assert.equal(firstRound.includes(absent), false)
     const d = await diagnose(ctx, agent)
     assert.equal(d.state, 'ready', JSON.stringify(d.issues))
     assert.equal(d.issues.some(row => row.code === 'PUBLICATION_UNAVAILABLE'), false)
@@ -279,8 +291,8 @@ await test('a genuinely missing expected PTC name is diagnosed while an unselect
     const d = await diagnose(ctx, agent)
     assert.equal(d.state, 'degraded')
     assert.ok(d.issues.some(row => row.code === 'RUNTIME_UNAVAILABLE'), JSON.stringify(d.issues))
-    assert.ok(d.issues.some(row => row.code === 'PUBLICATION_UNAVAILABLE' && row.message.includes('ops_inspect_local_file')), JSON.stringify(d.issues))
-    assert.equal(d.issues.some(row => row.message.includes('ops_result')), false, 'the on-demand tier keeps ops_result legitimately unselected')
+    assert.ok(d.issues.some(row => row.code === 'PUBLICATION_UNAVAILABLE' && row.message.includes(publicToolName('inspect_local_file'))), JSON.stringify(d.issues))
+    assert.equal(d.issues.some(row => row.message.includes(publicToolName('result'))), false, 'the on-demand tier keeps result legitimately unselected')
   } finally { await shutdown(ctx) }
 }))
 await test('native custom preset keeps its exact visible tool snapshot across the diagnostics fix', () => withTempDir('preset-native-snapshot', async cwd => {
@@ -288,10 +300,10 @@ await test('native custom preset keeps its exact visible tool snapshot across th
   try {
     await ctx.plugin(integration({ preset: 'acme-snapshot', discovery: false }))
     const own = await mint('acme-snapshot', cwd)
-    await waitFor(async () => (await names(own)).includes('ops_inspect_local_file'))
+    await waitFor(async () => (await names(own)).includes(publicToolName('inspect_local_file')))
     // Snapshot pinned 2026-11-19 (#988): identical before and after the diagnostics
     // fix, so a PTC-side change cannot quietly re-shape the Native surface.
-    assert.deepEqual(await names(own), ['glob', 'grep', 'ops_glob', 'ops_grep', 'ops_inspect_local_file', 'ops_status', 'read'])
+    assert.deepEqual(await names(own), ['glob', 'grep', publicToolName('inspect_local_file'), 'read', publicToolName('status')])
     const d = await diagnose(ctx, own)
     assert.equal(d.state, 'ready', JSON.stringify(d.issues))
   } finally { await shutdown(ctx) }

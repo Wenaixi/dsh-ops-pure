@@ -21,6 +21,8 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { runPool, runSuite, testJobs } from './lib/suite-runner.mjs'
 import { createRunRoot, removeRunRoot } from './lib/test-roots.mjs'
+import { verifyBuildStamp } from '../scripts/lib/build/stamp.mjs'
+import { REGISTERED_EXCLUDED_SUITES } from '../scripts/lib/registered-exclusions.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -34,6 +36,13 @@ const SKIPPED_EXIT = 77
 
 const testDir = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(testDir, '..')
+// Every suite imports lib/, the compiled output, but only `pretest` builds it.
+// A direct `node test/run.mjs <filter>` after an edit to src/ would otherwise
+// test the previous code and could pass for a change that is not there at all.
+try { verifyBuildStamp(root) } catch (error) {
+  console.error(`dsh-ops test: ${error.message}`)
+  process.exit(2)
+}
 
 /**
  * The suites to run: every `*.test.mjs`, in name order, or the ones named on the
@@ -55,14 +64,14 @@ function suites() {
 const bashFixture = process.platform === 'win32'
   ? (await import('../lib/shells/pinned.js')).pinnedBashExecutable({ file: process.env.DSH_OPS_TEST_BASH, required: false }) : undefined
 /**
- * Registered exclusions from the release gate: the list and the maintainer decision
- * live in `scripts/verify-gate.mjs`, and `docs/TASK-0143-rc.1发布门禁口径.md` records
- * the basis. The gate passes the names in this variable; `npm test` and
- * `npm run verify` leave it unset and still sweep every suite. An excluded suite is
- * never executed, is reported as skipped, and is never counted as passed — the gate's
- * discovery assertion still counts every test file on disk.
+ * Registered exclusions shared with the release gate: the frozen list lives in
+ * `scripts/lib/registered-exclusions.mjs`, and `docs/TASK-0143-rc.1发布门禁口径.md`
+ * records the maintainer decision. Default runs use that list; setting
+ * `DSH_OPS_EXCLUDE_SUITES` explicitly overrides it (an empty string audits every
+ * suite). An excluded suite is never executed, is reported as skipped, and is
+ * never counted as passed — discovery still counts every test file on disk.
  */
-const excludedSuites = new Set((process.env.DSH_OPS_EXCLUDE_SUITES ?? '')
+const excludedSuites = new Set((process.env.DSH_OPS_EXCLUDE_SUITES ?? REGISTERED_EXCLUDED_SUITES.join(','))
   .split(',').map((name) => name.trim()).filter(Boolean)
   .map((name) => name.replace(/\.test\.mjs$/, '')))
 const suiteName = (suite) => path.basename(suite).replace(/\.test\.mjs$/, '')
@@ -72,12 +81,12 @@ const excluded = requestedSuites.filter((suite) => excludedSuites.has(suiteName(
 const selected = requestedSuites.filter((suite) => !excludedSuites.has(suiteName(suite)))
 const reportExcluded = () => {
   for (const suite of excluded) {
-    console.log(`--- ${path.basename(suite)} skipped (registered exclusion: outside the supported host surface, TASK-0143)`)
+    console.log(`--- ${path.basename(suite)} skipped: registered-exclusion (registered exclusion: outside the supported host surface, TASK-0143)`)
   }
 }
 if (selected.length === 0) {
   reportExcluded()
-  console.error('dsh-ops test: no suites matched')
+  console.error('dsh-ops test: no suites matched after registered exclusions')
   process.exit(1)
 }
 
@@ -185,16 +194,19 @@ await runPool(selected, { jobs, exclusive: EXCLUSIVE, run: async suite => {
   durations.push({ label, durationMs })
   process.stdout.write(`\n=== ${label} (${(durationMs / 1000).toFixed(2)}s)\n${output}${output.endsWith('\n') || !output ? '' : '\n'}`)
   if (status === SKIPPED_EXIT && !timedOut) {
+    // The suite's reason code travels in its own output; the gate allows a skip
+    // only for an explicitly listed (suite, code) pair, never for "it skipped".
+    const code = /\[code: ([\w-]+)\]/u.exec(output)?.[1] ?? 'unclassified'
     if (requireRuntime && !isAllowedSkip(label)) {
       // A skip is the suite's way of saying "this environment cannot answer".
       // When the caller has said the runtime is required, that is a failure —
       // at both layers, so neither one alone can turn it back into a pass.
       failed += 1
-      console.error(`--- ${label} skipped while DSH_OPS_REQUIRE_RUNTIME=1`)
+      console.error(`--- ${label} skipped: require-runtime while DSH_OPS_REQUIRE_RUNTIME=1 (${code})`)
       return
     }
     skipped += 1
-    console.log(`--- ${label} skipped`)
+    console.log(`--- ${label} skipped: ${code}`)
     return
   }
   if (status !== 0 || timedOut) {

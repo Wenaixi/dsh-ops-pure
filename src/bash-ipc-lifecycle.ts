@@ -80,9 +80,29 @@ export function withLifecycleLock<T>(root: string, run: ()=>T, {
     throw bashRuntimeFailure('bash-lifecycle-lock-busy',
       `the bash runtime cache lifecycle lock at ${lock} is held or was left by an interrupted process${lockOwner(lock)}; no command was executed`)
   }
-  fs.writeFileSync(path.join(lock,'owner.json'),JSON.stringify({pid:process.pid,token})+'\n',{flag:'wx'})
+  const owner=path.join(lock,'owner.json')
+  try{fs.writeFileSync(owner,JSON.stringify({pid:process.pid,token})+'\n',{flag:'wx'})}
+  catch(error){
+    // This call created the lock directory, so a failed owner record must not leave it behind:
+    // every later confined command would wait out the timeout and fail with lock-busy.
+    try{fs.unlinkSync(owner)}catch{/* a failed write may have left nothing */ }
+    try{fs.rmdirSync(lock)}catch(cleanupError){
+      if((cleanupError as NodeJS.ErrnoException).code!=='ENOENT')console.error('dsh-ops: could not remove the bash lifecycle lock after a failed owner write: '+String(cleanupError))
+    }
+    throw error
+  }
   held.add(path.resolve(root))
-  try{return run()}finally{held.delete(path.resolve(root)); fs.unlinkSync(path.join(lock,'owner.json'));fs.rmdirSync(lock)}
+  try{return run()}finally{
+    held.delete(path.resolve(root))
+    // Both removals run even when the first fails; the lock is released best-effort but a
+    // failure is never silent, because a leftover lock blocks every later confined command.
+    try{fs.unlinkSync(owner)}catch(error){
+      if((error as NodeJS.ErrnoException).code!=='ENOENT')console.error('dsh-ops: could not remove the bash lifecycle lock owner: '+String(error))
+    }
+    try{fs.rmdirSync(lock)}catch(error){
+      if((error as NodeJS.ErrnoException).code!=='ENOENT')console.error('dsh-ops: could not remove the bash lifecycle lock: '+String(error))
+    }
+  }
 }
 /** Explicit operator-only recovery, after stopping every host and confined descendant. */
 export function recoverBashLifecycleLock(root: string, {confirmedStopped=false}: {confirmedStopped?: boolean}={}): void {

@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { JSDOM, VirtualConsole } from 'jsdom'
+import { PANEL_FORMAT } from '../../lib/panel/collect.js'
 
 const html = fs.readFileSync(new URL('../../lib/panel/panel.html', import.meta.url), 'utf8')
 
@@ -61,6 +62,7 @@ export function panelDom(search = '') {
 }
 
 export const documentFor = sessionId => ({
+  schemaVersion: 1, format: PANEL_FORMAT,
   meta: { sessionId }, conversation: [], trace: [], metrics: {}, limits: {}, verify: {},
 })
 export const response = value => ({ ok: true, text: async () => JSON.stringify(value), json: async () => value })

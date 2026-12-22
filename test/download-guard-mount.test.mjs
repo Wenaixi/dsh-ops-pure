@@ -11,6 +11,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { assert, test, report } from './lib/harness.mjs'
 import { apply } from '../lib/index.js'
+import { BASH_TOOL } from '../lib/policy.js'
 
 const TEMPLATE = 'aria2c -x16 -s16 -o {file} {url}'
 const CMD = 'curl -o out.iso https://example.test/a.iso'
@@ -33,7 +34,7 @@ await test('the shipped defaults mount no refusing behaviour', async () => {
   // `download-guard.enabled: false` is what the bundle patch ships; a default
   // install must never refuse a download it was not told to police.
   const call = await boot({})
-  const decision = await call('ops_bash', { command: CMD })
+  const decision = await call(BASH_TOOL, { command: CMD })
   assert.equal(decision.kind, 'allow')
 })
 
@@ -41,7 +42,7 @@ await test('an enabled row with a template refuses, through the whole root', asy
   const call = await boot({
     'download-guard': { enabled: true, downloadGuard: { template: TEMPLATE } },
   })
-  const decision = await call('ops_bash', { command: CMD })
+  const decision = await call(BASH_TOOL, { command: CMD })
   assert.equal(decision.kind, 'deny')
   assert.ok(decision.reason.includes('aria2c -x16 -s16 -o out.iso'))
 })
@@ -52,7 +53,7 @@ await test('enabled but with an empty template stays inert', async () => {
   const call = await boot({
     'download-guard': { enabled: true, downloadGuard: { template: '' } },
   })
-  const decision = await call('ops_bash', { command: CMD })
+  const decision = await call(BASH_TOOL, { command: CMD })
   assert.equal(decision.kind, 'allow')
 })
 
@@ -62,7 +63,7 @@ await test('a disabled row ignores a template that is present', async () => {
   const call = await boot({
     'download-guard': { enabled: false, downloadGuard: { template: TEMPLATE } },
   })
-  const decision = await call('ops_bash', { command: CMD })
+  const decision = await call(BASH_TOOL, { command: CMD })
   assert.equal(decision.kind, 'allow')
 })
 
@@ -71,7 +72,7 @@ await test('ordinary commands pass through the enabled row', async () => {
     'download-guard': { enabled: true, downloadGuard: { template: TEMPLATE } },
   })
   for (const command of ['ls -la', 'git status', 'curl https://example.test/api']) {
-    const decision = await call('ops_bash', { command })
+    const decision = await call(BASH_TOOL, { command })
     assert.equal(decision.kind, 'allow', `must allow ${JSON.stringify(command)}`)
   }
 })

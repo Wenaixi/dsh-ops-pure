@@ -1,6 +1,5 @@
 /** Select a pinned payload by its metadata; prepare its runtime copy lazily, once per process. */
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -10,9 +9,11 @@ import {
   NIUBASH_EXECUTION_DIRECTORIES, NIUBASH_HOME_PATH, NIUBASH_PACKAGE_PATH,
   NIUBASH_MANIFEST_SHA256, NIUBASH_PIN, expectNiubashFile, inspectNiubashTree,
 } from '../cli/niubash-payload.js'
+import { CLI_NAME } from '../cli-name.js'
+import { dshHome } from '../paths.js'
 
 const UNAVAILABLE = 'EXECUTOR_UNAVAILABLE:'
-const unavailable = (detail: string): Error => new Error(`${UNAVAILABLE} Niubash payload is unusable: ${detail}. Restore the complete pinned v1.5.0 portable tree (dsh-ops provision-shells --bash); this is not a user authorization denial. Do not bypass confinement or fall back to another shell.`)
+const unavailable = (detail: string): Error => new Error(`${UNAVAILABLE} Niubash payload is unusable: ${detail}. Restore the complete pinned v1.5.0 portable tree (${CLI_NAME} provision-shells --bash); this is not a user authorization denial. Do not bypass confinement or fall back to another shell.`)
 const asUnavailable = (error: unknown): Error => error instanceof Error && error.message.startsWith(UNAVAILABLE)
   ? error : unavailable(error instanceof Error ? error.message : String(error))
 
@@ -22,7 +23,7 @@ export function isNiubashExecutable(file: string): boolean {
 }
 
 export function niubashPreparedRoot(env: NodeJS.ProcessEnv = process.env): string {
-  const home = env.DSH_HOME ?? path.join(os.homedir(), '.dsh')
+  const home = dshHome(env)
   return path.resolve(home, 'dsh-ops/shells/niubash-prepared', NIUBASH_MANIFEST_SHA256)
 }
 
@@ -192,7 +193,7 @@ export async function prepareNiubash(selected: string, inheritedPath = process.e
 }
 
 export function niubashCandidates(bundleRoot: string, env: NodeJS.ProcessEnv): { file: string; source: string }[] {
-  const home = env.DSH_HOME ?? path.join(os.homedir(), '.dsh')
+  const home = dshHome(env)
   return [
     { file: path.join(home, NIUBASH_HOME_PATH, 'niu.exe'), source: 'provisioned' },
     { file: path.join(bundleRoot, NIUBASH_PACKAGE_PATH, 'niu.exe'), source: 'bundled' },

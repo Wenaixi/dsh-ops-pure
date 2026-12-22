@@ -14,7 +14,7 @@
  *
  * Every row executes a real sentinel through the real worker (the read-only
  * row's inspect runs with the sandbox in read-only mode), and write authority
- * is asserted with a safe rejection: ops_load_sdk never spawns the worker for
+ * is asserted with a safe rejection: load_sdk never spawns the worker for
  * a pool-outside or permission-denied name, it answers INVALID_ARGUMENT.
  *
  * The official read/glob/grep trio is pinned as *visible* next to the ops
@@ -25,7 +25,7 @@
  * these two rows flip together with it.
  *
  * Platform note: this matrix is measured on Linux with the real worker, no
- * Windows simulation. POSIX rows keep the host shell, so ops_bash is out of
+ * Windows simulation. POSIX rows keep the host shell, so bash is out of
  * every expected set; the Windows surface has its own suites on real Windows.
  * Out of scope by card: byte accounting (V2) and real-model rounds (V5); the
  * loader-less declaration half owned by test/ptc-declaration-surface.test.mjs
@@ -43,7 +43,7 @@ import { integration } from '../lib/integration/index.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, wait, waitFor, withTempDir } from './lib/harness.mjs'
-import { definitionsOf } from './lib/tools-service.mjs'
+import { definitionsOf, isOwnedToolName } from './lib/tools-service.mjs'
 import { isRegistryHost } from './lib/tools-service.mjs'
 import { BASH_TOOL } from '../lib/policy.js'
 import { MODE_IDS } from '../lib/presets/types.js'
@@ -56,12 +56,12 @@ const OFFICIAL_TRIO = ['glob', 'grep', 'read']
 const HOST_STEP_TOOLS = []
 /** The trio stays admitted only when the row switches hiding off (#961 in baseline). */
 const HOST_STEP_TOOLS_VISIBLE = [...OFFICIAL_TRIO]
-const I = 'ops_inspect_local_file'
-const L = 'ops_load_sdk'
+const I = 'inspect_local_file'
+const L = 'load_sdk'
 /** The sixteen-API default pool: every file API but the resident inspect, plus batch and result. */
-const POOL16 = ['ops_batch', 'ops_copy', 'ops_diff', 'ops_edit_file', 'ops_glob', 'ops_grep', 'ops_move',
-  'ops_read_docx', 'ops_read_files', 'ops_read_pdf', 'ops_read_table', 'ops_remove', 'ops_replace',
-  'ops_result', 'ops_stat', 'ops_write_file']
+const POOL16 = ['batch', 'copy', 'diff', 'edit_file', 'glob', 'grep', 'move',
+  'read_docx', 'read_files', 'read_pdf', 'read_table', 'remove', 'replace',
+  'result', 'stat', 'write_file']
 
 let sequence = 0
 
@@ -74,32 +74,32 @@ function expectCell(rowId, view, expected, actual) {
 }
 
 const sdkTextOf = assembly => assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
-/** The ops_* names one assembly declares in tools:sdk (the ": {" shape). */
-const declaredOps = assembly => [...new Set([...sdkTextOf(assembly).matchAll(/^ {2}(ops_[a-z_]+): \{/gm)].map(match => match[1]))]
-  .filter(name => name !== BASH_TOOL).sort()
+/** The owned API names one assembly declares in tools:sdk (the ": {" shape). */
+const declaredOps = assembly => [...new Set([...sdkTextOf(assembly).matchAll(/^ {2}([a-z_]+): \{/gm)].map(match => match[1]))]
+  .filter(name => isOwnedToolName(name) && name !== BASH_TOOL).sort()
 /** The official trio declared in tools:sdk (the ": " shape; #961 is not in this baseline). */
 const declaredOfficial = assembly => OFFICIAL_TRIO.filter(name => new RegExp(`^ {2}${name}: `, 'm').test(sdkTextOf(assembly)))
 /** A host assembly without the step tool set reads every registered definition; never an admission proof. */
 const diagnosticOps = async (ctx, agent) => {
   const assembly = await ctx.get('systemPrompt').assemble({ scope: agent })
-  const sectioned = [...new Set([...sdkTextOf(assembly).matchAll(/^ {2}(ops_[a-z_]+): \{/gm)].map(match => match[1]))]
-    .filter(name => name !== BASH_TOOL).sort()
+  const sectioned = [...new Set([...sdkTextOf(assembly).matchAll(/^ {2}([a-z_]+): \{/gm)].map(match => match[1]))]
+    .filter(name => isOwnedToolName(name) && name !== BASH_TOOL).sort()
   // The 0.3 registry renders SDK declarations only for a declared model step, so
   // a scope-only assembly carries no name list there. The same registration
   // superset is its registered view: every definition the scope can reach before
   // any step admission. It stays a registration view, never an admission proof.
   if (sectioned.length > 0 || isRegistryHost(ctx.get('tools')) === false) return sectioned
   return definitionsOf(ctx.get('tools'), agent).map(definition => definition.name)
-    .filter(name => name.startsWith('ops_') && name !== BASH_TOOL && name !== 'ops_status').sort()
+    .filter(name => isOwnedToolName(name) && name !== BASH_TOOL && name !== 'status').sort()
 }
 // The Windows Bash tool is published beside the PTC row (shell suites cover it);
 // the tier matrix enumerates the published PTC surface.
 const admittedNames = (ctx, agent) => definitionsOf(ctx.get('tools'), agent, agent.prepared.toolSet).map(tool => tool.name)
   .filter(name => name !== BASH_TOOL)
-/** The integration diagnostics row publishes ops_status beside every built-in preset (#753). */
-const OPS_ADMITTED_EXTRA = ['ops_status']
-const admittedOps = names => names.filter(name => name.startsWith('ops_')).sort()
-const admittedHost = names => names.filter(name => !name.startsWith('ops_')).sort()
+/** The integration diagnostics row publishes status beside every built-in preset (#753). */
+const OPS_ADMITTED_EXTRA = ['status']
+const admittedOps = names => names.filter(isOwnedToolName).sort()
+const admittedHost = names => names.filter(name => !isOwnedToolName(name)).sort()
 
 async function scoped(parent, key, parentKey) {
   let result
@@ -181,13 +181,13 @@ async function program(ctx, agent, code, label) {
 
 /** The no-side-effect sentinel each row really executes through the worker. */
 function sentinelCode(spec) {
-  if (spec === 'inspect') return { code: "const sentinel = await tools.ops_inspect_local_file({ path: 'fixture.txt', limit: 2 })",
+  if (spec === 'inspect') return { code: "const sentinel = await tools.inspect_local_file({ path: 'fixture.txt', limit: 2 })",
     checks: value => { assert.equal(value.sentinelStatus, 'completed', JSON.stringify(value))
       assert.equal(value.sentinelText, true, 'the real worker answered the inspect call') } }
-  if (spec === 'grep') return { code: "const sentinel = await tools.ops_grep({ pattern: 'needle', path: '.' })",
+  if (spec === 'grep') return { code: "const sentinel = await tools.grep({ pattern: 'needle', path: '.' })",
     checks: value => { assert.equal(value.sentinelStatus, 'completed', JSON.stringify(value))
       assert.equal(value.sentinelText, true, 'the real worker answered the grep call') } }
-  if (spec === 'stat') return { code: "const sentinel = await tools.ops_stat({ path: 'fixture.txt' })",
+  if (spec === 'stat') return { code: "const sentinel = await tools.stat({ path: 'fixture.txt' })",
     checks: value => { assert.equal(value.sentinelStatus, 'completed', JSON.stringify(value)) } }
   if (spec === 'none') return { code: 'const sentinel = null', checks: () => {} }
   throw new Error('unknown sentinel: ' + spec)
@@ -204,7 +204,7 @@ async function collectViews(ctx, agent, row, phase, evidence) {
   expectCell(row.id + ':' + phase, 'admitted(host)', spec.host, admittedHost(names))
   // The diagnostic view is registration state: a load changes selection, not registration.
   if (spec.diagnostic) expectCell(row.id + ':' + phase, 'diagnostic(ops)', spec.diagnostic, await diagnosticOps(ctx, agent))
-  assert.equal(assembly.sections.some(section => section.text.includes('For on-demand APIs, use tools.ops_load_sdk')),
+  assert.equal(assembly.sections.some(section => section.text.includes('For on-demand APIs, use tools.load_sdk')),
     spec.directory, `${row.id}:${phase} directory recommendation text`)
   if (spec.loaderDescription) {
     const loader = definitionsOf(ctx.get('tools'), agent, agent.prepared.toolSet).find(tool => tool.name === L)
@@ -216,7 +216,7 @@ async function collectViews(ctx, agent, row, phase, evidence) {
   const sentinel = sentinelCode(row.sentinel[phase])
   const noSentinel = row.sentinel[phase] === 'none'
   const reject = row.reject && phase === 'first'
-    ? `const rejection = await tools.ops_load_sdk({ tools: ${JSON.stringify([row.reject.tool])} })` : ''
+    ? `const rejection = await tools.load_sdk({ tools: ${JSON.stringify([row.reject.tool])} })` : ''
   const value = await program(ctx, agent, sentinel.code + '\n' + reject + '\nreturn { '
     + probed.map(name => `${name}: typeof tools.${name}, `).join('')
     + (noSentinel ? '' : 'sentinelStatus: sentinel?.status, sentinelText: JSON.stringify(sentinel).includes(\'needle\'), ')
@@ -248,7 +248,7 @@ async function runRow(row, evidence) {
       agent.prepared.dispose(); agent.prepared = await prepareStep(ctx, agent)
       await collectViews(ctx, agent, row, 'first', evidence)
       if (row.load) {
-        const value = await program(ctx, agent, `const receipt = await tools.ops_load_sdk({ tools: ${JSON.stringify(row.load)} })\n`
+        const value = await program(ctx, agent, `const receipt = await tools.load_sdk({ tools: ${JSON.stringify(row.load)} })\n`
           + `return { receiptStatus: receipt.status, early: typeof tools.ops_${row.load[0]} }`, 'Matrix load ' + row.id)
         assert.equal(value.receiptStatus, 'completed', JSON.stringify(value))
         assert.equal(value.early, 'undefined', row.id + ': a loaded API is callable only in the next program')
@@ -264,8 +264,8 @@ async function runRow(row, evidence) {
 // legacy-off variants spelled out, each carrying inputs and expected names. ----
 
 const ON_DEMAND_CAP = { ops: [I, L], host: [...HOST_STEP_TOOLS], official: [],
-  diagnostic: [I, L, 'ops_glob', 'ops_grep', 'ops_result'], callable: [I, L],
-  absent: ['ops_glob', 'ops_grep', 'ops_result', 'ops_stat', 'ops_write_file', 'ops_batch'], directory: true }
+  diagnostic: [I, L, 'glob', 'grep', 'result'], callable: [I, L],
+  absent: ['glob', 'grep', 'result', 'stat', 'write_file', 'batch'], directory: true }
 
 const ON_DEMAND_CAP_VISIBLE_OFFICIAL = { ...ON_DEMAND_CAP,
   host: [...HOST_STEP_TOOLS_VISIBLE], official: [...OFFICIAL_TRIO] }
@@ -283,15 +283,15 @@ const ROWS = [
   { id: 'row-off', anchor: I, sentinel: { first: 'inspect' }, switches: { dynamicTools: false }, expect: { first: {
     ops: [I], host: ['glob', 'grep'], official: ['glob', 'grep'], diagnostic: [I], callable: [I],
     absent: [L, ...POOL16], directory: false } } },
-  { id: 'row-off-always', anchor: 'ops_stat', sentinel: { first: 'stat' }, switches: { dynamicTools: false, alwaysLoaded: ['stat'] }, expect: { first: {
-    ops: [I, 'ops_stat'], host: ['glob', 'grep'], official: ['glob', 'grep'], diagnostic: [I, 'ops_stat'],
-    callable: [I, 'ops_stat'], absent: [L, ...POOL16.filter(name => name !== 'ops_stat')], directory: false } } },
+  { id: 'row-off-always', anchor: 'stat', sentinel: { first: 'stat' }, switches: { dynamicTools: false, alwaysLoaded: ['stat'] }, expect: { first: {
+    ops: [I, 'stat'], host: ['glob', 'grep'], official: ['glob', 'grep'], diagnostic: [I, 'stat'],
+    callable: [I, 'stat'], absent: [L, ...POOL16.filter(name => name !== 'stat')], directory: false } } },
   { id: 'resident-off', anchor: L, load: ['grep'], reject: { tool: 'inspect_local_file', code: 'INVALID_ARGUMENT' },
     sentinel: { first: 'none', loaded: 'grep' }, switches: { residentTools: false }, expect: {
     first: { ops: [L], host: ['read'], official: ['read'], diagnostic: [L, ...POOL16],
       callable: [L], absent: [I, ...POOL16], directory: true },
-    loaded: { ops: [L, 'ops_grep'], host: ['read'], official: ['read'],
-      callable: [L, 'ops_grep'], absent: [I, 'ops_result', 'ops_stat', 'ops_glob'], directory: true } } },
+    loaded: { ops: [L, 'grep'], host: ['read'], official: ['read'],
+      callable: [L, 'grep'], absent: [I, 'result', 'stat', 'glob'], directory: true } } },
   { id: 'on-demand-first', anchor: L, sentinel: { first: 'inspect' }, switches: { allowedTools: ['glob', 'grep'] },
     expect: { first: ON_DEMAND_CAP } },
   // The unified acceptance rule (#979 §3) forces result into the load set: the
@@ -301,31 +301,31 @@ const ROWS = [
     switches: { allowedTools: ['glob', 'grep'] }, expect: { first: ON_DEMAND_CAP,
     // The pool is exhausted after the load: the directory recommendation
     // correctly disappears when no allowed name is left to load.
-    loaded: { ops: [I, L, 'ops_glob', 'ops_grep', 'ops_result'], host: [...HOST_STEP_TOOLS], official: [],
-      callable: [I, L, 'ops_glob', 'ops_grep', 'ops_result'], absent: ['ops_stat', 'ops_write_file', 'ops_batch'], directory: false } } },
-  { id: 'full-direct', anchor: 'ops_glob', sentinel: { first: 'grep' },
+    loaded: { ops: [I, L, 'glob', 'grep', 'result'], host: [...HOST_STEP_TOOLS], official: [],
+      callable: [I, L, 'glob', 'grep', 'result'], absent: ['stat', 'write_file', 'batch'], directory: false } } },
+  { id: 'full-direct', anchor: 'glob', sentinel: { first: 'grep' },
     switches: { disclosurePolicy: 'full', allowedTools: ['glob', 'grep'] }, expect: { first: {
-    ops: [I, 'ops_glob', 'ops_grep', 'ops_result'], host: [...HOST_STEP_TOOLS], official: [],
-    diagnostic: [I, 'ops_glob', 'ops_grep', 'ops_result'], callable: [I, 'ops_glob', 'ops_grep', 'ops_result'],
-    absent: [L, 'ops_stat', 'ops_write_file', 'ops_batch'], directory: false } } },
+    ops: [I, 'glob', 'grep', 'result'], host: [...HOST_STEP_TOOLS], official: [],
+    diagnostic: [I, 'glob', 'grep', 'result'], callable: [I, 'glob', 'grep', 'result'],
+    absent: [L, 'stat', 'write_file', 'batch'], directory: false } } },
   { id: 'read-only', anchor: L, sandboxMode: 'read-only', reject: { tool: 'write_file', code: 'POLICY_DENIED', status: 'rejected' },
     sentinel: { first: 'inspect' }, switches: { allowedTools: ['write_file', 'grep'] }, expect: { first: {
     ops: [I, L], host: ['glob'], official: ['glob'],
-    diagnostic: [I, L, 'ops_grep', 'ops_result', 'ops_write_file'], callable: [I, L],
-    absent: ['ops_write_file', 'ops_grep', 'ops_result', 'ops_stat'], directory: true,
+    diagnostic: [I, L, 'grep', 'result', 'write_file'], callable: [I, L],
+    absent: ['write_file', 'grep', 'result', 'stat'], directory: true,
     loaderDescription: { includes: ['write_file, grep, result'], excludes: [] } } } },
   { id: 'narrow-pool', anchor: L, reject: { tool: 'stat', code: 'INVALID_ARGUMENT' }, sentinel: { first: 'inspect' },
     switches: { allowedTools: ['grep'] }, expect: { first: { ...ON_DEMAND_CAP, host: ['glob'], official: ['glob'],
-    diagnostic: [I, L, 'ops_grep', 'ops_result'],
+    diagnostic: [I, L, 'grep', 'result'],
     loaderDescription: { includes: ['grep, result'], excludes: ['stat', 'glob'] } } } },
-  // The custom integration path also admits its own ops_status diagnostics reader,
+  // The custom integration path also admits its own status diagnostics reader,
   // which has no SDK projection: it is admitted and callable but never declared.
   { id: 'custom-preset', kind: 'integration', preset: 'matrix-custom', anchor: L, load: ['glob', 'grep', 'result'],
     sentinel: { first: 'inspect', loaded: 'grep' }, switches: { allowedTools: ['glob', 'grep'] }, expect: {
-    first: { ops: [I, L], admittedExtra: ['ops_status'], host: [], official: [], diagnostic: [I, L, 'ops_glob', 'ops_grep', 'ops_result'],
-      callable: [I, L, 'ops_status'], absent: ['ops_glob', 'ops_grep', 'ops_result', 'ops_stat'], directory: true },
-    loaded: { ops: [I, L, 'ops_glob', 'ops_grep', 'ops_result'], admittedExtra: ['ops_status'], host: [], official: [],
-      callable: [I, L, 'ops_glob', 'ops_grep', 'ops_result', 'ops_status'], absent: ['ops_stat', 'ops_write_file'], directory: false } } },
+    first: { ops: [I, L], admittedExtra: ['status'], host: [], official: [], diagnostic: [I, L, 'glob', 'grep', 'result'],
+      callable: [I, L, 'status'], absent: ['glob', 'grep', 'result', 'stat'], directory: true },
+    loaded: { ops: [I, L, 'glob', 'grep', 'result'], admittedExtra: ['status'], host: [], official: [],
+      callable: [I, L, 'glob', 'grep', 'result', 'status'], absent: ['stat', 'write_file'], directory: false } } },
 ]
 
 /** Collected views of every row, reused by the synthesis checks below. */
@@ -339,7 +339,7 @@ await test('unified acceptance: the on-demand loaded business set equals the ful
   const kernel = name => name !== L && !OPS_ADMITTED_EXTRA.includes(name)
   const business = evidence['on-demand-loaded'].loaded.ops.filter(kernel)
   const full = evidence['full-direct'].first.ops.filter(kernel)
-  // ops_status is the custom integration's own diagnostics reader, admitted
+  // status is the custom integration's own diagnostics reader, admitted
   // beside the pool; it is not a member of the two-tier publication kernel.
   const custom = evidence['custom-preset'].loaded.ops.filter(kernel)
   expectCell('unified-acceptance', 'preset-loaded-vs-full', full, business)
@@ -353,10 +353,10 @@ await test('drift property: removing any one expected name fails exactly its cel
     assert.throws(() => expectCell('on-demand-first', 'declared(ops)', corrupted, stepOps),
       new RegExp('missing \\[.*' + name), name + ' removal must fail with the name printed')
   }
-  assert.throws(() => expectCell('on-demand-first', 'declared(ops)', stepOps, [...stepOps, 'ops_nope']),
-    /extra \[.*ops_nope/, 'an invented name must fail as extra with the name printed')
-  assert.throws(() => expectCell('on-demand-first', 'declared(ops)', [...stepOps, 'ops_nope'], stepOps),
-    /missing \[.*ops_nope/, 'a lost expected name must fail as missing with the name printed')
+  assert.throws(() => expectCell('on-demand-first', 'declared(ops)', stepOps, [...stepOps, 'unknown_nope']),
+    /extra \[.*unknown_nope/, 'an invented name must fail as extra with the name printed')
+  assert.throws(() => expectCell('on-demand-first', 'declared(ops)', [...stepOps, 'unknown_nope'], stepOps),
+    /missing \[.*unknown_nope/, 'a lost expected name must fail as missing with the name printed')
   const callable = evidence['on-demand-first'].first.callable
   assert.throws(() => expectCell('on-demand-first', 'callable', callable.filter(name => name !== L), callable),
     new RegExp('missing \\[.*' + L), 'deleting the loader admission fails the callable cell')
@@ -368,9 +368,9 @@ await test('drift property: reading the diagnostic registry view cannot satisfy 
   const step = evidence['on-demand-first'].first.ops
   const diagnostic = evidence['legacy-default'].first.diagnostic
   assert.throws(() => expectCell('on-demand-first', 'declared(ops)', step, diagnostic),
-    /extra \[.*ops_grep/, 'the pool registration must be reported as extra names')
+    /extra \[.*grep/, 'the pool registration must be reported as extra names')
   assert.throws(() => expectCell('legacy-default', 'diagnostic(ops)', diagnostic, step),
-    /missing \[.*ops_grep/, 'the step view must be reported as missing names')
+    /missing \[.*grep/, 'the step view must be reported as missing names')
 })
 
 await test('the hidden official trio leaves the PTC surface now that #961 landed', () => {

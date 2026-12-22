@@ -1,6 +1,8 @@
 /** Row draft and status lifetimes under host revision and language changes. */
+import fs from 'node:fs'
+import path from 'node:path'
 import { JSDOM } from 'jsdom'
-import { assert, test, report } from './lib/harness.mjs'
+import { assert, test, report, PACKAGE_ROOT } from './lib/harness.mjs'
 import { RowForm } from '../lib/client/row-form.js'
 import { en, zh } from '../lib/client/locales.js'
 
@@ -26,7 +28,7 @@ async function mount(form, select = async request => ({ ok: true, value: {
 } })) {
   const container = document.createElement('div'); document.body.append(container)
   const root = createRoot(container)
-  const executor = { api: { select }, snapshot: { git: ['C:/candidate/bash.exe'] }, busy: false, refresh() {} }
+  const executor = { api: { select }, snapshot: { git: ['C:/candidate/bash.exe'] }, busy: false, message: '', refresh() {} }
   const render = (dictionary = en, pwsh7Installed) => act(async () => {
     root.render(h(RowForm, { form, t: translate(dictionary), Switch, executor, pwsh7Installed }))
   })
@@ -212,12 +214,13 @@ await test('disclosure-only drafts keep their revision across host refresh and r
   const full = () => view.container.querySelectorAll('input[name=ops-disclosure]')[1]
   try {
     await click(full())
-    form.state = ready({ ptc: { disclosurePolicy: 'full' } }, 2)
+    form.state = ready({ ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }, 2)
     await view.render(zh)
     assert.equal(full().checked, true, 'host refresh retains the chosen tier')
     await click(view.save())
     assert.deepEqual(calls, [[[
       { op: 'set', path: ['ptc', 'disclosurePolicy'], value: 'full' },
+      { op: 'set', path: ['ops-ptc', 'disclosurePolicy'], value: 'full' },
     ], 1]])
     assert.equal(view.status(), zh.rejected)
     await click(view.reset())
@@ -235,7 +238,7 @@ await test('executor drafts do not adopt or overwrite a concurrently changed dis
   const view = await mount(form)
   try {
     await click(view.radio('git')); await type(view, selectedPath)
-    form.state = ready({ ptc: { disclosurePolicy: 'full' } }, 2)
+    form.state = ready({ ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }, 2)
     await view.render()
     assert.equal(view.container.querySelector('input[name=ops-disclosure]').checked, true)
     await click(view.save())
@@ -262,6 +265,66 @@ await test('executor validation locks every draft control until the reviewed val
     assert.deepEqual(writes, [[pathOps(selectedPath), 1]])
     assert.equal(view.switch().disabled, false)
   } finally { await view.close() }
+})
+
+await test('the executor path input is labelled by its label alone, not by the controls beside it', async () => {
+  const form = { state: ready({ ptc: { bashPath: 'C:/saved/bash.exe' } }), mutate: async () => true }
+  const view = await mount(form, async () => ({ ok: true, value: { clear: false, file: 'C:/saved/bash.exe', detail: 'Validated.', restriction: '' } }))
+  try {
+    const input = view.input()
+    assert.ok(input, 'the saved Git Bash path renders the text input')
+    // The check button and the status paragraph are siblings of the labelled
+    // input: neither their text nor an error may become part of its name.
+    assert.deepEqual([...input.labels].map(label => label.textContent), [en.executorPath])
+    assert.equal(input.closest('label'), null, 'the input is not wrapped together with other controls')
+    await click([...view.container.querySelectorAll('button')].find(node => node.textContent === en.executorCheck))
+    assert.deepEqual([...view.input().labels].map(label => label.textContent), [en.executorPath], 'the status does not leak into the name')
+    assert.ok(view.container.querySelector('[role=status]'), 'the check result is still announced')
+  } finally { await view.close() }
+})
+
+await test('a preset toggle is a chevron-only button tied to its title and body', async () => {
+  const form = { state: ready({}), mutate: async () => true }
+  const view = await mount(form)
+  try {
+    const section = [...view.container.querySelectorAll('section.ops-group')]
+      .find(node => node.querySelector('h4')?.textContent === en.featureStandard)
+    const toggle = section.querySelector('button[aria-expanded]')
+    assert.ok(toggle, 'the preset has a disclosure button')
+    // A button may not contain a heading or a paragraph: the content model is
+    // phrasing content, and nesting h4 flattens the heading semantics.
+    assert.equal(toggle.querySelector('h4, p'), null, 'the button carries no heading or paragraph')
+    const title = section.querySelector('h4')
+    assert.ok(title.id, 'the heading is addressable')
+    assert.equal(toggle.getAttribute('aria-labelledby'), title.id)
+    assert.equal(title.textContent, en.featureStandard)
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false')
+    // A collapsed card renders no body, so the button must not reference one:
+    // aria-controls may only name an element that exists in the document.
+    assert.equal(toggle.getAttribute('aria-controls'), null)
+    await click(toggle)
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true')
+    const bodyId = toggle.getAttribute('aria-controls')
+    assert.ok(bodyId)
+    assert.ok(view.container.querySelector(`[id="${bodyId}"]`), 'the expanded body is the element the button controls')
+    assert.equal(document.getElementById(title.id)?.textContent, en.featureStandard, 'the heading stays in the document')
+  } finally { await view.close() }
+})
+
+// #48: the TUI link hint names a package users can actually install. `dsh-ops` is the
+// card title, not an installable name of this plugin; the shipped package is dsh-ops-pure.
+await test('the TUI link hint names the installed package, not the card title', () => {
+  const bare = /(?<![/\w-])dsh-ops(?![-/\w])/u
+  for (const [language, dictionary] of [['en', en], ['zh', zh]]) {
+    assert.doesNotMatch(dictionary.featureTuiHint, bare, `${language} featureTuiHint still names dsh-ops as the install`)
+    assert.match(dictionary.featureTuiHint, /dsh-ops-pure/u, `${language} featureTuiHint does not name dsh-ops-pure`)
+  }
+  for (const language of ['en', 'zh']) {
+    const file = path.join(PACKAGE_ROOT, 'lib/components/tui/locale', `${language}.json`)
+    const { meta } = JSON.parse(fs.readFileSync(file, 'utf8'))
+    assert.doesNotMatch(meta.description, bare, `${file} still names dsh-ops as the install`)
+    assert.match(meta.description, /dsh-ops-pure/u, `${file} does not name dsh-ops-pure`)
+  }
 })
 
 dom.window.close()

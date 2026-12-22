@@ -11,11 +11,14 @@ import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep } from './lib/executor.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { definitionsOf } from './lib/tools-service.mjs'
+import { requireWorker } from './lib/boundary.mjs'
+
+requireWorker('prompt-budget')
 
 // Includes all host text/wire, not just the plugin delta. No tokenizer/cache claims.
 // Pre-slice win32 baseline: minimal=10516, standard=19996, cordis=19996, ptc=29639.
 // Windows is the largest default surface (OPS Bash); POSIX must fit the same bounds.
-// #753 mounts the ops_status diagnosis on built-in modes. Measured on win32 with the
+// #753 mounts the status diagnosis on built-in modes. Measured on win32 with the
 // mount on: minimal=8246, standard=12670, cordis=12670, ptc=19200; with the mount
 // disabled: 8045, 12469, 12469, 19026. The 174-201 byte difference is that tool's
 // own schema/guidance, so minimal and ptc carry the added allowance while standard
@@ -76,17 +79,17 @@ await test('each default preset stays within its resident per-request byte budge
         const admitted = await prepareStep(ctx, agent)
         try {
           const names = definitionsOf(ctx.get('tools'), agent, admitted.toolSet).map(tool => tool.name)
-          assert.equal(names.includes('ops_result'), false, `${preset}: result must not be resident`)
-          assert.equal(names.includes('ops_read_files'), false, `${preset}: read_files must not be resident`)
+          assert.equal(names.includes('result'), false, `${preset}: result must not be resident`)
+          assert.equal(names.includes('read_files'), false, `${preset}: read_files must not be resident`)
           if (preset === 'ptc') {
             assert.deepEqual(admitted.assembly.tools.map(tool => tool.name), ['run_code'])
-            assert.ok(names.includes('ops_load_sdk'))
-            assert.ok(names.includes('ops_inspect_local_file'))
+            assert.ok(names.includes('load_sdk'))
+            assert.ok(names.includes('inspect_local_file'))
           } else {
-            assert.ok(names.includes('ops_discover_tools'))
-            for (const tool of ['ops_inspect_local_file', 'ops_glob', 'ops_grep']) assert.equal(names.includes(tool), preset !== 'minimal')
+            assert.ok(names.includes('discover_tools'))
+            for (const tool of ['inspect_local_file', 'glob', 'grep']) assert.equal(names.includes(tool), preset !== 'minimal')
           }
-          assert.equal(names.includes('ops_bash'), process.platform === 'win32')
+          assert.equal(names.includes('bash'), process.platform === 'win32')
         } finally { admitted.dispose() }
         console.log(JSON.stringify({ requestBytes: { preset, platform: process.platform, before, after, netBytes: after.totalBytes - before.totalBytes } }))
         // Same bound as the absolute budget, expressed against this host's own

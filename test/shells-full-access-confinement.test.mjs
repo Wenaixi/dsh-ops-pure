@@ -5,7 +5,7 @@ import { NIUBASH_PACKAGE_PATH } from '../lib/cli/niubash-payload.js'
 import { syntheticNiubashTree } from './lib/niubash-distribution-fixture.mjs'
 import { assert, report, skipSuite, test, withTempDir } from './lib/harness.mjs'
 
-if (process.platform !== 'win32') skipSuite('shells-full-access-confinement', 'requires the Windows Niubash runtime branch')
+if (process.platform !== 'win32') skipSuite('shells-full-access-confinement', 'requires the Windows Niubash runtime branch', 'platform')
 
 await test('full access spawns directly and never confines; confined modes route through confine', async () => {
   await withTempDir('niu-full-access', async root => {

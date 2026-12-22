@@ -19,6 +19,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import fs from 'node:fs'
 import path from 'node:path'
+import { spawn } from 'node:child_process'
 import { assert, report, test, TEST_HOME, withTempDir } from './lib/harness.mjs'
 import { bashToolDefinition } from '../lib/shells/tool.js'
 import {
@@ -207,12 +208,143 @@ if (process.platform !== 'win32') {
   console.log('  fixture unavailable: POSIX file modes are not meaningful on this host')
 }
 
+await test('a rewrite merges records another host process appended instead of erasing them', () => {
+  const file = path.join(TEST_HOME, 'ledger-merge-' + String(process.pid) + '.jsonl')
+  const ledger = new SpillLedger(file)
+  const own = path.join(TEST_HOME, 'own.log')
+  ledger.record({ path: own, bytes: 1 })
+  // A second host process sharing the same DSH_HOME appends its own record.
+  const foreign = { path: path.join(TEST_HOME, 'foreign.log'), bytes: 2, pid: process.pid, recordedAt: 200 }
+  fs.appendFileSync(file, JSON.stringify(foreign) + '\n')
+  // The full rewrite that forget() performs re-reads under the lock and keeps it.
+  ledger.forget([own])
+  const lines = fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(lines.map(entry => path.basename(entry.path)), ['foreign.log'])
+  assert.equal(fs.existsSync(file + '.lock'), false, 'the lock is released')
+})
+
+await test('a lock the rewrite cannot take degrades without deleting the holder lock', () => {
+  const file = path.join(TEST_HOME, 'ledger-lock-' + String(process.pid) + '.jsonl')
+  const messages = []
+  const ledger = new SpillLedger(file, { report: message => messages.push(message) })
+  const own = path.join(TEST_HOME, 'locked.log')
+  ledger.record({ path: own, bytes: 1 })
+  const lock = file + '.lock'
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, at: Date.now() }))
+  try {
+    ledger.forget([own])
+    assert.match(ledger.degraded(), /lock/u)
+    assert.equal(messages.length, 1)
+    assert.equal(fs.existsSync(lock), true, 'the loser never removes a live holder lock')
+  } finally { fs.rmSync(lock, { force: true }) }
+  // A lock whose holder is gone is reclaimed, and the next rewrite succeeds.
+  fs.writeFileSync(lock, JSON.stringify({ pid: 999999999, at: 0 }))
+  ledger.flush()
+  assert.equal(fs.existsSync(lock), false, 'the reclaimed lock is removed after the write')
+})
+
 await test('the settlement recorder stores absolute paths and ignores relative ones', () => {
   assert.equal(recordSettledSpill({ path: 'relative.log', bytes: 1 }), true)
   assert.equal(getSpillLedger().entries().some(candidate => candidate.path === 'relative.log'), false)
   assert.equal(recordSettledSpill({ path: '', bytes: 1 }), true)
   assert.equal(recordSettledSpill({ path: path.join(TEST_HOME, 'not-a-spill.log'), bytes: 1 }), true)
   assert.equal(getSpillLedger().entries().some(candidate => candidate.path.endsWith('not-a-spill.log')), true)
+})
+
+await test('a forgotten spill is tombstoned and is not resurrected by another host rewriting a dirty failure', () => {
+  const file = path.join(TEST_HOME, 'ledger-tombstone-' + String(process.pid) + '.jsonl')
+  const forgotten = path.join(TEST_HOME, 'forgotten-spill.log')
+  const dirty = path.join(TEST_HOME, 'dirty-spill.log')
+  const a = new SpillLedger(file)
+  const b = new SpillLedger(file)
+  a.record({ path: forgotten, bytes: 1 })
+  b.forget([forgotten])
+  assert.equal(fs.readFileSync(file, 'utf8').includes('forgotten-spill.log'), false,
+    'forget must remove a disk entry even when this instance never loaded it')
+  a.record({ path: dirty, bytes: 2 })
+  a.noteFailures([{ path: dirty, error: 'EACCES' }])
+  const reloaded = new SpillLedger(file)
+  assert.deepEqual(reloaded.entries().map(entry => path.basename(entry.path)), ['dirty-spill.log'],
+    'a later rewrite must not merge the process-local forgotten entry back from memory')
+  assert.equal(reloaded.entries()[0].lastError, 'EACCES')
+})
+
+await test('a live lock holder is never reclaimed on stale mtime, blocks record, and is reclaimed only after exit', async () => {
+  await withTempDir('spill-ledger-live-lock', async dir => {
+    const file = path.join(dir, 'ledger.jsonl')
+    const lock = file + '.lock'
+    const owned = path.join(dir, 'owned.log')
+    const pending = path.join(dir, 'pending.log')
+    const messages = []
+    const ledger = new SpillLedger(file, { report: message => messages.push(message) })
+    ledger.record({ path: owned, bytes: 1 })
+    const holder = spawn(process.execPath, ['-e', [
+      "const fs = require('node:fs');",
+      'fs.writeFileSync(process.argv[1], JSON.stringify({ pid: process.pid, token: "live-child", at: Date.now() }));',
+      'console.log("locked");',
+      'setInterval(() => {}, 1000);',
+    ].join('\n'), lock], { stdio: ['ignore', 'pipe', 'pipe'] })
+    await new Promise((resolve, reject) => {
+      holder.stdout.once('data', resolve)
+      holder.once('error', reject)
+    })
+    try {
+      const old = new Date(Date.now() - 2 * 60_000)
+      fs.utimesSync(lock, old, old)
+      ledger.record({ path: pending, bytes: 2 })
+      assert.equal(fs.readFileSync(file, 'utf8').includes('pending.log'), false,
+        'record must not append beside a live holder lock')
+      assert.ok(ledger.entries().some(entry => entry.path === pending), 'the failed append stays in memory')
+      ledger.forget([owned])
+      assert.match(ledger.degraded(), /lock/u)
+      assert.equal(fs.existsSync(lock), true, 'the live child lock must remain')
+      assert.equal(JSON.parse(fs.readFileSync(lock, 'utf8')).token, 'live-child')
+      assert.throws(() => fs.openSync(lock, 'wx'), /EEXIST|file already exists/i,
+        'a concurrent exclusive creator must fail while the live lock exists')
+      assert.equal(messages.length, 1, 'degradation is reported once')
+    } finally {
+      holder.kill()
+      await new Promise(resolve => holder.once('close', resolve))
+    }
+    ledger.flush()
+    assert.equal(fs.existsSync(lock), false, 'a dead holder lock is reclaimed and released')
+    assert.deepEqual(new SpillLedger(file).entries().map(entry => path.basename(entry.path)), ['pending.log'],
+      'the pending dirty record is merged while the forgotten entry stays removed')
+  })
+})
+
+await test('releasing a lock verifies the holder token and never deletes a replacement lock', async () => {
+  await withTempDir('spill-ledger-token', async dir => {
+    const file = path.join(dir, 'ledger.jsonl')
+    const lock = file + '.lock'
+    const ready = path.join(dir, 'ready')
+    const go = path.join(dir, 'go')
+    const ledgerUrl = new URL('../lib/shells/spill-ledger.js', import.meta.url).href
+    const child = spawn(process.execPath, ['--input-type=module', '-e', [
+      "import fs from 'node:fs'",
+      `import { SpillLedger } from ${JSON.stringify(ledgerUrl)}`,
+      'const [file, ready, go] = process.argv.slice(1)',
+      'const ledger = new SpillLedger(file)',
+      'ledger.withWriteLock(() => {',
+      '  fs.writeFileSync(ready, "1")',
+      '  const wait = new Int32Array(new SharedArrayBuffer(4))',
+      '  while (!fs.existsSync(go)) Atomics.wait(wait, 0, 0, 10)',
+      '  return true',
+      '})',
+    ].join('\n'), file, ready, go], { stdio: ['ignore', 'inherit', 'inherit'] })
+    try {
+      while (!fs.existsSync(ready)) await new Promise(resolve => setTimeout(resolve, 10))
+      assert.equal(JSON.parse(fs.readFileSync(lock, 'utf8')).pid, child.pid)
+      fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token: 'replacement', at: Date.now() }))
+      fs.writeFileSync(go, '1')
+      await new Promise(resolve => child.once('close', resolve))
+      assert.equal(fs.existsSync(lock), true, 'the old holder must not unlink a replacement lock')
+      assert.equal(JSON.parse(fs.readFileSync(lock, 'utf8')).token, 'replacement')
+    } finally {
+      fs.rmSync(lock, { force: true })
+      if (child.exitCode === null) child.kill()
+    }
+  })
 })
 
 report('shells-spill-ledger')

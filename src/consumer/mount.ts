@@ -24,13 +24,26 @@ export function mountConsumer(ctx: Context, plan: ConsumerPlan): void {
   // A shell slot whose executor never resolved must never hide the official tools it was
   // going to replace (#962): the replacement would advertise a counterpart that cannot run.
   let bashUnavailable = false
-  if (plan.shell) {
-    // Host subprocess spills outlive the call that produced them upstream, so the
-    // row that publishes the shell also owns one bounded retention runtime.
-    const releaseSpillRetention = mountSpillRetention(spillRetentionConfig(core), {
-      report: message => ctx.logger?.warn?.(message),
-    })
+  // Host subprocess spills outlive the call that produced them upstream, so every
+  // mounted row owns one bounded retention runtime - on every platform. It used to
+  // sit inside the Windows-only shell branch, which left a merged row on POSIX with
+  // no spill cleanup at all while sweepEnabled still claimed one.
+  // Open ownership question (#30): the shared runtime keeps the configuration of
+  // the first mounter; this fix only moves the mount, the config stays as it was.
+  const releaseSpillRetention = mountSpillRetention(spillRetentionConfig(core), {
+    report: message => ctx.logger?.warn?.(message),
+  })
+  try {
     ctx.effect(() => () => releaseSpillRetention(), 'dsh-ops: spill retention')
+  } catch (error) {
+    // A rejected effect registration owns nothing: release the shared runtime
+    // now instead of leaving a refcount no disposer will ever decrement.
+    releaseSpillRetention()
+    throw error
+  }
+  if (plan.shell) {
+    // The workspace preparation and the Bash surface stay Windows-gated: they
+    // publish tools only where the host shell exists.
     if (process.platform === 'win32') mountWorkspacePreparation(ctx)
     const shells = resolveShells(core)
     // Resolved once at mount: a slot whose executor never resolved publishes no tool at all, so the

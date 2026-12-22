@@ -11,7 +11,7 @@ import { executableOf, countSchemaReads } from './lib/tools-service.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 
 let sequence = 0
-const DISCOVER = 'ops_discover_tools'
+const DISCOVER = 'discover_tools'
 async function step(ctx, agent) {
   ctx.emit('session/event', agent.session, { type: 'step/end', turn: 1, step: ++sequence })
   agent.prepared?.dispose(); agent.prepared = await prepareStep(ctx, agent)
@@ -62,15 +62,15 @@ async function setup(dir, { allowed = ['acme_lookup'], disabled = [], builtins =
 }
 
 await test('Native catalog derives contracts from real metadata and shares the ranked query pool', () => {
-  const rows = nativeCatalog(['stat', 'result', 'read_pdf'], [], new Set(['ops_stat']))
+  const rows = nativeCatalog(['stat', 'result', 'read_pdf'], [], new Set(['stat']))
   assert.equal(rows[0].task, capability('stat').description)
   assert.equal(rows[1].task, capability('result').nativeProjection.description)
   assert.equal(rows[0].state, 'callable')
   assert.equal(rows[2].state, 'discoverable')
   assert.deepEqual(searchCapabilities('pdf', ['read_pdf'], [], 3).builtins, ['read_pdf'])
   const text = renderNativeDirectory(rows)
-  assert.match(text, /ops_discover_tools/)
-  assert.ok(!text.includes('- ops_stat:'), 'callable entries do not need loading')
+  assert.match(text, /discover_tools/)
+  assert.ok(!text.includes('- stat:'), 'callable entries do not need loading')
   assert.equal(renderNativeDirectory(rows.filter(row => row.state === 'callable')), '')
 })
 
@@ -93,7 +93,7 @@ await test('actual assembly advertises eligible unloaded tools and real dispatch
     const owner = await mint(), other = await mint()
     ctx.get('systemPrompt').section({ name: 'acme:own-guidance', order: 3300, interpolate: false, text: 'Provider-owned usage {{literal}}' })
     const first = await assemble(owner)
-    assert.match(first.text, /ops_discover_tools/, first.text)
+    assert.match(first.text, /discover_tools/, first.text)
     assert.match(tools.get(DISCOVER, owner).description, /next model step.*no tool action/)
     assert.doesNotMatch(first.text, /acme_lookup|inventory/)
     assert.ok(!executableOf(tools, 'acme_lookup', owner, owner.prepared.toolSet))
@@ -176,17 +176,17 @@ await test('visibility is scoped, checked again on lookup, and never substitutes
 }))
 
 await test('builtin directory filters resident and read-only mutations without any process probe', () => withTempDir('catalog-policy', async dir => {
-  const { ctx, mint, assemble } = await setup(dir, { builtins: ['stat', 'write_file', 'grep'], resident: ['ops_grep'] })
+  const { ctx, mint, assemble } = await setup(dir, { builtins: ['stat', 'write_file', 'grep'], resident: ['grep'] })
   try {
     const owner = await mint(), other = await mint()
     let text = (await assemble(owner)).text
-    assert.match(text, /Find on-demand tools/); assert.doesNotMatch(text, /ops_stat:|ops_write_file:|ops_grep:/)
+    assert.match(text, /Find on-demand tools/); assert.doesNotMatch(text, /stat:|write_file:|grep:/)
     owner.session.mode = 'read-only'
     await ctx.serial('session/event', owner.session, { type: 'sandbox/mode', data: { mode: 'read-only' } })
     text = (await assemble(owner)).text
-    assert.match(text, /Find on-demand tools/); assert.doesNotMatch(text, /ops_write_file:/)
-    assert.deepEqual((await call(ctx, owner, DISCOVER, { query: 'select:ops_write_file' })).value.activated, [])
-    assert.deepEqual((await call(ctx, other, DISCOVER, { query: 'select:ops_write_file' })).value.activated, ['ops_write_file'])
+    assert.match(text, /Find on-demand tools/); assert.doesNotMatch(text, /write_file:/)
+    assert.deepEqual((await call(ctx, owner, DISCOVER, { query: 'select:write_file' })).value.activated, [])
+    assert.deepEqual((await call(ctx, other, DISCOVER, { query: 'select:write_file' })).value.activated, ['write_file'])
     for (let i = 0; i < 5; ++i) await step(ctx, owner)
   } finally { await shutdown(ctx) }
 }))

@@ -98,8 +98,11 @@ export function resolveIntegrationConfig(raw: unknown): IntegrationConfig {
   // presentation rows reject it, mirroring the builtin non-PTC rows.
   if (input.disclosurePolicy !== undefined && presentation !== 'ptc') throw new ConfigError('disclosurePolicy applies to PTC presentation rows only')
   // Replacement intent is retained while both publishers are off; no counterpart means no hide.
-  const allowedTools = input.allowedTools ?? (enabled ? undefined : [])
+  // With discovery off, an explicit start-up selection is the only allowed list there is:
+  // defaulting allowedTools to [] before reading alwaysLoaded would reject a preset that
+  // merely keeps tools resident while the directory is closed.
   const alwaysLoaded = input.alwaysLoaded ?? []
+  const allowedTools = input.allowedTools ?? (enabled ? undefined : alwaysLoaded)
   const native = presentation === 'native' ? resolveDiscoveryConfig({
     enabled, allowedTools, alwaysLoaded, binaryPath: core.binaryPath, required: core.required, denyCredentialReads: core.denyCredentialReads,
   }) : resolveDiscoveryConfig({ enabled: false, allowedTools: [], alwaysLoaded: [] })

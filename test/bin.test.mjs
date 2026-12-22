@@ -25,12 +25,14 @@ import os from 'node:os'
 import path from 'node:path'
 import { resolveConfig } from '../lib/config.js'
 import { FILE_TOOLS, renderToolingPolicy, publicToolName } from '../lib/policy.js'
-import { resolveShells } from '../lib/shells.js'
-import { PACKAGE_ROOT, TEST_HOME, assert, report, test, withTempDir } from './lib/harness.mjs'
+import { resolveShells, BASH_TOOL_NAME } from '../lib/shells.js'
+import { PACKAGE_ROOT, TEST_HOME, assert, report, skipCheck, test, withTempDir } from './lib/harness.mjs'
+import { CLI_NAME } from '../lib/cli-name.js'
 
 /** The CLI under test. */
 const CLI = path.join(PACKAGE_ROOT, 'bin', 'dsh-ops.mjs')
-const PACKAGE_VERSION = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8')).version
+const PACKAGE = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
+const PACKAGE_VERSION = PACKAGE.version
 
 /**
  * Run the CLI with one throwaway home and one redirected user home.
@@ -192,7 +194,7 @@ await test('the report keeps plugin removal separate from runtime removal', asyn
     assert.equal(run.status, 0, run.stderr)
     assert.match(run.stdout, /not handled by this command/u)
     assert.match(run.stdout, /remove_bundle/u, 'the profile-side tool is named')
-    assert.match(run.stdout, /dsh plugin --profile <profile> remove dsh-ops/u, 'the profile-side command is named')
+    assert.ok(run.stdout.includes(`dsh plugin --profile <profile> remove ${PACKAGE.name}`), 'the profile-side command names the installed package')
   })
 })
 
@@ -202,8 +204,50 @@ await test('an unknown command still exits 2', () => {
   assert.match(run.stderr, /unknown command/u)
 })
 
+await test('the removed settings-profile carrier options are rejected as unknown', () => {
+  // They belonged to the deleted settings-profile command and were silently
+  // ignored afterwards; an accepted-but-unread flag is worse than a refusal.
+  for (const [option, value] of [['--dsh-home', TEST_HOME], ['--profile-dir', TEST_HOME],
+    ['--host-anchor', path.join(TEST_HOME, 'package.json')], ['--offline', undefined]]) {
+    const args = value === undefined ? [option] : [option, value]
+    const run = runCli({ home: TEST_HOME, user: TEST_HOME, args, command: 'help' })
+    assert.equal(run.status, 1, `${option}: ${run.stderr}`)
+    assert.match(run.stderr, new RegExp(`Unknown option '${option}'`, 'u'), run.stderr)
+  }
+})
+
+// #42: the upstream dsh-ops command resolves a different package. Every message
+// that names the operator CLI has to name this distribution's executable, which
+// package.json's bin declares.
+await test('the CLI names the executable package.json installs, never the upstream dsh-ops command', () => {
+  assert.equal(CLI_NAME, Object.keys(PACKAGE.bin)[0], 'the CLI name constant and the installed bin disagree')
+  const disk = runCli({ home: TEST_HOME, user: TEST_HOME, args: ['bogus'], command: 'disk' })
+  assert.equal(disk.status, 2)
+  assert.match(disk.stderr, new RegExp(`^${CLI_NAME} disk:`, 'u'), disk.stderr)
+  assert.doesNotMatch(disk.stderr, /(?:^|[^-\w])dsh-ops disk/u, disk.stderr)
+  const uninstall = runCli({ home: TEST_HOME, user: TEST_HOME, args: ['--dry-run'] })
+  assert.equal(uninstall.status, 0, uninstall.stderr)
+  assert.match(uninstall.stdout, new RegExp(`^${CLI_NAME} uninstall`, 'mu'), uninstall.stdout)
+})
+
+// #42: the same rule over every shipped message, not only the two commands the
+// run above exercises. `provisionedBy` is machine-readable provenance, not advice.
+await test('no shipped message teaches a command under the upstream dsh-ops name', () => {
+  const command = /\bdsh-ops (?:provision-shells|bash-runtime|cache|disk|result-cache|uninstall|ladder|upgrade-host-pwsh|review|install)\b/u
+  const files = [path.join(PACKAGE_ROOT, 'lib'), path.join(PACKAGE_ROOT, 'bin')]
+    .flatMap(dir => fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).map(name => path.join(dir, name)))
+    .filter(name => /\.(?:js|mjs)$/u.test(name))
+  for (const file of files) {
+    fs.readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
+      const trimmed = line.trimStart()
+      if (trimmed.startsWith('*') || trimmed.startsWith('//') || line.includes('provisionedBy')) return
+      assert.doesNotMatch(line, command, `${path.relative(PACKAGE_ROOT, file)}:${index + 1} still teaches the upstream command: ${trimmed}`)
+    })
+  }
+})
+
 await test('the commands removed with the FastCtx background component say what replaces them', () => {
-  for (const [command, replacement] of [['resolve', /dsh-ops ladder/u], ['status', /status --profile/u], ['build', /build-ptc/u], ['provision', /provision-shells/u]]) {
+  for (const [command, replacement] of [['resolve', /dsh-ops-pure ladder/u], ['status', /status --profile/u], ['build', /build-ptc/u], ['provision', /provision-shells/u]]) {
     const run = runCli({ home: TEST_HOME, user: TEST_HOME, args: [], command })
     assert.equal(run.status, 2, `${command}: ${run.stderr}`)
     assert.match(run.stderr, /was removed together with the FastCtx background component/u)
@@ -213,8 +257,8 @@ await test('the commands removed with the FastCtx background component say what 
   // The profile form of `status` is a different command and keeps working through the profile manager.
   const help = runCli({ home: TEST_HOME, user: TEST_HOME, args: [], command: 'help' })
   assert.equal(help.status, 0)
-  for (const removed of ['dsh-ops resolve', 'dsh-ops build [', 'dsh-ops provision [']) assert.equal(help.stdout.includes(removed), false, `help no longer lists ${removed}`)
-  assert.match(help.stdout, /dsh-ops status --profile/u)
+  for (const removed of ['dsh-ops-pure resolve', 'dsh-ops-pure build [', 'dsh-ops-pure provision [']) assert.equal(help.stdout.includes(removed), false, `help no longer lists ${removed}`)
+  assert.match(help.stdout, /dsh-ops-pure status --profile/u)
 })
 
 // ---------------------------------------------------------------------------
@@ -292,7 +336,7 @@ function assertLadder(report_) {
   assert.deepEqual(rungs, [], 'the retired numbered ladder is empty')
   const published = [
     ...(levels.files ? FILE_TOOLS.map(publicToolName) : []),
-    ...(levels.bash ? ['ops_bash'] : []),
+    ...(levels.bash ? [BASH_TOOL_NAME] : []),
     ...(levels.pwsh ? ['pwsh'] : []),
   ]
   // #1085: the ladder prints the policy the prompt renders, so it routes the host image
@@ -301,7 +345,7 @@ function assertLadder(report_) {
   assert.equal(report_.policy, renderToolingPolicy({ published, hosted: levels.files ? ['read_image'] : [], extraGuidance: '' }))
   assert.equal(report_.policy.includes('| Images | read_image (host) |'), levels.files, 'the ladder routes the host image reader with the file rung')
   assert.equal(report_.policy.includes('`read_image` reads images only.'), levels.files)
-  assert.equal(report_.policy.split('\n').includes('| General Bash commands / builds / git / pipelines / scripts | ops_bash |'), levels.bash)
+  assert.equal(report_.policy.split('\n').includes(`| General Bash commands / builds / git / pipelines / scripts | ${BASH_TOOL_NAME} |`), levels.bash)
   assert.equal(report_.policy.includes('bundled PowerShell 7'), false, 'resolution-only CLI must not claim a mounted pwsh overlay')
 }
 
@@ -447,7 +491,7 @@ await test('a shell the deployment does not have is reported as missing, with th
   })
 })
 
-await test('a rung that is off leaves no ops_bash heading and no numbered gap', async () => {
+await test('a rung that is off leaves no bash heading and no numbered gap', async () => {
   await withTempDir('ladder-off', (dir) => {
     const home = path.join(dir, 'home')
     const user = path.join(dir, 'user')
@@ -464,7 +508,7 @@ await test('a rung that is off leaves no ops_bash heading and no numbered gap', 
     assert.equal(parsed.shells.bash.available, false)
     assert.equal(parsed.shells.bash.source, 'disabled')
     assert.match(parsed.shells.bash.detail, /publishBashTool is false/u)
-    assert.equal(parsed.rungs.some((rung) => rung.title.includes('ops_bash')), false)
+    assert.equal(parsed.rungs.some((rung) => rung.title.includes('bash')), false)
     assertLadder(parsed)
   })
 })
@@ -702,8 +746,12 @@ await test('provision-shells installs a pinned zip, prunes the old version, and 
     const store = path.join(home, 'dsh-ops', 'shells', 'pwsh')
 
     // A version the pin no longer names sits in the store: the install replaces
-    // it, because the resolution would still consider it.
+    // it, because the resolution would still consider it. Its own receipt is
+    // what marks it as this distribution's copy.
     seedFile(path.join(store, '0.0.0', 'bin', 'pwsh.exe'), 'an older copy\n')
+    fs.writeFileSync(path.join(store, '0.0.0', '.provisioned.json'), JSON.stringify({ schemaVersion: 1, name: 'pwsh', version: '0.0.0' }))
+    // No receipt, no removal: the store is not this distribution's to empty.
+    seedFile(path.join(store, 'operator-copy', 'notes.txt'), 'operator data\n')
 
     const installed = runCli({ home, user, command: 'provision-shells', args: ['--pwsh', '--pin', pinFile] })
     assert.equal(installed.status, 0, installed.stderr)
@@ -715,6 +763,7 @@ await test('provision-shells installs a pinned zip, prunes the old version, and 
     assert.equal(receipt.url, pin.url)
     assert.equal(receipt.version, '0.0.1')
     assert.equal(fs.existsSync(path.join(store, '0.0.0')), false, 'the version the pin no longer names is gone')
+    assert.equal(fs.readFileSync(path.join(store, 'operator-copy', 'notes.txt'), 'utf8'), 'operator data\n', 'a version directory without a receipt is kept')
 
     // Second run: the asset the pin names is gone, so a run that went looking
     // for it would fail. It reports the copy as current instead.
@@ -807,7 +856,10 @@ await test('provision-shells fails loud on a pin it cannot honour', async () => 
 })
 
 await test('on POSIX the profile CLI fallback launches dsh, not the Windows cmd wrapper', async () => {
-  if (process.platform === 'win32') return // This fixture exercises a POSIX shell launcher, not cmd.exe.
+  if (process.platform === 'win32') { // This fixture exercises a POSIX shell launcher, not cmd.exe.
+    skipCheck('on POSIX the profile CLI fallback launches dsh, not the Windows cmd wrapper', 'POSIX shell launcher only', ['linux', 'darwin'])
+    return
+  }
   // Reported by @Haoming9527 in review of #81: with no package-based CLI to resolve, the fallback
   // selected `dsh.cmd` and spawned it through `cmd.exe` — `spawnSync cmd.exe ENOENT` on Linux even
   // with an executable `dsh` on PATH. This case puts exactly that `dsh` on PATH and asserts it is the

@@ -14,6 +14,8 @@ import { errorMessage } from '../shells/types.js'
 import path from 'node:path'
 import { fastctxDataDir, managedDir } from './report.js'
 import { unsealDirectorySync } from '../niubash/seal.js'
+import { packageIdentity } from '../package-manifest.js'
+import { CLI_NAME } from '../cli-name.js'
 
 /**
  * Render a byte count for a human report.
@@ -113,7 +115,7 @@ export function reportDirectory(label: string, dir: string) {
  */
 export function commandUninstall({ yes, purgeFastctx, dryRun }: { yes: boolean; purgeFastctx: boolean; dryRun: boolean }) {
   const removing = yes && !dryRun
-  console.log(`dsh-ops uninstall — ${removing ? 'removing' : 'report only (dry run; pass --yes to delete)'}`)
+  console.log(`${CLI_NAME} uninstall — ${removing ? 'removing' : 'report only (dry run; pass --yes to delete)'}`)
 
   const managed = managedDir()
   const managedReport = reportDirectory(`managed files (<DSH_HOME>/dsh-ops)`, managed)
@@ -151,7 +153,7 @@ export function commandUninstall({ yes, purgeFastctx, dryRun }: { yes: boolean; 
   }
 
   console.log('\nplugin installation (not handled by this command)')
-  console.log('  action:    remove the plugin itself with `dsh plugin --profile <profile> remove dsh-ops`,')
+  console.log(`  action:    remove the plugin itself with \`dsh plugin --profile <profile> remove ${packageIdentity().name}\`,`)
   console.log('             or the plugin_manager `remove_bundle` tool; this command only removes the')
   console.log('             runtime and state the plugin wrote outside the profile.')
 

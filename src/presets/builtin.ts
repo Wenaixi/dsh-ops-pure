@@ -41,6 +41,7 @@ export interface BuiltinConsumerOptions { discovery?: DiscoveryConfig; enabled?:
 export function applyResolvedMode(root: Context, config: ModeConfig, mode: ModeId, options: BuiltinConsumerOptions = {}): void {
   const plan = MODE_PLANS[mode]
   const enabled = options.enabled !== false
+  if (!enabled) return
   if (enabled) {
     const leave = joinMode(root, mode, config)
     root.effect(() => leave, `dsh-ops: ${mode} consumer`)
@@ -52,7 +53,9 @@ export function applyResolvedMode(root: Context, config: ModeConfig, mode: ModeI
     id: mode, gate, core: config, files: enabled && (plan.nativeFiles || plan.ptc),
     shell: enabled && plan.shell && config.bash && process.platform === 'win32',
     presentation: plan.ptc ? 'ptc' : 'native', residentTools: enabled && config.residentTools,
-    discovery: plan.ptc ? config.dynamicTools : options.discovery !== undefined && options.dynamic !== false && discovery.enabled,
+    // A disabled preset contributes nothing, discovery included: its switch says
+    // "apply this mode to its sessions", and discover_tools is one of its tools.
+    discovery: enabled && (plan.ptc ? config.dynamicTools : options.discovery !== undefined && options.dynamic !== false && discovery.enabled),
     native: discovery, ptc: { binaryPath: config.binaryPath, required: config.required, allowedTools: config.allowedTools, alwaysLoaded: config.alwaysLoaded, disclosurePolicy: config.disclosurePolicy, toolIndexFile: config.toolIndexFile },
     replaceOfficial: enabled && (config.hideOfficialTools || config.hidePwsh),
     replacementTargets: consumerTargets(config.hideOfficialTools && (plan.nativeFiles || plan.ptc), config.hidePwsh && config.bash && plan.shell),

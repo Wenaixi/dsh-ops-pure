@@ -109,7 +109,7 @@ The host must first invalidate references logically and await active calls; a de
 purge is deferred cleanup, never a reason to rerun business operations. A failed purge records the
 root in a private pending ledger under the temporary directory (bounded attempts, last reason, boot
 id) and is retried when workspace-write authority returns, at the next start-up or through
-`dsh-ops result-cache reclaim --apply`; nothing is removed while the host stays read-only. Because
+`dsh-ops-pure result-cache reclaim --apply`; nothing is removed while the host stays read-only. Because
 the purge keeps the root, the scope directory and the lock, a host-side sweep reclaims idle
 structural leftovers at start-up and after the last owner unloads: it validates the name, the owner,
 the private mode, single-link files and the complete content whitelist, skips and reports a root
@@ -169,7 +169,7 @@ retain the legacy transport contract; the host supplies recovery guidance when s
 ## CSV/TSV worker observations (15a/16)
 
 The new ops-documents crate handles `read_table` in the same one-shot worker. The capability stays outside
-the default schema: Native uses `ops_discover_tools` and PTC uses `ops_load_sdk` to activate `read_table`
+the default schema: Native uses `discover_tools` and PTC uses `load_sdk` to activate `read_table`
 for the next agent step. Siblings and descendants require their own selection. The table slice adds no external packages:
 serde/serde_json and sha2 reuse the existing locked workspace dependency graph. The completed DOCX and PDF
 slices below record their reviewed dependencies in [document-dependencies.md](document-dependencies.md).
@@ -226,8 +226,8 @@ until requested through the owning scope.
 
 ## Bounded DOCX main-body observations (15b/16)
 
-`read_docx` is discoverable-only: Native selects it through `ops_discover_tools`, PTC through
-`ops_load_sdk`; activation starts at the owning agent's next step. Arguments are `{path, offset?, limit?}`: path must be absolute after host resolution
+`read_docx` is discoverable-only: Native selects it through `discover_tools`, PTC through
+`load_sdk`; activation starts at the owning agent's next step. Arguments are `{path, offset?, limit?}`: path must be absolute after host resolution
 against current session cwd; offset is a 1-based paragraph index (1-100000, default 1), limit is
 1-1000 (default 200). Each item is `{block,type:"paragraph",text}`; table paragraphs additionally
 carry 1-based table/row/cell coordinates. Empty paragraphs are retained. Tabs, line breaks,
@@ -300,7 +300,7 @@ implemented together in the PDF extraction slice documented below.
 The one-shot worker accepts strict read_pdf { path, offset?, limit? }. The host resolves
 path from its current directory. Offset is a 1-based page number (1–32, default 1);
 limit is 1–32 pages (default 10). The capability stays outside the default schema. Native selects it
-through `ops_discover_tools`, PTC through `ops_load_sdk`; it activates at the owning agent's next step.
+through `discover_tools`, PTC through `load_sdk`; it activates at the owning agent's next step.
 
 Each item is { page, text, runs: string[] }. Runs retain individual PDF text-show
 operations; TJ spacing numbers are not characters. Text joins runs with newlines for

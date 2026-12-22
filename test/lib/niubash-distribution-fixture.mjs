@@ -2,12 +2,28 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { PACKAGE_ROOT } from './harness.mjs'
+import { relativeImportClosure } from './import-closure.mjs'
 import { NIUBASH_PACKAGE_PATH, NIUBASH_PIN, stageNiubashArchive, verifyNiubashTree } from '../../lib/cli/niubash-payload.js'
 
 export const NIUBASH_MODULES = ['niubash/runtime.js', 'niubash/faces.js', 'niubash/prepared-cache.js',
-  'niubash/seal.js', 'cli/niubash-payload.js', 'cli/niubash-payload-manifest.json']
+  'niubash/seal.js', 'cli/niubash-payload.js', 'cli/niubash-payload-manifest.json', 'cli-name.js', 'paths.js']
+
+/**
+ * Modules the runtime's relative-import closure needs but a fixture list omits.
+ *
+ * The list above is the import graph copied at one moment: a new relative import
+ * in `lib/niubash/runtime.js` would otherwise turn the suites into
+ * `ERR_MODULE_NOT_FOUND` from a half-copied tree instead of naming the gap.
+ * @param {string[]} files - the fixture list to check.
+ * @returns {string[]} the missing `lib/`-relative modules, empty when covered.
+ */
+export function missingNiubashModules(files = NIUBASH_MODULES) {
+  return relativeImportClosure('niubash/runtime.js').filter(name => !files.includes(name))
+}
 
 export function copyFixtureModules(root, files = NIUBASH_MODULES) {
+  const missing = missingNiubashModules(files)
+  if (missing.length > 0) throw new Error(`fixture modules are missing the Niubash runtime import closure: ${missing.join(', ')}`)
   for (const file of files) {
     const target = path.join(root, 'lib', file)
     fs.mkdirSync(path.dirname(target), { recursive: true })

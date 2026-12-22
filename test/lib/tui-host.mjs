@@ -8,7 +8,7 @@ import { TEST_HOME, skipSuite } from './harness.mjs'
 const target = process.env.DSH_OPS_TUI_ROOT
 if (!target) {
   if (process.env.DSH_OPS_REQUIRE_TUI === '1') throw new Error('DSH_OPS_TUI_ROOT is required for real TUI acceptance.')
-  skipSuite('TUI host', 'set DSH_OPS_TUI_ROOT to a dsh-TUI checkout or built package')
+  skipSuite('TUI host', 'set DSH_OPS_TUI_ROOT to a dsh-TUI checkout or built package', 'external')
 }
 // Preferences and ledger paths are fixed at import time. Never use a user HOME.
 process.env.HOME = TEST_HOME

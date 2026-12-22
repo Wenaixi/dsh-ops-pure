@@ -26,6 +26,28 @@ await test('all host-facing DSH imports converge through the project adapter', (
   assert.deepEqual(offenders, [], `upstream imports escaped the adapter:\n${offenders.join('\n')}`)
 })
 
+await test('every package the adapter imports is declared in package.json', () => {
+  // A bare import that only resolves through another devDependency's hoisting
+  // breaks under a strict layout (pnpm isolated, no hoist) or a dedupe change:
+  // typecheck and the runtime import fail together. Declare what is imported.
+  const manifest = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
+  const declared = new Set(['dependencies', 'peerDependencies', 'devDependencies']
+    .flatMap(field => Object.keys(manifest[field] ?? {})))
+  const imported = new Map()
+  for (const name of fs.readdirSync(adapter)) {
+    if (!/\.ts$/u.test(name)) continue
+    const text = fs.readFileSync(path.join(adapter, name), 'utf8')
+    for (const match of text.matchAll(/(?:from\s+|import\s*\(\s*)['"]([^'"]+)['"]/gu)) {
+      const specifier = match[1]
+      if (specifier.startsWith('.') || specifier.startsWith('node:')) continue
+      const packageName = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0]
+      imported.set(packageName, name)
+    }
+  }
+  const missing = [...imported].filter(([name]) => !declared.has(name)).map(([name, file]) => `${name} (${file})`)
+  assert.deepEqual(missing, [], `undeclared imports in src/adapter/dsh: ${missing.join(', ')}`)
+})
+
 await test('the browser seam exports the native controls and nothing else', () => {
   const text = fs.readFileSync(path.join(adapter, 'browser.ts'), 'utf8')
   const names = [...text.matchAll(/^export .* from '([^']+)'/gmu)].map(match => match[1])

@@ -9,7 +9,7 @@ body:
         提交前请先：
 
         1. 跑 `node <profile>/node_modules/dsh-ops/bin/dsh-ops.mjs ladder --json`（只读报告原生 worker 与两个 shell 的解析结果，不 spawn）；
-        2. 查 [`docs/troubleshooting.md`](https://github.com/T-Auto/dsh-ops/blob/main/docs/troubleshooting.md)（中文：[`docs/常见问题.md`](https://github.com/T-Auto/dsh-ops/blob/main/docs/%E5%B8%B8%E8%A7%81%E9%97%AE%E9%A2%98.md)）；
+        2. 查 [`docs/troubleshooting.md`](https://github.com/Wenaixi/dsh-ops-pure/blob/main/docs/troubleshooting.md)（中文：[`docs/常见问题.md`](https://github.com/Wenaixi/dsh-ops-pure/blob/main/docs/%E5%B8%B8%E8%A7%81%E9%97%AE%E9%A2%98.md)）；
         3. 若红的是测试套件，先确认环境前置——缺少 Rust 工具链（`ptc`）或 bash 载荷（`bash-ipc`）不是缺陷。
 
   - type: input

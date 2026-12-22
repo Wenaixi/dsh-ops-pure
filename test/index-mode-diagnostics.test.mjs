@@ -1,5 +1,5 @@
 /**
- * The shipped row answers `ops_status` on an ops-ptc session too (#753).
+ * The shipped row answers `status` on an ops-ptc session too (#753).
  *
  * `ops-ptc` is the compact JSON-directory preset, but the diagnosis it would
  * miss is not directory-specific: for a built-in mode session it reports the
@@ -28,7 +28,7 @@ async function scoped(parent, key, parentKey) {
   return result
 }
 
-await test('the shipped row mounts ops_status for an ops-ptc session', () => withTempDir('index-diag-ops-ptc', async cwd => {
+await test('the shipped row mounts status for an ops-ptc session', () => withTempDir('index-diag-ops-ptc', async cwd => {
   const { ctx } = await bootHost({ withWorkingDirectory: true })
   try {
     const presets = new Map(), agents = []

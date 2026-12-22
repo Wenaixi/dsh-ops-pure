@@ -28,7 +28,7 @@ const { startSessionBash } = await moduleAt('lib/shells/session-execution.js')
 // Opt-in upstream fixture, never a developer profile or installer. The exact full-tree pin is
 // still enforced; this variable cannot bless alternate bytes. CI can supply its frozen artifact.
 const file = consumerRoot ? path.join(consumerRoot, 'runtime/win32-x64/niubash/niu.exe') : process.env.DSH_OPS_TEST_NIUBASH
-if (process.platform !== 'win32' || !file) skipSuite('niubash-security-host', 'requires Windows x64 and DSH_OPS_TEST_NIUBASH pointing at the complete frozen v1.5.0 payload')
+if (process.platform !== 'win32' || !file) skipSuite('niubash-security-host', 'requires Windows x64 and DSH_OPS_TEST_NIUBASH pointing at the complete frozen v1.5.0 payload', 'fixture')
 verifyNiubashTree(path.dirname(file))
 const root = scenarioDir('niu-host-中文'), outside = scenarioDir('niu-outside')
 const bash = consumerRoot ? resolveShells({}, { bundleRoot: consumerRoot }).bash : resolveShells({ bashPath: file }).bash
@@ -47,8 +47,8 @@ await ctx.plugin(Subprocess)
 await ctx.plugin(Sandbox, {})
 await ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { mountSessionBash(inner, { publishBashTool: true }, { bash }) } })
 await ctx.serial('agent/created', { agent })
-await waitFor(() => ctx.get('tools').get('ops_bash', agent), { what: 'Niubash tool publication' })
-const tool = ctx.get('tools').get('ops_bash', agent)
+await waitFor(() => ctx.get('tools').get('bash', agent), { what: 'Niubash tool publication' })
+const tool = ctx.get('tools').get('bash', agent)
 const call = (command, overrides = {}, signal = new AbortController().signal) => tool.execute({ description: 'Verify Niubash confinement', command, graceMs: 100, workdir: root, ...overrides }, { agent, signal })
 const quote = text => `'${text.replaceAll("'", "'\\''")}'`
 // Use native script files: Niubash pipeline reparsing of nested quotes is an upstream
@@ -156,8 +156,8 @@ try {
       const siblingAgent = { ...agent, session: siblingSession }
       siblingAgent.ctx = createScope(ctx, siblingAgent).ctx
       await ctx.serial('agent/created', { agent: siblingAgent })
-      await waitFor(() => ctx.get('tools').get('ops_bash', siblingAgent), { what: 'sibling Bash publication' })
-      const siblingTool = ctx.get('tools').get('ops_bash', siblingAgent)
+      await waitFor(() => ctx.get('tools').get('bash', siblingAgent), { what: 'sibling Bash publication' })
+      const siblingTool = ctx.get('tools').get('bash', siblingAgent)
       const crossSession = await Promise.all([call('printf original'), siblingTool.execute({ description: 'Verify concurrent session',
         command: 'printf sibling', workdir: root }, { agent: siblingAgent, signal: new AbortController().signal })])
       assert.deepEqual(crossSession.map(value => ok(value).stdout.text), ['original', 'sibling'])
@@ -252,7 +252,7 @@ try {
         arguments: { description: 'Verify Niubash PTC authority', code } })
       assert.notEqual(result.isError, true, JSON.stringify(result)); return result.value.result
     }
-    const ptc = (command, workdir = root) => runPtc(`return await tools.ops_bash(${JSON.stringify({ description: 'Verify PTC confinement', command, workdir })});`)
+    const ptc = (command, workdir = root) => runPtc(`return await tools.bash(${JSON.stringify({ description: 'Verify PTC confinement', command, workdir })});`)
     assert.equal(ok(await ptc("printf 'PTC_OK' | cat")).stdout.text, 'PTC_OK')
     const value = await ptc('printf blocked > ptc-outside.txt', outside)
     assert.equal(value.timedOut, false, JSON.stringify(value)); assert.notEqual(value.exitCode, 0, JSON.stringify(value)); assert.equal(fs.existsSync(path.join(outside, 'ptc-outside.txt')), false)

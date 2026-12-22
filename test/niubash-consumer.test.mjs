@@ -6,8 +6,8 @@ import { assert, test, report, skipSuite, withTempDir, PACKAGE_ROOT } from './li
 import { npm } from '../scripts/lib/build/util.js'
 import { checkNiubashTarball } from '../scripts/lib/build/niubash-tar.mjs'
 
-if (process.platform !== 'win32') skipSuite('niubash-consumer', 'requires the real Windows host sandbox')
-if (!process.env.DSH_OPS_NIUBASH_ARCHIVE) skipSuite('niubash-consumer', 'requires explicit frozen DSH_OPS_NIUBASH_ARCHIVE')
+if (process.platform !== 'win32') skipSuite('niubash-consumer', 'requires the real Windows host sandbox', 'platform')
+if (!process.env.DSH_OPS_NIUBASH_ARCHIVE) skipSuite('niubash-consumer', 'requires explicit frozen DSH_OPS_NIUBASH_ARCHIVE', 'fixture')
 // CI allows 600s per full-payload suite; its measured artifact setup is below 60s.
 // Keep that reserve when a loaded host explicitly selects a larger outer budget.
 const rawBudget = process.env.DSH_OPS_SUITE_TIMEOUT_MS

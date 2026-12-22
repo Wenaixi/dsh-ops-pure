@@ -9,7 +9,7 @@
  *
  * The lock therefore takes a keep list, not a deny list: every restrictable name is
  * hidden unless it is one the row may show. Four kinds survive — the APIs this
- * package published (any `ops_` name), the host tools the compact preset keeps for
+ * package published (its bare public names, e.g. `grep`, `read_files`, `bash`), the host tools the compact preset keeps for
  * itself (`LOCK_ALWAYS_VISIBLE`), the official tools the preset does not replace
  * (`LOCK_OFFICIAL_TOOLS`), and the host targets a selection has mounted. Everything
  * else is another plugin's tool, and hiding it is the point: the model reads one
@@ -65,11 +65,15 @@ const RESERVED = 'run_code'
  *
  * These are the host tools the compact preset deliberately retains (#1139). They
  * belong to the preset, not to the profile, so they must survive a lockdown that
- * only targets profile-level plugins. The list is explicit rather than derived:
- * the host exposes no mapping from preset rows to tool names, and guessing one is
- * how #1139 happened.
+ * only targets profile-level plugins. The names come from the host's tool catalog
+ * (`docs/tool-catalog.md`), never from Loader row ids: `subagent-control` is the
+ * id of the row that loads `@deepseek-ai/dsh-tool-subagent-control`, while the
+ * tools it registers are `send_message`, `interrupt_agent`, `list_agents` and
+ * `wait_agent`. The list is explicit rather than derived because the host exposes
+ * no mapping from preset rows to tool names, and guessing one is how #1139
+ * happened.
  */
-export const LOCK_ALWAYS_VISIBLE: readonly string[] = ['subagent', 'subagent_fork', 'subagent-control']
+export const LOCK_ALWAYS_VISIBLE: readonly string[] = ['subagent', 'subagent_fork', 'send_message', 'interrupt_agent', 'list_agents', 'wait_agent']
 
 /**
  * The official host tools the compact preset does not replace.
@@ -81,7 +85,7 @@ export const LOCK_ALWAYS_VISIBLE: readonly string[] = ['subagent', 'subagent_for
  * `LOCK_ALWAYS_VISIBLE`: the host exposes no "is this an official row" predicate, and
  * a wrong guess here removes the model's ability to touch a file at all.
  */
-export const LOCK_OFFICIAL_TOOLS: readonly string[] = Object.freeze(['edit', 'glob', 'grep', 'read', 'read_image', 'write'])
+export const LOCK_OFFICIAL_TOOLS: readonly string[] = Object.freeze(['apply_patch', 'edit', 'glob', 'grep', 'read', 'read_image', 'write'])
 
 /**
  * Mount a surface lock on one agent scope.

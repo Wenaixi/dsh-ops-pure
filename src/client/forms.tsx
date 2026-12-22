@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ConfigPageForm, PluginConfigViewProps } from '../adapter/dsh/types.js'
 import type { SettingsPathOpView } from '../adapter/dsh/types.js'
 import type { Translator } from './locales.js'
@@ -18,6 +18,7 @@ export function useEditor<T>(form: ConfigPageForm | undefined, read: (value: Rec
   const [revision, setRevision] = useState(form?.state.revision)
   const [dirty, setDirty] = useState(false), [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ key: 'saved' | 'rejected' } | { text: string }>()
+  const alive = useRef(true)
   const message = notice === undefined ? '' : 'key' in notice ? t(notice.key) : notice.text
   // A ready Host document that accepts writes is editable. The Host used to
   // distinguish its own page from another editor's with a `mode` field; that
@@ -26,6 +27,10 @@ export function useEditor<T>(form: ConfigPageForm | undefined, read: (value: Rec
   useEffect(() => {
     if (!dirty) { setDraft(read(form?.state.value ?? {})); setBaseline(form?.state.value ?? {}); setRevision(form?.state.revision) }
   }, [form?.state.revision, form?.state.status, read, dirty])
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
   const edit = (value: T, changed: boolean) => { setDraft(value); setDirty(changed); setNotice(undefined) }
   const reset = () => {
     setDraft(read(form?.state.value ?? {})); setBaseline(form?.state.value ?? {})
@@ -36,10 +41,11 @@ export function useEditor<T>(form: ConfigPageForm | undefined, read: (value: Rec
     setBusy(true); setNotice(undefined)
     try {
       const accepted = await form.mutate(operations, revision)
+      if (!alive.current) return
       setNotice({ key: accepted ? 'saved' : 'rejected' })
       if (accepted) setDirty(false)
-    } catch (error) { setNotice({ text: errorText(error) }) }
-    finally { setBusy(false) }
+    } catch (error) { if (alive.current) setNotice({ text: errorText(error) }) }
+    finally { if (alive.current) setBusy(false) }
   }
   return { draft, baseline, edit, dirty, busy, ready, message, reset, save }
 }

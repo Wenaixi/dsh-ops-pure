@@ -1,9 +1,10 @@
 /** Host-owned admission replaces recursive assembly rebuilds. */
 import { fixture } from './lib/discovery-admission.mjs'
 import { selectExecutor } from './lib/executor.mjs'
-import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { assert, test, report, withTempDir, workerOrSkip } from './lib/harness.mjs'
 import { shutdown } from './lib/host.mjs'
 import { isRegistryHost } from './lib/tools-service.mjs'
+workerOrSkip('presentation-rebuild')
 await test('two presentation consumers cannot recursively rebuild one model request', () => withTempDir('presentation-rebuild', async root => {
   const { ctx, mint, capture } = await fixture(root)
   const registry = isRegistryHost(ctx.get('tools'))
@@ -20,7 +21,7 @@ await test('two presentation consumers cannot recursively rebuild one model requ
         // the request pays only the provider assembly; the legacy step pays one
         // admission probe plus that assembly.
         assert.equal(passes - before, registry ? 1 : 2, 'no recursive rebuild beyond the admission cost of this dialect')
-        assert.deepEqual(step.assembly.tools.map(t => t.name), mode === 'ptc' ? ['run_code'] : ['ops_discover_tools'])
+        assert.deepEqual(step.assembly.tools.map(t => t.name), mode === 'ptc' ? ['run_code'] : ['discover_tools'])
       } finally { step.dispose(); lift() }
     }
   } finally { await shutdown(ctx) }

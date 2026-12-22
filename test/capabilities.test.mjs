@@ -60,7 +60,7 @@ const snapshot = (names, definition) => names.map(name => {
 await test('business file and batch definitions retain their reviewed serialized contracts', () => {
   // Structural contracts stay pinned separately below; #866 removes the misleading directory-read routing hint.
   const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
-  assert.equal(hash(snapshot(FILE_TOOLS.filter(name => !['glob', 'grep', 'read_files', 'edit_file', 'read_table', 'read_docx', 'read_pdf'].includes(name)), fileDefinition)), 'a59d153dcb83555d4b9c724d0569a55b9cbea5ab87127a5c03ceeccf9b3eafb5')
+  assert.equal(hash(snapshot(FILE_TOOLS.filter(name => !['glob', 'grep', 'read_files', 'edit_file', 'read_table', 'read_docx', 'read_pdf'].includes(name)), fileDefinition)), 'f3708da8ce40c923e138bba32dd9531de4dd19e062806ccf064c411a235c109b')
   const batch = ptcDefinition('batch', async () => null)
   assert.equal(batch.parameters, ptcParameters.batch); assert.ok(batch.description.startsWith(ptcDescriptions.batch)); assert.match(batch.description, /PTC returns Outcome/)
   assert.ok(batch.output.schema.oneOf.every(branch => branch.properties.status))

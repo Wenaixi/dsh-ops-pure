@@ -2,9 +2,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pinnedBashExecutable } from '../lib/shells/pinned.js'
 import { markManaged } from '../lib/bash-ipc-lifecycle.js'
-import { confinedBash } from '../lib/bash-ipc.js'
+import { confinedBash, assertRuntimeCacheOutsideWorkspace } from '../lib/bash-ipc.js'
 import { independentBashRoots } from './lib/bash-ipc-processes.mjs'
-import { assert, test, report, ownWindowsFixture, withTempDir } from './lib/harness.mjs'
+import { assert, test, report, ownWindowsFixture, skipCheck, withTempDir, bashOrSkip } from './lib/harness.mjs'
+// The confined-MSYS checks need the pinned Bash payload on Windows; without it the
+// suite skips as a whole instead of failing one check per test.
+if (process.platform === 'win32') bashOrSkip('bash-ipc-roots')
 
 /**
  * Stage the smallest payload the confined path accepts: the pinned executable and its DLLs, so the
@@ -23,9 +26,62 @@ function minimalPayload(home) {
   return minimal
 }
 
+await test('a runtime cache nested in the session workspace is refused, and a sibling is accepted', async () => {
+  await withTempDir('bash-ipc-workspace-boundary', async home => {
+    const workspace = path.join(home, 'workspace')
+    fs.mkdirSync(workspace, { recursive: true })
+    const nested = path.join(workspace, 'home', 'dsh-ops', 'bash-ipc')
+    assert.throws(() => assertRuntimeCacheOutsideWorkspace(nested, workspace),
+      error => error?.code === 'bash-runtime-incompatible' && /DSH_HOME/.test(error.message))
+    assert.doesNotThrow(() => assertRuntimeCacheOutsideWorkspace(path.join(home, 'dsh-ops', 'bash-ipc'), workspace))
+    // The workspace itself as the cache is the same refusal, not an empty relative path.
+    assert.throws(() => assertRuntimeCacheOutsideWorkspace(workspace, workspace))
+    // Windows paths are case-insensitive: casing is not a way out.
+    if (process.platform === 'win32') assert.throws(() => assertRuntimeCacheOutsideWorkspace(nested.toUpperCase(), workspace.toLowerCase()))
+    // A link must not change the answer: the boundary is the physical path, not
+    // the spelling. Windows junctions and POSIX directory symlinks are the same
+    // hazard, so both directions are asserted on whichever one this host has.
+    const outside = path.join(home, 'outside')
+    fs.mkdirSync(outside, { recursive: true })
+    const link = (target, at) => fs.symlinkSync(target, at, process.platform === 'win32' ? 'junction' : 'dir')
+    let linked = true
+    try { link(workspace, path.join(outside, 'into-workspace')) } catch (error) {
+      linked = false
+      skipCheck('a runtime cache nested in the session workspace is refused, and a sibling is accepted',
+        `this host cannot create a junction or directory symlink: ${error.message}`)
+    }
+    if (linked) {
+      // Lexically outside, physically inside: an unresolved path would accept it.
+      assert.throws(() => assertRuntimeCacheOutsideWorkspace(path.join(outside, 'into-workspace', 'dsh-ops', 'bash-ipc'), workspace),
+        error => error?.code === 'bash-runtime-incompatible')
+      link(outside, path.join(workspace, 'outward'))
+      // Lexically inside, physically outside: an unresolved path would refuse it.
+      assert.doesNotThrow(() => assertRuntimeCacheOutsideWorkspace(path.join(workspace, 'outward', 'dsh-ops', 'bash-ipc'), workspace))
+    }
+  })
+})
+
+await test('confinedBash refuses a DSH_HOME inside the session workspace before staging', async () => {
+  if (process.platform !== 'win32') {
+    skipCheck('confinedBash refuses a DSH_HOME inside the session workspace before staging', 'the Windows restricted MSYS fixture is unavailable on this platform', ['win32'])
+    return
+  }
+  await withTempDir('bash-ipc-workspace', async home => {
+    const minimal = minimalPayload(home)
+    const workspace = path.join(home, 'workspace')
+    fs.mkdirSync(workspace, { recursive: true })
+    const nestedHome = path.join(workspace, 'home')
+    assert.throws(() => confinedBash(path.join(minimal, 'bash.exe'), { home: nestedHome, workspaceRoot: workspace }),
+      error => error?.code === 'bash-runtime-incompatible' && /DSH_HOME/.test(error.message))
+    assert.equal(fs.existsSync(path.join(nestedHome, 'dsh-ops')), false, 'the refusal must happen before any staging')
+    const runtime = confinedBash(path.join(minimal, 'bash.exe'), { home, workspaceRoot: workspace })
+    assert.ok(runtime.runtime, 'a cache outside the workspace still stages')
+  })
+})
+
 await test('identical payloads share one generation and a legacy generation is adopted (#466)', async () => {
   if (process.platform !== 'win32') {
-    console.log('  Windows restricted MSYS fixture unavailable: non-Windows host')
+    skipCheck('identical payloads share one generation and a legacy generation is adopted (#466)', 'the Windows restricted MSYS fixture is unavailable on this platform', ['win32'])
     return
   }
   await withTempDir('bash-ipc-roots', async home => {
@@ -63,7 +119,7 @@ await test('identical payloads share one generation and a legacy generation is a
 
 await test('a confined call reclaims older generations and keeps one predecessor (#466)', async () => {
   if (process.platform !== 'win32') {
-    console.log('  Windows restricted MSYS fixture unavailable: non-Windows host')
+    skipCheck('a confined call reclaims older generations and keeps one predecessor (#466)', 'the Windows restricted MSYS fixture is unavailable on this platform', ['win32'])
     return
   }
   await withTempDir('bash-ipc-roots-sweep', async home => {
@@ -85,7 +141,10 @@ await test('a confined call reclaims older generations and keeps one predecessor
 })
 
 await test('different PATH payload files never share; source memo notices changes; links are refused', async () => {
-  if(process.platform!=='win32')return
+  if (process.platform !== 'win32') {
+    skipCheck('different PATH payload files never share; source memo notices changes; links are refused', 'the Windows restricted MSYS fixture is unavailable on this platform', ['win32'])
+    return
+  }
   await withTempDir('bash-ipc-payload-identity',home=>{
     const minimal=minimalPayload(home)
     fs.writeFileSync(path.join(minimal,'other.exe'),'payload-one')
@@ -116,7 +175,7 @@ await test('different PATH payload files never share; source memo notices change
 
 await test('independent restricted Bash roots reopen the user shared section (#363)', async () => {
   if (process.platform !== 'win32') {
-    console.log('  Windows restricted MSYS fixture unavailable: non-Windows host')
+    skipCheck('independent restricted Bash roots reopen the user shared section (#363)', 'the Windows restricted MSYS fixture is unavailable on this platform', ['win32'])
     return
   }
   await withTempDir('bash-ipc-roots-shared', async home => {

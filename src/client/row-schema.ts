@@ -138,6 +138,14 @@ export function readRowValues(raw: Record<string, unknown>, options: ReadOptions
     for (const key of path) node = node && typeof node === 'object' ? Reflect.get(node, key) : undefined
     const value = node
     if (typeof value === 'boolean') return value
+    // The mode validator folds the legacy `publishBashTool` alias into `bash`
+    // (`sw('bash', publishBashTool)` in presets/config.ts). The page reads the
+    // same two keys with the same precedence: an explicit `bash` wins (above),
+    // the alias comes second, and only then the per-switch default.
+    if (path.length === 2 && path[1] === 'bash') {
+      const legacy = section(path[0]!).publishBashTool
+      if (typeof legacy === 'boolean') return legacy
+    }
     if (path[0] === 'presets') {
       const preset = section('presets')[path[1]!] as Record<string, unknown>
       const profile = preset.profile ?? 'native', key = path[2]
@@ -251,22 +259,24 @@ function savedBashPaths(raw: Record<string, unknown>): SavedBashPath[] {
 }
 
 /** The mode sections controlled by the existing PTC disclosure card. */
-export const DISCLOSURE_SECTIONS = Object.freeze(['ptc'] as const)
+export const DISCLOSURE_SECTIONS = Object.freeze(['ptc', 'ops-ptc'] as const)
 
 /** The disclosure tier the page holds; every PTC row shares one saved choice. */
-export type DisclosureSelection = 'on-demand' | 'full'
+export type DisclosureSelection = 'on-demand' | 'full' | 'mixed'
 
 /**
  * Read the disclosure tier the saved rows stand for.
  *
- * `DISCLOSURE_SECTIONS` holds exactly one row, so saved state always agrees with
- * itself and there is no "the rows disagree" value to render. If a second PTC row
- * is ever added, reintroduce that value here and in the row form together.
+ * `DISCLOSURE_SECTIONS` can hold several rows and each one stores its own key, so the
+ * saved state may disagree with itself: every row full reads as `full`, every row on
+ * the absent/default rung reads as `on-demand`, and anything else is `mixed` (the
+ * page shows neither choice and says why).
  * @param raw - the saved row config.
  * @returns the tier the PTC rows stand for.
  */
 export function readDisclosure(raw: Record<string, unknown>): DisclosureSelection {
-  return DISCLOSURE_SECTIONS.every(section => objectAt(raw[section]).disclosurePolicy === 'full') ? 'full' : 'on-demand'
+  const tiers = new Set(DISCLOSURE_SECTIONS.map(section => objectAt(raw[section]).disclosurePolicy === 'full' ? 'full' : 'on-demand'))
+  return tiers.size === 1 ? [...tiers][0] as DisclosureSelection : 'mixed'
 }
 
 /**
@@ -284,12 +294,14 @@ export function disclosureDiffers(selection: DisclosureSelection, raw: Record<st
  *
  * \`full\` pins every PTC row; \`on-demand\` returns every row that carries the key
  * to the absent default, so an old profile saved through the card is
- * letter-identical to one that never met it.
+ * letter-identical to one that never met it. \`mixed\` is a read-only state, never a
+ * choice: the page only saves one of the two real tiers.
  * @param raw - the saved row config.
  * @param tier - the operator's choice.
  * @returns \`set\` operations for \`full\`, \`unset\` for the default rung.
  */
 export function disclosureOps(raw: Record<string, unknown>, tier: DisclosureSelection): SettingsPathOpView[] {
+  if (tier === 'mixed') return []
   const operations: SettingsPathOpView[] = []
   for (const section of DISCLOSURE_SECTIONS) {
     const saved = objectAt(raw[section]).disclosurePolicy
@@ -302,7 +314,9 @@ export function disclosureOps(raw: Record<string, unknown>, tier: DisclosureSele
 }
 
 /** Whether a path names the Niubash executable rather than an MSYS bash. */
-const niubashPath = (value: string): boolean => /(^|[\/])niu\.exe$/i.test(value)
+// Windows saves its paths with backslashes, POSIX ones with slashes; both spellings
+// must be read as the packaged payload or a saved Niubash tree is mistaken for Git Bash.
+const niubashPath = (value: string): boolean => /(^|[\\/])niu\.exe$/i.test(value)
 
 /**
  * Read the executor the saved row stands for.

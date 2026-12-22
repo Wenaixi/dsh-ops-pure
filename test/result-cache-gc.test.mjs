@@ -6,9 +6,11 @@ import { parse } from 'yaml'
 import { spawnSync } from 'node:child_process'
 import { assert, test, report, withTempDir, waitFor, PACKAGE_ROOT } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
+import { Context } from '@deepseek-ai/cordis'
+import { apply } from '../lib/index.js'
 import { DEFAULT_RESULT_CACHE, resolveConfig, resolveResultCacheConfig } from '../lib/config.js'
 import { resolveMergedConfig } from '../lib/settings/merged.js'
-import { runResultCacheGc, configureResultCacheGc } from '../lib/kernel/result-cache-gc.js'
+import { runResultCacheGc, configureResultCacheGc, resultCacheGcConfigured, scheduleStartupResultCacheGc, runConfiguredResultCacheGc } from '../lib/kernel/result-cache-gc.js'
 import {
   completeCleanupRoot, listPendingCleanup, markCleanupRootLive, recordCleanupFailure, registerCleanupRoot,
   releaseCleanupRootLive, renameRecordFile, resetCleanupHostBoot, setCleanupRegistryDir,
@@ -73,12 +75,15 @@ if (POSIX) await test('the sweep reclaims roots whose cache data is gone and nev
   const live = makeRoot(dir, 'live')
   markCleanupRootLive(live)
   try {
-    // Three disposed-session roots in the shapes a successful purge leaves behind.
+    // Two completely empty disposed-session roots, plus the shapes a successful purge leaves:
+    // a lock-only shard (retained: the lock inode is the native cross-process identity) and data.
     const swept = runResultCacheGc({ budget: budget(), dir, apply: true, scope: 'all' })
-    assert.equal(swept.removed, 3, JSON.stringify(swept.errors))
+    assert.equal(swept.removed, 2, JSON.stringify(swept.errors))
     assert.equal(fs.existsSync(empty), false)
     assert.equal(fs.existsSync(emptyToo), false)
-    assert.equal(fs.existsSync(lockOnly), false)
+    assert.equal(fs.existsSync(lockOnly), true, 'a shard that still holds the native lock is retained')
+    assert.equal(fs.existsSync(path.join(lockOnly, shardName('one'), 'lock')), true)
+    assert.equal(swept.details.find(entry => entry.name === path.basename(lockOnly)).reason, 'blocked-awaiting-authorized-purge')
     assert.equal(fs.existsSync(data), true, 'a root that still holds a snapshot is never reclaimed by default')
     assert.equal(fs.existsSync(live), true, 'the live set is excluded even when the structure looks reclaimable')
     assert.equal(swept.states.data, 1)
@@ -92,6 +97,24 @@ if (POSIX) await test('the sweep reclaims roots whose cache data is gone and nev
   const after = runResultCacheGc({ budget: budget(), dir, apply: true, scope: 'all' })
   assert.equal(after.removed, 1)
   assert.equal(fs.existsSync(live), false)
+}))
+
+// Runs on every platform: Windows has no POSIX mode bits on directories (a synthesized 0o666),
+// so a privacy check that reads them judged every root a foreign owner and the sweep reclaimed
+// nothing there. The lock-only shape is what a disposed session leaves behind.
+await test('a lock-only root keeps its native lock on every platform while an empty root is reclaimed', () => withTempDir('result-gc-lock-only', dir => {
+  const lockOnly = makeRoot(dir, 'lock-only-everywhere', root => makeShard(root, 'one', { lock: '' }))
+  const empty = makeRoot(dir, 'empty-everywhere')
+  const swept = runResultCacheGc({ budget: budget(), dir, apply: true, scope: 'all' })
+  const entry = swept.details.find(item => item.name === path.basename(lockOnly))
+  assert.equal(entry?.state, 'lock-only')
+  assert.equal(entry?.reason, 'blocked-awaiting-authorized-purge')
+  assert.equal(swept.removed, 1, JSON.stringify(swept.details))
+  assert.equal(fs.existsSync(empty), false, 'a completely empty root is still reclaimed')
+  assert.equal(fs.existsSync(lockOnly), true, 'the shard that holds the lock is retained')
+  assert.equal(fs.existsSync(path.join(lockOnly, shardName('one'))), true, 'its shard directory is retained too')
+  assert.equal(fs.existsSync(path.join(lockOnly, shardName('one'), 'lock')), true,
+    'the lock inode is the cross-process serialization identity and is never removed')
 }))
 
 if (POSIX) await test('reclaim plans without deleting until apply is requested', () => withTempDir('result-gc-dry-run', dir => {
@@ -280,6 +303,118 @@ if (POSIX) await test('the plugin lifecycle sweeps at start-up and again when th
     }
   })
 }))
+
+await test('unloading cancels the pending start-up sweep and the next activation schedules its own', () => withTempDir('result-gc-reconfigure', async dir => {
+  const first = path.join(dir, 'first'), second = path.join(dir, 'second')
+  fs.mkdirSync(first, { mode: 0o700 }); fs.mkdirSync(second, { mode: 0o700 })
+  const firstRoot = makeRoot(first, 'startup-unloaded')
+  configureResultCacheGc(budget(), { dir: first, startupDelayMs: 50 })
+  scheduleStartupResultCacheGc()
+  // The component unloads inside the delay window: its timer captured the old budget
+  // and directory, so it must be cancelled rather than run after the plugin is gone.
+  configureResultCacheGc(undefined)
+  const secondRoot = makeRoot(second, 'startup-remounted')
+  configureResultCacheGc(budget(), { dir: second, startupDelayMs: 0 })
+  scheduleStartupResultCacheGc()
+  try {
+    // A stale timer would still be pending and would make this schedule a no-op.
+    await waitFor(() => !fs.existsSync(secondRoot), { timeoutMs: 1000, what: 'the remounted start-up sweep' })
+  } finally { configureResultCacheGc(undefined) }
+  // Past the old 50 ms deadline: the unloaded activation's sweep must never have run.
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(fs.existsSync(firstRoot), true, 'the unloaded activation never sweeps its captured directory')
+}))
+
+// #16: an overlap that turns sweeping off cancels the pending start-up sweep, and
+// its unload then restores the sweep-enabled activation. The cancelled sweep is
+// still owed and must be re-armed under the restored budget, or the start-up
+// sweep is lost for the whole process.
+await test('a start-up sweep cancelled by a sweep-disabled overlap is re-armed when that overlap unloads', () => withTempDir('result-gc-owed-sweep', async dir => {
+  const root = makeRoot(dir, 'owed-sweep')
+  const restoreEnabled = configureResultCacheGc(budget(), { dir, startupDelayMs: 20 })
+  scheduleStartupResultCacheGc()
+  const restoreDisabled = configureResultCacheGc(budget({ sweepEnabled: false }), { dir, startupDelayMs: 20 })
+  try {
+    restoreDisabled()
+    await waitFor(() => !fs.existsSync(root), { timeoutMs: 1000, what: 'the re-armed start-up sweep' })
+  } finally {
+    restoreEnabled()
+    configureResultCacheGc(undefined)
+  }
+}))
+
+// #31: two sweep-disabled activations stack and the inner restore lands on the
+// other disabled one. The owed start-up sweep must survive that restore too, or
+// the final restore to the enabled budget has nothing left to re-arm.
+await test('a start-up sweep stays owed through nested sweep-disabled restores', () => withTempDir('result-gc-owed-nested', async dir => {
+  const root = makeRoot(dir, 'owed-nested')
+  const restoreEnabled = configureResultCacheGc(budget(), { dir, startupDelayMs: 20 })
+  scheduleStartupResultCacheGc()
+  const restoreDisabledOne = configureResultCacheGc(budget({ sweepEnabled: false }), { dir, startupDelayMs: 20 })
+  const restoreDisabledTwo = configureResultCacheGc(budget({ sweepEnabled: false }), { dir, startupDelayMs: 20 })
+  try {
+    restoreDisabledTwo()
+    restoreDisabledOne()
+    await waitFor(() => !fs.existsSync(root), { timeoutMs: 1000, what: 'the sweep owed through two disabled restores' })
+  } finally {
+    restoreEnabled()
+    configureResultCacheGc(undefined)
+  }
+}))
+
+await test('a second activation keeps the process-wide retention budget after the first unloads', async () => {
+  // The configured budget is one process-wide slot, shared by every root this
+  // process mounts. Unloading one root must not clear it while another is live.
+  const first = new Context(), second = new Context()
+  try {
+    await apply(first, {})
+    assert.equal(resultCacheGcConfigured(), true, 'the first activation installs the budget')
+    await apply(second, {})
+    await first.fiber.dispose()
+    assert.equal(resultCacheGcConfigured(), true, 'a still-active activation keeps the budget')
+    await second.fiber.dispose()
+    assert.equal(resultCacheGcConfigured(), false, 'the last unload clears the process-wide slot')
+  } finally {
+    await first.fiber.dispose()
+    await second.fiber.dispose()
+  }
+})
+
+// #16: a fiber that is already unloading rejects effect registration
+// (INACTIVE_EFFECT). The budget and its user count must live inside that effect;
+// installed before it, a rejection would leave the process-wide slot configured
+// forever with no owner left to clear it.
+await test('overlapping activations restore their own budget, in either unload order', () => withTempDir('result-gc-restore', async dir => {
+  const roots = path.join(dir, 'roots')
+  fs.mkdirSync(roots, { mode: 0o700 })
+  // 15 fresh roots: older than nothing, so the age grace keeps them and only the
+  // aggregate maxRoots budget can tell 10 from 20.
+  for (let index = 0; index < 15; index++) fs.mkdirSync(path.join(roots, rootName('restore-' + index)), { mode: 0o700 })
+  const budgetOf = maxRoots => ({ ...DEFAULT_RESULT_CACHE, maxRoots })
+  await withRegistry(path.join(dir, 'registry'), async () => {
+    const first = configureResultCacheGc(budgetOf(10), { dir: roots })
+    const second = configureResultCacheGc(budgetOf(20), { dir: roots })
+    assert.equal(runConfiguredResultCacheGc('all')?.overBudget, false, 'the newer activation budget is effective')
+    second()
+    assert.equal(runConfiguredResultCacheGc('all')?.overBudget, true, 'unloading the newer activation puts the older budget back')
+    first()
+    assert.equal(runConfiguredResultCacheGc('all'), undefined, 'the last restore clears the slot')
+    // Reverse order: the older activation unloads first and must not clear the newer budget.
+    const third = configureResultCacheGc(budgetOf(10), { dir: roots })
+    const fourth = configureResultCacheGc(budgetOf(20), { dir: roots })
+    third()
+    assert.equal(runConfiguredResultCacheGc('all')?.overBudget, false, 'unloading the older activation leaves the newer one effective')
+    fourth()
+    assert.equal(runConfiguredResultCacheGc('all'), undefined)
+  })
+}))
+
+await test('a retention effect that cannot register installs nothing', async () => {
+  configureResultCacheGc(undefined)
+  const failing = { effect() { throw new Error('INACTIVE_EFFECT: cannot create effect on inactive context') } }
+  await assert.rejects(apply(failing, {}), /INACTIVE_EFFECT/)
+  assert.equal(resultCacheGcConfigured(), false, 'a rejected effect must not leave the budget configured')
+})
 
 await test('the operator command reports the inventory and removes nothing without --apply', () => {
   const cli = (...args) => spawnSync(process.execPath, [path.join(PACKAGE_ROOT, 'bin/dsh-ops.mjs'), 'result-cache', ...args], { encoding: 'utf8' })

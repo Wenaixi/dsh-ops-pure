@@ -17,6 +17,18 @@ import path from 'node:path'
 import { stageDir } from './assemble.js'
 import { injectedOptionalDependencies, printInjection } from './publish-dir.js'
 import { mainManifest, readJsonIfExists, sha256File, size, treeFiles } from './util.js'
+import { parseChecksums } from '../../publish-release-guard.mjs'
+
+/**
+ * The file name `npm pack` gives a package: the scope marker removed and the
+ * separator replaced (`@scope/name` -> `scope-name-<version>.tgz`). Derived
+ * here instead of searched for, so a stray tarball can never stand in for the
+ * one this release expects.
+ * @param {string} name - the package name.
+ * @param {string} version - the package version.
+ * @returns {string} the tarball file name.
+ */
+export const flatTarball = (name, version) => `${name.replace(/^@/u, '').replace(/\//gu, '-')}-${version}.tgz`
 
 /**
  * Verify every artifact this release would publish, without producing any.
@@ -101,9 +113,10 @@ export async function stepCheck(context) {
   if (!fs.existsSync(sumsFile)) {
     missing('tarball', 'SHA256SUMS is not written')
   } else {
-    for (const line of fs.readFileSync(sumsFile, 'utf8').split('\n')) {
-      const match = /^([0-9a-f]{64}) {2}(.+)$/u.exec(line.trim())
-      if (match !== null) sums.set(match[2], match[1])
+    try {
+      for (const [name, digest] of parseChecksums(fs.readFileSync(sumsFile, 'utf8'))) sums.set(name, digest)
+    } catch (error) {
+      missing('tarball', error instanceof Error ? error.message : String(error))
     }
   }
   context.tarballs = context.tarballs ?? {}
@@ -112,7 +125,7 @@ export async function stepCheck(context) {
     // npm names a tarball after the package name with the scope marker removed
     // and the separator replaced (`@scope/name` -> `scope-name-<version>.tgz`),
     // so the expected file is derived, not searched for.
-    const tarball = `${pkg.name.replace(/^@/u, '').replace(/\//gu, '-')}-${pkg.version}.tgz`
+    const tarball = flatTarball(pkg.name, pkg.version)
     expectedTarballs.push(tarball)
     if (!fs.existsSync(path.join(dist, tarball))) {
       missing('tarball', `${pkg.name} is not packed (expected ${tarball})`)
@@ -132,7 +145,7 @@ export async function stepCheck(context) {
   // else: an entry left over from an earlier build is a digest waiting to be
   // trusted about bytes that are no longer there, and an artifact missing from
   // it cannot be verified offline at all.
-  const mainTarballName = `${mainManifest().name}-${mainManifest().version}.tgz`
+  const mainTarballName = flatTarball(mainManifest().name, mainManifest().version)
   if (fs.existsSync(path.join(dist, mainTarballName))) expectedTarballs.push(mainTarballName)
   if (sums.size > 0) {
     const extra = [...sums.keys()].filter((name) => !expectedTarballs.includes(name))
@@ -153,7 +166,7 @@ export async function stepCheck(context) {
   const declaredVersions = new Map(context.packages.map((pkg) => [pkg.name, pkg.version]))
   const publishDir = path.join(dist, 'publish', `${manifest.name}-${manifest.version}`)
   const publishManifest = readJsonIfExists(path.join(publishDir, 'package.json'))
-  const mainTarball = path.join(dist, `${manifest.name}-${manifest.version}.tgz`)
+  const mainTarball = path.join(dist, flatTarball(manifest.name, manifest.version))
   if (publishManifest === undefined) {
     missing('publish', `${path.relative(dist, publishDir)}/package.json does not exist`)
   } else {

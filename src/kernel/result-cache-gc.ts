@@ -17,10 +17,12 @@
  * 3. every entry must be a whitelisted name — one unknown name skips the whole root;
  * 4. one pass is bounded by a root count and a wall-clock budget, and a failed removal stops it.
  *
- * Two budgets exist. The default only reclaims roots that hold no snapshot data at all (empty, or
- * a shard with just its lock); `maxRoots`/`maxTotalBytes` are aggregate budgets over every
- * `dsh-ops-results-*` root and stay at 0 ("report only") until an operator opts in. The native
- * 100 MiB session quota is a per-nonce quota and is never used as a global budget here.
+ * Two budgets exist. The default only reclaims completely empty roots: a shard that still holds
+ * its lock is retained, because the native cache uses that lock inode as the cross-process
+ * serialization identity and this sweep never takes the lock, so it cannot prove the inode is
+ * unused; `maxRoots`/`maxTotalBytes` are aggregate budgets over every `dsh-ops-results-*` root and
+ * stay at 0 ("report only") until an operator opts in. The native 100 MiB session quota is a
+ * per-nonce quota and is never used as a global budget here.
  *
  * @module dsh-ops/kernel/result-cache-gc
  */
@@ -125,18 +127,89 @@ let configured: ResultCacheBudget | undefined
 let configuredDir: string | undefined
 let startupDelayMs = 3000
 let startupTimer: ReturnType<typeof setTimeout> | undefined
+/**
+ * A start-up sweep was scheduled, then cancelled by a later activation.
+ * Without this the sweep is lost when the cancelling activation applied a
+ * sweep-disabled budget: the restore saw no timer and never re-armed it.
+ */
+let sweepOwed = false
+
+/** One activation's configuration, kept so its restore can put the previous one back. */
+interface GcConfiguration {
+  readonly budget: ResultCacheBudget | undefined
+  readonly dir: string | undefined
+  readonly startupDelayMs: number
+}
+const DEFAULT_STARTUP_DELAY_MS = 3000
+const EMPTY_CONFIGURATION: GcConfiguration = { budget: undefined, dir: undefined, startupDelayMs: DEFAULT_STARTUP_DELAY_MS }
+/**
+ * Live configurations, oldest first. Activations unload in no fixed order, so the
+ * effective slot is the top of the list, not the last configure's saved "previous":
+ * a restore that is not on top removes only its own entry.
+ */
+const configurations: GcConfiguration[] = []
+
+function applyConfiguration(configuration: GcConfiguration): void {
+  configured = configuration.budget === undefined ? undefined : { ...configuration.budget }
+  configuredDir = configuration.dir
+  startupDelayMs = configuration.startupDelayMs
+}
 
 /**
  * Install the validated budget the result lifecycle should sweep with. An undefined budget
  * disables sweeping, which is what a row without the section, or a test, wants.
+ *
+ * The returned restore removes exactly this installation: when it was the effective one,
+ * the previous live configuration (or none) is applied again and a pending start-up sweep
+ * is re-armed under it, so an unloading activation never leaves its own budget behind.
  * @param budget - the validated retention budget.
  * @param options - startup delay override, used by tests.
+ * @returns the restore for this installation; idempotent.
  */
 export function configureResultCacheGc(budget: ResultCacheBudget | undefined,
-  options: { startupDelayMs?: number; dir?: string } = {}): void {
-  configured = budget === undefined ? undefined : { ...budget }
-  configuredDir = options.dir
-  startupDelayMs = options.startupDelayMs ?? 3000
+  options: { startupDelayMs?: number; dir?: string } = {}): () => void {
+  const entry: GcConfiguration = {
+    budget: budget === undefined ? undefined : { ...budget },
+    dir: options.dir,
+    startupDelayMs: options.startupDelayMs ?? DEFAULT_STARTUP_DELAY_MS,
+  }
+  configurations.push(entry)
+  // An unload cancels the pending start-up sweep: the timer captured the budget and
+  // directory of the activation that scheduled it, so letting it run would touch a
+  // directory that activation no longer owns and would block the next schedule
+  // (there is one timer per process). Re-arm it under the configuration that is
+  // effective now, so the sweep still happens exactly once.
+  // A sweep that is already owed counts as pending too: without it a later
+  // activation could not re-arm the sweep a previous restore left owed.
+  const pending = startupTimer !== undefined || sweepOwed
+  if (startupTimer !== undefined) {
+    clearTimeout(startupTimer)
+    startupTimer = undefined
+    // The sweep is still owed even when the new budget turns sweeping off:
+    // the restore below must be able to re-arm it.
+    sweepOwed = true
+  }
+  applyConfiguration(entry)
+  if (pending && configured !== undefined) scheduleStartupResultCacheGc(startupDelayMs)
+  let restored = false
+  return () => {
+    if (restored) return
+    restored = true
+    const at = configurations.lastIndexOf(entry)
+    if (at < 0) return
+    const wasEffective = at === configurations.length - 1
+    configurations.splice(at, 1)
+    if (!wasEffective) return
+    const pendingAfter = startupTimer !== undefined || sweepOwed
+    if (startupTimer !== undefined) {
+      clearTimeout(startupTimer)
+      startupTimer = undefined
+    }
+    applyConfiguration(configurations.at(-1) ?? EMPTY_CONFIGURATION)
+    // scheduleStartupResultCacheGc clears sweepOwed once it really schedules:
+    // a restore that lands on a sweep-disabled configuration must leave it owed.
+    if (pendingAfter && configured !== undefined) scheduleStartupResultCacheGc(startupDelayMs)
+  }
 }
 
 /** Whether a sweep is configured for this process. */
@@ -155,9 +228,11 @@ export function scheduleStartupResultCacheGc(delayMs = startupDelayMs): void {
   const budget = { ...configured }, dir = configuredDir
   startupTimer = setTimeout(() => {
     startupTimer = undefined
+    sweepOwed = false
     try { runResultCacheGc({ budget, dir, scope: 'all', apply: true }) } catch { /* best effort by design */ }
   }, Math.max(0, delayMs))
   startupTimer.unref?.()
+  sweepOwed = false
 }
 
 /** Run the configured sweep now; undefined when no budget is configured. */
@@ -177,6 +252,11 @@ function unknownInspection(name: string, root: string, reason: string, mtimeMs =
 /** Private, current-user-owned directory or file — the same rule the native cache enforces. */
 function privateOwner(info: fs.Stats): boolean {
   if (info.isSymbolicLink()) return false
+  // Windows synthesizes meaningless POSIX mode bits for directories (usually 0o666) and reports
+  // uid 0 for every file; its actual boundary is the per-user ACL on the directory, which the
+  // native cache verifier owns. The temp directory is per-user there, so no-link is the whole
+  // portable check, exactly as result-cleanup-registry decides it for the ledger directory.
+  if (process.platform === 'win32') return true
   if ((info.mode & 0o077) !== 0) return false
   return typeof process.getuid !== 'function' || info.uid === process.getuid()
 }
@@ -224,17 +304,20 @@ function inspectRoot(dir: string, name: string, now: number): Inspection {
   return { name, root, state, bytes, files, ageMs: Math.max(0, now - mtimeMs), mtimeMs, shards }
 }
 
-/** Remove only the names the inspection validated: snapshots/lock first, then the directories. */
+/** Remove only the names the inspection validated: snapshots first, then the directories.
+ *  The lock inode is never removed: the native cache relies on it staying stable as the
+ *  cross-process serialization identity (cache.rs: "The lock inode remains stable so a concurrent
+ *  opener cannot form a second serialization domain"), and this sweep never takes that lock. */
 function removeInspectedRoot(inspection: Inspection): void {
+  let retainedShard = false
   for (const shard of inspection.shards) {
     const shardRoot = path.join(inspection.root, shard.name)
     if (shard.files.length > 0) for (const name of shard.files) fs.unlinkSync(path.join(shardRoot, name))
-    try { fs.unlinkSync(path.join(shardRoot, LOCK_NAME)) } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    }
+    // A shard that still holds its lock is left in place, and so is the root that contains it.
+    if (fs.existsSync(path.join(shardRoot, LOCK_NAME))) { retainedShard = true; continue }
     fs.rmdirSync(shardRoot)
   }
-  fs.rmdirSync(inspection.root)
+  if (!retainedShard) fs.rmdirSync(inspection.root)
 }
 
 function defaultDir(): string {
@@ -290,13 +373,13 @@ export function runResultCacheGc(options: ResultCacheGcOptions): ResultCacheGcRe
     if (scope === 'owned' && owned.has(inspection.root)) return true
     return inspection.ageMs >= grace
   }
-  // Only structural leftovers are ever candidates: a root that still holds a snapshot is reclaimed
-  // by the authorized session purge (or its deferred retry), never by this host-side sweep. The
-  // aggregate budgets therefore classify such roots as blocked and report them; they never turn
-  // another session's data into a deletion candidate.
-  const selected = inspected.filter(inspection => eligible(inspection)
-    && (inspection.state === 'empty' || inspection.state === 'lock-only')
-  )
+  // Only completely empty roots are ever candidates: a root that still holds a snapshot is
+  // reclaimed by the authorized session purge (or its deferred retry), and a root whose shards
+  // still hold their lock is left to the authorized purge too, because the lock inode is the
+  // native cache's cross-process serialization identity and this sweep never takes that lock.
+  // The aggregate budgets therefore classify such roots as blocked and report them; they never
+  // turn another session's data or lock into a deletion candidate.
+  const selected = inspected.filter(inspection => eligible(inspection) && inspection.state === 'empty')
   const overBudget = (budget.maxRoots > 0 && report.roots > budget.maxRoots)
     || (budget.maxTotalBytes > 0 && report.totalBytes > budget.maxTotalBytes)
   report.overBudget = overBudget
@@ -311,6 +394,7 @@ export function runResultCacheGc(options: ResultCacheGcOptions): ResultCacheGcRe
     }
     if (inspection.reason !== undefined) entry.reason = inspection.reason
     else if (inspection.state === 'live') entry.reason = 'live-in-this-process'
+    else if (inspection.state === 'lock-only') entry.reason = 'blocked-awaiting-authorized-purge'
     else if (inspection.state === 'data' && overBudget) entry.reason = 'blocked-over-budget'
     else if (!entry.reclaimable) entry.reason = inspection.ageMs < grace ? 'within-age-grace' : 'blocked-awaiting-authorized-purge'
     if (report.details.length < MAX_REPORTED_ROOTS) report.details.push(entry)

@@ -2,7 +2,7 @@
 
 中文：[Bash 与 PowerShell 共存](Bash与PowerShell共存.md).
 
-`ops_bash` is an independent Bash command tool. Windows uses local MSYS Bash, not Linux, WSL or PowerShell. OPS does not rewrite the host OS. Built-in presets hide host PowerShell by default only while their Bash replacement is callable.
+`bash` is an independent Bash command tool. Windows uses local MSYS Bash, not Linux, WSL or PowerShell. OPS does not rewrite the host OS. Built-in presets hide host PowerShell by default only while their Bash replacement is callable.
 
 ## Defaults and explicit choices
 

@@ -46,7 +46,7 @@ import { callTool, envelopeOf, requireWorker } from './lib/boundary.mjs'
 
 requireWorker('linux-attributes')
 if (process.platform === 'win32') {
-  skipSuite('linux-attributes', 'inode identity, POSIX mode bits and sparse allocation are POSIX-only concepts')
+  skipSuite('linux-attributes', 'inode identity, POSIX mode bits and sparse allocation are POSIX-only concepts', 'platform')
 }
 
 /** Replace `OLD` with `NEW` through the native worker with write authority. */

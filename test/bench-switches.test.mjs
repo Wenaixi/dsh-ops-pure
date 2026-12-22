@@ -3,13 +3,13 @@ import path from 'node:path'
 import { parse } from 'yaml'
 import { renderConfigDump } from '@deepseek-ai/dsh-app-boot'
 import { JSDOM } from 'jsdom'
-import { assert, report, test, withTempDir, waitFor } from './lib/harness.mjs'
+import { assert, report, test, withTempDir, waitFor, PACKAGE_ROOT } from './lib/harness.mjs'
 import { extractSwitches, planSwitchPatch, configureSwitches } from '../bench/setup/switches.mjs'
 import { main as setup } from '../bench/setup.mjs'
 import { compareSummaries } from '../bench/lib/compare-core.mjs'
 import { main as compareMain, renderReport } from '../bench/compare.mjs'
 import { renderPanel } from '../bench/report/panel.mjs'
-import { switchesFromDump } from '../bench/lib/switches.mjs'
+import { switchesFromDump, SWITCH_ROWS } from '../bench/lib/switches.mjs'
 
 await test('switch parser validates repeatable roster names and boolean values', () => {
   assert.deepEqual(extractSwitches(['--dry-run', '--switch', 'standard=false', '--switch=cordis=true']).switches,
@@ -149,6 +149,16 @@ await test('CLI refuses differing candidate switches and the panel renders the a
     }) }
     finally { dom.window.close() }
   })
+})
+
+await test('the bench manual teaches only the switches the parser accepts', () => {
+  // The manual is the operator's entry point; a name it teaches but the parser
+  // rejects fails at setup, and a name it never mentions is effectively hidden.
+  const text = fs.readFileSync(path.join(PACKAGE_ROOT, 'bench', 'README.md'), 'utf8')
+  const taught = [...text.matchAll(/--switch[ =]([a-z-]+)/gu)].map(match => match[1])
+  assert.ok(taught.length > 0, 'bench/README.md teaches no switch')
+  for (const name of taught) assert.ok(Object.hasOwn(SWITCH_ROWS, name), `bench/README.md teaches unknown switch ${name}`)
+  for (const name of Object.keys(SWITCH_ROWS)) assert.ok(text.includes(name), `bench/README.md never names ${name}`)
 })
 
 report('bench-switches')

@@ -8,8 +8,9 @@
  */
 import type { PluginDetailProps } from '../adapter/dsh/types.js'
 import type { DefaultPresetResult, RuntimeRemote, RuntimeSnapshot } from '../settings/runtime-contract.js'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRuntime } from './runtime.js'
+import { companionChanged } from './companion.js'
 import { PLAN_KEYS } from './locales.js'
 import { ROW_ID } from './row-schema.js'
 import type { LocaleKey } from './row-schema.js'
@@ -38,7 +39,7 @@ export interface PluginInstaller {
   inspect?(spec: string, options: { registry?: string }, signal: AbortSignal): Promise<unknown>
 }
 
-type CompanionStatus = { state: 'unknown' | 'absent' } | { state: 'present'; version?: string }
+type CompanionStatus = { state: 'unknown' | 'absent' } | { state: 'present' }
 
 /** Read the Host's listPlugins response used by both settings views. */
 export function companionStatus(result: unknown): CompanionStatus {
@@ -50,7 +51,9 @@ export function companionStatus(result: unknown): CompanionStatus {
     // The Loader imports moduleName. Profile authors choose their own entry and patch IDs.
     if (typeof row?.moduleName !== 'string' || row.moduleName === '') { complete = false; continue }
     if (row.moduleName === PWSH7 || row.moduleName.startsWith(PWSH7 + '/')) {
-      return { state: 'present', version: typeof row.version === 'string' ? row.version : undefined }
+      // PluginInventoryEntry has no version field; the installed version is an
+      // inspection result, resolved by the caller that has the installer surface.
+      return { state: 'present' }
     }
   }
   return { state: complete ? 'absent' : 'unknown' }
@@ -114,7 +117,7 @@ export function statusView(snapshot: RuntimeSnapshot | undefined, t: Translator)
         : !uniform.available ? t('summaryMissing')
           : summaryFor(uniform.engine, uniform.source, t)
   const executor = uniform !== undefined
-    ? `${engineLabel(uniform.engine, t)}（${sourceLabel(uniform.source, t)}）`
+    ? `${engineLabel(uniform.engine, t)} (${sourceLabel(uniform.source, t)})`
     : running.length === 0 ? none(t) : running.map(mode => `${mode.id}=${engineLabel(mode.engine, t)}`).join(', ')
   const facts: StatusFact[] = [
     { label: t('statusPlatform'), value: snapshot.platform },
@@ -122,7 +125,7 @@ export function statusView(snapshot: RuntimeSnapshot | undefined, t: Translator)
     { label: t('statusBashPath'), value: uniform?.file ?? none(t) },
     { label: t('statusGit'), value: snapshot.git.length === 0 ? none(t) : snapshot.git.join(', ') },
     { label: t('statusPwsh'), value: snapshot.powerShell.supported
-      ? `${t('statusPwshReady')}${snapshot.powerShell.version === undefined ? '' : `（${snapshot.powerShell.version}）`}`
+      ? `${t('statusPwshReady')}${snapshot.powerShell.version === undefined ? '' : ` (${snapshot.powerShell.version})`}`
       : (snapshot.powerShell.unavailable ?? none(t)) },
   ]
   return { summary, facts, note }
@@ -184,15 +187,21 @@ function defaultPresetText(value: DefaultPresetResult, t: Translator): string {
 function DefaultPresetCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<{ ok: boolean; text: string }>()
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
   const run = async (): Promise<void> => {
     setBusy(true); setNote(undefined)
     try {
       const answer = await api.applyDefaultPreset()
+      if (!alive.current) return
       if (!answer.ok) { setNote({ ok: false, text: answer.error.message }); return }
       const value = answer.value
       setNote({ ok: value.status === 'applied' || value.status === 'no-update', text: defaultPresetText(value, t) })
-    } catch (error) { setNote({ ok: false, text: error instanceof Error ? error.message : String(error) }) }
-    finally { setBusy(false) }
+    } catch (error) { if (alive.current) setNote({ ok: false, text: error instanceof Error ? error.message : String(error) }) }
+    finally { if (alive.current) setBusy(false) }
   }
   return <section className="ops-detail" aria-label={t('defaultPresetTitle')}>
     <div className="ops-status-card">
@@ -210,7 +219,14 @@ function DefaultPresetCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
 function RuntimeStatus({ api, t, plugins }: { api: RuntimeRemote; t: Translator; plugins?: PluginInstaller }) {
   const runtime = useRuntime(api)
   const view = statusView(runtime.snapshot, t)
+  const alive = useRef(true)
+  const installEpoch = useRef(0)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false; installEpoch.current += 1 }
+  }, [])
   const [install, setInstall] = useState<'idle' | 'planned' | 'running' | 'done' | 'failed'>('idle')
+  const [installNotice, setInstallNotice] = useState('')
   const [pwshPlan, setPwshPlan] = useState<{ version?: string; reason?: string }>({})
   const [elapsed, setElapsed] = useState(0)
   const [installError, setInstallError] = useState('')
@@ -237,10 +253,19 @@ function RuntimeStatus({ api, t, plugins }: { api: RuntimeRemote; t: Translator;
     const { signal } = controller
     const inspect = async (): Promise<void> => {
       try {
-        const answer = await plugins.inspect!(PWSH7, {}, signal) as { status?: string; version?: string; reason?: string }
+        // inspect is a Remote method: the envelope carries a transport failure, and
+        // the Host's accepted/refused inspection travels in its value.
+        const answer = await plugins.inspect!(PWSH7, {}, signal) as
+          | { ok: true; value?: { status?: string; version?: string; reason?: string; problem?: string } }
+          | { ok: false; error?: { message?: string } }
+          | undefined
         if (signal.aborted) return
-        setPwshPlan({ ...(typeof answer?.version === 'string' ? { version: answer.version } : {}),
-          ...(answer?.status === 'accepted' || answer?.status === undefined ? {} : { reason: answer.reason ?? answer.status }) })
+        if (answer?.ok !== true) { setPwshPlan({ reason: answer?.error?.message ?? t('pwsh7PlanUnknown') }); return }
+        const value = answer.value
+        setPwshPlan({
+          ...(typeof value?.version === 'string' ? { version: value.version } : {}),
+          ...(value?.status === 'refused' ? { reason: value.reason ?? value.problem } : {}),
+        })
       } catch { if (!signal.aborted) setPwshPlan({ reason: t('pwsh7PlanUnknown') }) }
     }
     void inspect()
@@ -248,32 +273,69 @@ function RuntimeStatus({ api, t, plugins }: { api: RuntimeRemote; t: Translator;
   }, [install, plugins, t])
   // The companion plugin's own state: the host's plugin list is the only source.
   const [companion, setCompanion] = useState<CompanionStatus>({ state: 'unknown' })
+  // The inventory row carries no version, so the installed version is a separate
+  // inspection result, dropped whenever the installer namespace changes.
+  const [companionVersion, setCompanionVersion] = useState<string>()
   useEffect(() => {
+    installEpoch.current += 1
     setCompanion({ state: 'unknown' })
-    if (plugins === undefined) return
+    setCompanionVersion(undefined)
+    const installer = plugins
+    // The namespace can be withdrawn while this page is mounted. A preview left
+    // open would show an Execute button whose action silently does nothing.
+    if (installer === undefined) { setInstall('idle'); return }
     let current = true
-    void Promise.resolve().then(() => plugins.listPlugins()).then(result => {
-      if (current) setCompanion(companionStatus(result))
+    const controller = new AbortController()
+    void Promise.resolve().then(() => installer.listPlugins()).then(result => {
+      if (!current) return
+      const status = companionStatus(result)
+      setCompanion(status)
+      const inspect = installer.inspect
+      if (status.state !== 'present' || inspect === undefined) return
+      // inspect is a Remote method: the transport envelope is not the version, its value is.
+      void Promise.resolve().then(() => inspect(PWSH7, {}, controller.signal)).then(answer => {
+        if (!current) return
+        const envelope = answer as { ok?: boolean; value?: { version?: unknown } } | undefined
+        const version = envelope?.value?.version
+        if (envelope?.ok === true && typeof version === 'string' && version.trim() !== '') setCompanionVersion(version)
+      }).catch(() => {})
     }).catch(() => { if (current) setCompanion({ state: 'unknown' }) })
-    return () => { current = false }
+    return () => { current = false; controller.abort(); installEpoch.current += 1 }
   }, [plugins])
   const installPwsh7 = async (): Promise<void> => {
     if (plugins === undefined) return
+    const current = ++installEpoch.current
     setInstall('running')
     try {
+      // installBundle is a Remote method: a transport failure arrives in the
+      // envelope, and only its value is the Host's ChangeResult. Reading the
+      // top level alone would report every failed call as a successful install.
       const result = await plugins.installBundle(PWSH7, {}) as {
-        application?: string; reason?: unknown; message?: unknown
-        error?: { diagnostic?: unknown; code?: unknown; message?: unknown }
+        ok?: boolean
+        value?: {
+          application?: string; reason?: unknown; message?: unknown
+          error?: { diagnostic?: unknown; code?: unknown; message?: unknown }
+        }
+        error?: { message?: string }
       } | undefined
-      if (result?.application === 'failed' || result?.application === 'cancelled') {
-        const { error } = result
-        const detail = [error?.diagnostic, error?.code, result.reason, error?.message, result.message]
-          .find((value): value is string => typeof value === 'string' && value.trim() !== '')
+      if (!alive.current || current !== installEpoch.current) return
+      if (result?.ok !== true) { setInstallError(result?.error?.message ?? ''); setInstall('failed'); return }
+      const value = result.value
+      if (value?.application === 'failed' || value?.application === 'cancelled') {
+        const { error } = value
+        const detail = [error?.diagnostic, error?.code, value.reason, error?.message, value.message]
+          .find((entry): entry is string => typeof entry === 'string' && entry.trim() !== '')
         setInstallError(detail ?? '')
         setInstall('failed'); return
       }
-      setCompanion({ state: 'present' }); setInstall('done')
+      setInstallNotice(value?.application === 'restart-required' ? t('pwsh7RestartRequired')
+        : value?.application === 'overridden' ? t('pwsh7Overridden') : t('pwsh7Installed'))
+      setCompanion({ state: 'present' }); setCompanionVersion(undefined); setInstall('done')
+      // The row form on the same page cached its detection at mount: tell it the
+      // host's plugin list changed instead of leaving it to decide on stale facts.
+      companionChanged()
     } catch (error) {
+      if (!alive.current || current !== installEpoch.current) return
       setInstallError(error instanceof Error ? error.message : String(error))
       setInstall('failed')
     }
@@ -308,7 +370,7 @@ function RuntimeStatus({ api, t, plugins }: { api: RuntimeRemote; t: Translator;
                   className="ops-link ops-row-action" disabled={runtime.busy}
                   onClick={() => void runtime.preview('remove-bash')}>{t('removeAction')}</button>}</>}</dd></div>}
               <div><dt>{t('pwsh7Plugin')}</dt><dd>{companion.state === 'present'
-                ? `${t('pwsh7Present')}（${companion.version?.trim() || runtime.snapshot.companion?.trim() || t('pwsh7VersionUnavailable')}）`
+                ? `${t('pwsh7Present')} (${companionVersion?.trim() || runtime.snapshot.companion?.trim() || t('pwsh7VersionUnavailable')})`
                 : companion.state === 'unknown' ? t('pwsh7Unknown')
                 : <>{t('pwsh7Absent')}{plugins !== undefined && <button type="button" className="ops-link ops-row-action"
                   aria-label={t('installPwsh7')} onClick={() => setInstall('planned')}>{t('installAction')}</button>}</>}</dd></div></dl>
@@ -322,13 +384,13 @@ function RuntimeStatus({ api, t, plugins }: { api: RuntimeRemote; t: Translator;
         </ul>
         {pwshPlan.reason !== undefined && <p className="ops-note" role="status">{pwshPlan.reason}</p>}
         <div className="ops-actions">
-          <button type="button" className="ops-primary" disabled={runtime.busy}
+          <button type="button" className="ops-primary" disabled={runtime.busy || plugins === undefined}
             onClick={() => void installPwsh7()}>{t('execute')}</button>
           <button type="button" className="ops-text-button" onClick={() => setInstall('idle')}>{t('dismiss')}</button>
         </div>
       </div>}
       {install !== 'idle' && install !== 'planned' && <p className="ops-note" role="status">
-        {install === 'running' ? t('pwsh7Installing', { seconds: elapsed }) : install === 'done' ? t('pwsh7Installed') : `${t('pwsh7Failed')}${installError === '' ? '' : ` ${installError}`}`}
+        {install === 'running' ? t('pwsh7Installing', { seconds: elapsed }) : install === 'done' ? installNotice : `${t('pwsh7Failed')}${installError === '' ? '' : ` ${installError}`}`}
       </p>}
       {runtime.plan !== undefined && <div className="ops-preview" role="region" aria-label={t('preview')}>
         {/* The host plans in English; the page states the action in its own language and
@@ -344,7 +406,10 @@ function RuntimeStatus({ api, t, plugins }: { api: RuntimeRemote; t: Translator;
         </div>
       </div>}
       {runtime.busy && <p className="ops-note" role="status">{t('busySeconds', { seconds: workElapsed })}</p>}
-      {runtime.busy && <button type="button" className="ops-text-button" onClick={() => runtime.cancel()}>{t('cancel')}</button>}
+      {/* Cancelling aborts the execution's controller, which only exists while an
+          approved plan runs: a busy preview has nothing to abort yet. */}
+      {runtime.busy && runtime.plan !== undefined
+        && <button type="button" className="ops-text-button" onClick={() => runtime.cancel()}>{t('cancel')}</button>}
       {runtime.result !== undefined && <div className="ops-result" role="status">
         {/* The host answers in English; show a localised summary and keep its sentence
             only when it explains a failure. */}

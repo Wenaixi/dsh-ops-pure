@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { DEFAULT_DISK_CONFIG, RESOURCES, resolveDiskConfig } from '../lib/disk/ownership.js'
+import { CLI_NAME } from '../lib/cli-name.js'
 import { resolveMergedConfig, hostConfig } from '../lib/settings/merged.js'
 import { resolveConfig } from '../lib/config.js'
 import { assert, test, report, PACKAGE_ROOT } from './lib/harness.mjs'
@@ -50,8 +51,8 @@ await test('only renewable families name a cleanup command; diagnostics, user wo
     assert.equal(typeof entry.blocked.evidence, 'string')
   }
   // Two renewable families have an operator entry today; the rest are report-only until the GC slices land.
-  assert.equal(spec('R8').cleanupEntry, 'dsh-ops bash-runtime clean-cache --yes --all-hosts-stopped')
-  assert.equal(spec('R9').cleanupEntry, 'dsh-ops bash-runtime remove --yes')
+  assert.equal(spec('R8').cleanupEntry, `${CLI_NAME} bash-runtime clean-cache --yes --all-hosts-stopped`)
+  assert.equal(spec('R9').cleanupEntry, `${CLI_NAME} bash-runtime remove --yes`)
   for (const entry of RESOURCES) {
     if (entry.category === 'renewable' && entry.id !== 'R8' && entry.id !== 'R9') assert.equal(entry.cleanupEntry, null, entry.id)
   }

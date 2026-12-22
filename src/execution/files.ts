@@ -7,10 +7,10 @@ import type { FileSystem, FsTarget, FsInfo, FsObservation } from '../adapter/dsh
 import type { SandboxExecutionPolicy } from '../adapter/dsh/types.js'
 import type { EffectState } from '../kernel/outcome.js'
 import type { WorkerInvokeConfig } from './boundary.js'
-import { record, errorText } from './boundary.js'
+import { record, errorText, isCancellation } from './boundary.js'
 import { indexCacheRequest, workerEnvelope } from './protocol.js'
 import path from 'node:path'
-import { credentialPath, credentialRefusal, credentialRoots } from '../credential-policy.js'
+import { credentialDestinationTargets, credentialDestinationVerdict, credentialPath, credentialRefusal, credentialRoots } from '../credential-policy.js'
 import { ensureSessionTemp, sessionTempDir } from '../session-temp.js'
 import { denied, authorityChanged, normalizeNativeDenial, credentialDenied } from '../permissions.js'
 import { inside, anchoredPath, sessionAnchors, sameAuthority, fileWriteRoots } from '../authority-paths.js'
@@ -95,6 +95,14 @@ export async function invoke(ctx: Context, file: string, tool: string, args: unk
         }))
   }
   catch (error) {
+    // A caller cancellation during preparation (for example while the live session directory
+    // resolves) is not an infrastructure failure: reporting EXECUTOR_UNAVAILABLE here would send
+    // the model to repair authority or retry a call the caller deliberately cancelled.
+    if (isCancellation(signal, error)) {
+      const value = failure('CANCELLED', 'The file call was cancelled during preparation.')
+      value.error.nextAction = 'No action is required; the caller cancelled this call.'
+      return value
+    }
     if (error instanceof CallBudgetError) {
       const value = failure(error.code, error.message)
       value.error.nextAction = error.message
@@ -132,12 +140,12 @@ async function invokeTrusted(ctx: Context, file: string, tool: string, args: unk
       }
     }
   }
-  const destination = ['copy', 'move'].includes(tool) ? absoluteTarget(args?.to, cwd) : undefined
+  const destination = ['copy', 'move'].includes(tool) ? credentialDestinationTargets(tool, args, cwd)[0] : undefined
   if (['copy', 'move'].includes(tool) && !destination) return failure('INVALID_ARGUMENT', 'to must be a non-empty path.')
   if (destination && (config?.denyCredentialReads ?? true) !== false) {
-    const verdict = credentialPath(destination)
+    const verdict = credentialDestinationVerdict(tool, args, cwd)
     if (verdict.denied) {
-      const refusal = credentialRefusal(destination, verdict.matched)
+      const refusal = credentialRefusal(verdict.target, verdict.matched)
       return credentialDenied(refusal.message)
     }
   }
@@ -245,6 +253,11 @@ async function invokeTrusted(ctx: Context, file: string, tool: string, args: unk
     const normalized = normalizeNativeDenial(value, policy, tool, mutates ? requiredMode(policy) : 'workspace-write')
     return { ...normalized, sandbox: { mode: policy.mode, enforcement: 'policy', boundary: 'trusted-native-file-operations' } }
   } catch (error) {
+    if (!(spawned && mutates) && isCancellation(signal, error)) {
+      const value = failure('CANCELLED', 'The file call was cancelled during preparation; no files were changed.')
+      value.error.nextAction = 'No action is required; the caller cancelled this call.'
+      return value
+    }
     return failure(spawned && mutates ? 'RESULT_UNKNOWN' : 'EXECUTOR_UNAVAILABLE', `DSH trusted file executor failed; this is not a user authorization denial. ${errorText(error)}`, 'execute', spawned && mutates ? 'unknown' : 'none')
   }
 }

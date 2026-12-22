@@ -65,13 +65,13 @@ try {
         root.emit('session/event', { id: key }, call(1))
         root.emit('session/event', { id: key }, result(2))
         await waitFor(() => screen().includes(words.returned + ' 1'), { what: 'live OPS result' })
-        root.emit('session/event', { id: key }, call(3, 'denied', 'ops_replace'))
+        root.emit('session/event', { id: key }, call(3, 'denied', 'replace'))
         root.emit('session/event', { id: key }, result(4, 'denied', { status: 'rejected', error: { code: 'POLICY_DENIED', message: 'PRIVATE_ERROR' } }))
-        root.emit('session/event', { id: key }, call(5, 'batch', 'ops_batch'))
+        root.emit('session/event', { id: key }, call(5, 'batch', 'batch'))
         root.emit('session/event', { id: key }, result(6, 'batch', { status: 'partial', done: 2, total: 3, unknown: 1, complete: false, omitted: 3 }))
         await waitFor(() => screen().includes(words.unknown + ' 1'), { what: 'business refusal and unknown effects' })
         assert.equal(screen().includes('PRIVATE_ERROR'), false)
-        assert.ok(screen().includes('ops_batch'))
+        assert.ok(screen().includes('batch'))
         assert.ok(screen().includes('chat-ok'))
         const captured = screen()
         const alertsWord = chinese ? '所有会话' : 'All sessions'
@@ -91,7 +91,7 @@ try {
         await waitFor(() => screen().includes(words.returned + ' 3'), { what: 'session statistics restored' })
         showPanel = false; app.rerender(tree())
         await waitFor(() => !screen().includes(words.calls), { what: 'panel unmounted' })
-        root.emit('session/event', { id: key }, call(7, 'hidden', 'ops_glob'))
+        root.emit('session/event', { id: key }, call(7, 'hidden', 'glob'))
         root.emit('session/event', { id: key }, result(8, 'hidden', { status: 'completed', complete: true }))
         showPanel = true; app.rerender(tree())
         await waitFor(() => screen().includes(words.returned + ' 4'), { what: 'hidden-panel observation retained' })
@@ -107,10 +107,10 @@ try {
     let sessionId = key, show = true, height = 16, observedEvents = 0
     const off = root.on('session/event', session => { if (session.id === key) observedEvents++ })
     for (let index = 0; index < 6; index++) {
-      root.emit('session/event', { id: key }, call(index * 2 + 1, 'nav-' + index, 'ops_replace'))
+      root.emit('session/event', { id: key }, call(index * 2 + 1, 'nav-' + index, 'replace'))
       root.emit('session/event', { id: key }, result(index * 2 + 2, 'nav-' + index, { status: 'rejected', error: { code: 'NAV_' + index } }))
     }
-    root.emit('session/event', { id: key }, call(13, 'nav-running', 'ops_glob'))
+    root.emit('session/event', { id: key }, call(13, 'nav-running', 'glob'))
     const term = new Terminal({ cols: 48, rows: 18, scrollback: 100, allowProposedApi: true })
     class Output extends Writable { columns = 48; rows = 18; isTTY = true; _write(chunk, _encoding, done) { term.write(String(chunk), done) } }
     class Input extends PassThrough { isTTY = true; setRawMode() { return this }; ref() { return this }; unref() { return this } }
@@ -147,7 +147,7 @@ try {
       assert.equal(screen().includes('NAV_'), false)
       assert.equal(runtime.dispatchKey(id, 'f'), true)
       await waitFor(() => screen().includes(footer(words.anomalies, '1/2', 3)), { what: 'retained anomaly filter' })
-      assert.equal(screen().includes('ops_glob'), false)
+      assert.equal(screen().includes('glob'), false)
       sessionId = key + '-other'; app.rerender(tree())
       await waitFor(() => screen().includes(footer(words.all, '1/1', 0)), { what: 'session change resets local navigation' })
       sessionId = key; app.rerender(tree())

@@ -10,16 +10,35 @@
  */
 import { readFileSync } from 'node:fs'
 import type { Context } from '../adapter/dsh/types.js'
+import { packageIdentity } from '../package-manifest.js'
 
 let merged: boolean | undefined
 let mounting = false
+
+/**
+ * Whether one patch document inserts the merged row for `name`.
+ *
+ * The shipped YAML quotes the id and the name, and a scoped package name
+ * carries punctuation a regex would read as syntax, so the name is matched
+ * literally (metacharacters escaped) with optional single or double quotes.
+ * Reading the name from the manifest instead of spelling it is what keeps this
+ * guard alive across a rename.
+ * @param patch - the cordis patch document.
+ * @param name - the package name the merged row carries.
+ * @returns true when an insert row names this package.
+ */
+export function mergedRowIn(patch: string, name: string): boolean {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const quoted = `['"]?${escaped}['"]?`
+  return new RegExp(`- id:\\s*${quoted}\\s*\\n\\s+name:\\s*${quoted}`).test(patch)
+}
 
 /** Whether this package ships the merged single-row bundle. */
 export function mergedBundle(): boolean {
   if (merged !== undefined) return merged
   try {
     const patch = readFileSync(new URL('../../cordis.patch.yml', import.meta.url), 'utf8')
-    merged = /- id: dsh-ops\s*\n\s+name: dsh-ops/.test(patch)
+    merged = mergedRowIn(patch, packageIdentity().name)
   } catch { merged = false }
   return merged
 }

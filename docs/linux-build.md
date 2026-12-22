@@ -1,7 +1,7 @@
 # Building and running dsh-ops on Linux x64
 
 Linux x64 is a supported target for the **file**, **ptc** and **shell**
-components. On Linux the shell component's `ops_bash` runs the distribution's own
+components. On Linux the shell component's `bash` runs the distribution's own
 bash (see [Configuring the shell lane](#configuring-the-shell-lane)); the bundled
 PowerShell 7 and the bash IPC proxies remain Windows x64 only.
 
@@ -12,16 +12,16 @@ packages to fetch.
 
 | Component | Linux x64 | Notes |
 | --- | --- | --- |
-| `dsh-ops/mode-standard` | yes | resident OPS file tools and `ops_bash` over the host bash; no official tool is replaced on Linux |
+| `dsh-ops/mode-standard` | yes | resident OPS file tools and `bash` over the host bash; no official tool is replaced on Linux |
 | `dsh-ops/mode-cordis` | yes | same surface as Standard, with its own routing section |
-| `dsh-ops/mode-minimal` | yes | dynamic-loading entry and `ops_bash` |
-| `dsh-ops/mode-ptc` | yes | PTC SDK: `ops_batch`, `ops_result` and the typed catalogue |
+| `dsh-ops/mode-minimal` | yes | dynamic-loading entry and `bash` |
+| `dsh-ops/mode-ptc` | yes | PTC SDK: `batch`, `result` and the typed catalogue |
 
 ## Prerequisites
 
 | Requirement | Version | Why |
 | --- | --- | --- |
-| Node.js | `^22.19 \|\| >=24` | `package.json` `engines` |
+| Node.js | `^24.22.3 \|\| >=26.13.1` | `package.json` `engines` |
 | Rust | `1.88` or newer (`cargo`) | `native/Cargo.toml` `rust-version` |
 | pnpm | any recent | `dsh plugin` forwards to it |
 | DSH | `0.2.0-rc.2` | the host this release targets |
@@ -43,7 +43,7 @@ added 45 packages in 499ms
 The root package declares `"os": ["win32", "linux"]`, so npm applies no platform
 veto here. On a tree whose `os` list is still Windows-only — the published 0.3.0
 tarball, for instance — the same command stops at `EBADPLATFORM`, and the
-published `npx dsh-ops@latest install` entry point is unusable on Linux for that
+published `npx @wenaixi/dsh-ops-pure@latest install` entry point is unusable on Linux for that
 reason. See [Installing into a profile](#5-install-into-a-profile) for the path
 that works regardless of how the tarball was published.
 
@@ -166,7 +166,7 @@ cross-platform release and a missing platform must be a failure.
 
 ## 5. Install into a profile
 
-`npx dsh-ops@latest install` is the documented Windows path and requires a
+`npx @wenaixi/dsh-ops-pure@latest install` is the documented Windows path and requires a
 Windows-only npm tarball. On Linux, install from the checkout through DSH's own
 plugin manager, which forwards to pnpm:
 
@@ -179,8 +179,10 @@ ships `runtime/`, so the staged worker travels with the tarball):
 
 ```console
 $ npm pack
-$ dsh plugin --profile <profile> add ./dsh-ops-0.3.1.tgz
+$ dsh plugin --profile <profile> add ./wenaixi-dsh-ops-pure-*.tgz
 ```
+
+Replace the wildcard with the file name `npm pack` actually printed.
 
 Confirm what the host composed:
 
@@ -190,7 +192,7 @@ $ dsh --profile <profile> --dump-config
 
 ## Configuring the shell lane
 
-`ops_bash` works on Linux out of the box: every enabled mode row resolves the
+`bash` works on Linux out of the box: every enabled mode row resolves the
 distribution's own bash (`config.bashPath` → `PATH` → `/bin/bash`,
 `/usr/bin/bash`, `/usr/local/bin/bash`) instead of shipping one, and a confined
 mode must be confined by a host sandbox — if none can confine the call it is

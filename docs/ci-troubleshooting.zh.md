@@ -54,7 +54,7 @@ gh api repos/T-Auto/dsh-ops/actions/jobs/<job-id>/logs
 | `ENAMETOOLONG … \dsh-ops\shells\niubash-prepared\<64 hex>.stage-XXXXXX` | §6.1 Windows 短临时根 |
 | `niubash-consumer` 中 `npm error code ENOTCACHED … semver` | §6.1 npm 元数据预热 |
 | `no FSEvents event … within 30s` | §3.6 macOS |
-| Node 22.19 上 `spawnSync … ETIMEDOUT` | §3.7 node floor |
+| Node 下限上 `spawnSync … ETIMEDOUT` | §3.7 node floor |
 | `tools-trial: N tool(s) failed` / `tools-trial-report.md` | §3.8 tools trial |
 | `CI required` 打印出非 `success` 的 job | §3.9 聚合 |
 | `tag vX does not match the package version` | §4.2 |
@@ -139,7 +139,7 @@ clippy 对三个系统族都要跑：`#![cfg(windows)]` 与 `cfg(target_os = "ma
 - `clippy` 失败：`-D warnings` 把每条 lint 变成错误。本地复现后，要么按建议改（`cargo clippy --fix`），要么在**该处**用注释说明并只静音那一条 lint。不要加 crate 级 `#![allow(...)]`。
 - 新的 Rust 版本会引入新 lint；版本被钉住，所以 lint 集合只有在改 `native/rust-toolchain.toml` 时才会变——那应该在单独 PR 里做。
 
-### 3.4 功能门禁（`validate` 的四条腿与 `node-floor`）
+### 3.4 功能门禁（`validate` 的四条腿）
 
 它们跑同一个入口：
 
@@ -230,7 +230,7 @@ tar -tzf dist/*.tgz | grep '^package/runtime/' | head
 
 Niubash 载荷无法执行被指定的文件。已知的真实缺陷在相关 issue 里跟踪；重复出现就是产品缺陷，不是 runner 问题。先收集套件打印的完整 `replace`/`bash` stderr（命令与退出码），再开 issue。
 
-#### 3.5.2 `Pinned Bash is unavailable. Run dsh-ops bash-runtime install, or set DSH_OPS_TEST_BASH …`
+#### 3.5.2 `Pinned Bash is unavailable. Run dsh-ops-pure bash-runtime install, or set DSH_OPS_TEST_BASH …`
 
 固定的 legacy Bash 载荷不在 `node_modules/@dsh-ops/bash-win32-x64`（由 `npm ci` 安装），且没有显式 `DSH_OPS_TEST_BASH`。发布门禁会显式 provision；CI 腿依赖 `npm ci`。检查 `npm ci` 是否按 `--ignore-scripts` 跑过（它仍会安装该载荷包）、以及平台过滤步骤没有把它删掉。
 
@@ -248,9 +248,9 @@ tar 模式修复会把兄弟文件 rename 覆盖打包后的 tarball；Windows �
 - `macos-15-intel` 腿更慢（中位 ~494 s，p99 ~1292 s），30 分钟 job 超时就是为它留的；不要用「减少工作量」来让慢 run 变绿。
 - 大小写不敏感文件系统：同一目录里创建 `Foo` 与 `foo` 的测试在这里行为不同，用可区分的名字。
 
-### 3.7 `node-floor`
+### 3.7 `alpha2-node-floor`
 
-在声明的 Node 下限（22.19）上跑同一个门禁，单宿主。只在 22.19 复现的失败是真实的支持边界问题（用了高于下限的 API）。Windows + 22.19 的三个 npm-pack 套件失败跟踪在 #774 —— 在该问题解决前不要把 Windows 腿加回来。
+在声明的 Node 下限（`^24.22.3 || >=26.13.1`，即 24.22.3）上跑同一个门禁，单宿主。只在该版本复现的失败是真实的支持边界问题（用了高于下限的 API）。
 
 ### 3.8 `tools-trial`
 
@@ -328,7 +328,7 @@ node scripts/check-file-size.mjs                          # 1000 行门禁
 node scripts/tools-trial.mjs                              # 工具试用
 node test/run.mjs <filter>                                # 单个/少量套件
 DSH_HOME=$(mktemp -d) node scripts/verify-gate.mjs --skip-install   # 完整门禁
-node scripts/apply-ruleset.mjs                            # admin：规则集 dry run（永不在 CI 跑）
+GH_REPO=Wenaixi/dsh-ops-pure node scripts/apply-ruleset.mjs   # admin：规则集 dry run（永不在 CI 跑）
 ```
 
 Windows 上 `DSH_OPS_TEST_BASH` 指向校验过的固定 `bash.exe`（门禁会 provision），`DSH_OPS_TEST_NIUBASH` 指向 staged 的 `niu.exe`。CI 会设 `DSH_OPS_SUITE_TIMEOUT_MS`（各平台均为 300 s）；`DSH_HOME` 必须是临时目录。`DSH_OPS_TEST_JOBS` 可覆盖有界工作池的并发数（默认宿主可用并行度，`1` 为串行）。每套完成后整块打印输出与耗时，末尾列出最慢的十套。运行器在仓库外选一个固定的、按检出区分的临时根，并在其下为每套件建一对并列目录：一个作 `DSH_HOME`，一个作 TEMP/TMP；TEMP 即使指向仓库内也不会把夹具根移进检出区。并行池结束后有三套独占运行：`niubash-consumer` 因 prepack 重建共享 `lib/`；`permissions` 因真实 PowerShell/ACL、宿主装配与 PTC 启动在独占时能落在 120 秒期限内，与十几个 CPU 密集套件并行时则超出；`niubash-faces-consistency` 因逐个 face 启动 `winuxcmd` 的探测在并行池负载下超出未改的期限。运行器还在该套件期限开始前预热 legacy MSYS 夹具——高负载下冷准备一次需 12–34 秒，超过套件自身 10 秒的命令预算，而这段准备属于夹具工作、不是被测行为；套件仍走生产 `confinedBash`，并仍断言准备运行时位于其 `DSH_HOME` 之下。期限本身均未改。其他 Niubash 套件在各自临时 home 中准备独立副本，不再修改共享源 inode；真正执行 staged 载荷的 `niubash-faces-consistency` 与 `niubash-security-host` 还会在自己的 home 下拿到载荷私有副本，共享 staged 树不会被并发执行或写入。
@@ -376,7 +376,7 @@ node test/run.mjs niubash-consumer.test.mjs        # 1/1，security-host 11/11
 | 症状 | Issue | 状态 |
 | --- | --- | --- |
 | `linux-protocol` 的 "concurrent replaces of one file are atomic" 在 macOS 无关 run 中偶发失败 | #163 / #168 | 未关闭；真实原生并发窗口，需要 stress 复现 |
-| Windows + Node 22.19 下三个 npm-pack 套件失败（`ETIMEDOUT`、`EPERM` rename） | #774 | 未关闭；修复前 `node-floor` 保持单宿主 |
+| 已退役的 Node 22 下限下，Windows 上三个 npm-pack 套件失败（`ETIMEDOUT`、`EPERM` rename） | #774 | 本发行线已不适用：声明的下限现为 24.22.3 |
 | `replay_from_a_persisted_id_reports_a_new_file` 打不满 FSEvents 投递上界 | #775 | 已缓解（30 s 上界）；根因未关 |
 | fork PR run 红但 0 个 job | #150 / 本页 §2.1 | 不是缺陷；审批流程 |
 | `Release` 曾是 `disabled_manually`、tag 被 force-move | #767 | 已修复；发布已不可变 |

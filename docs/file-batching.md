@@ -2,11 +2,11 @@
 
 中文版：[文件批量操作.md](文件批量操作.md)。
 
-`ops_read_files` reads 1-32 UTF-8 ranges with one one-shot worker invocation. Every relative
+`read_files` reads 1-32 UTF-8 ranges with one one-shot worker invocation. Every relative
 path resolves against the current session cwd on that call. Each entry has `path`, optional
 1-based `offset` (default 1), and `limit` from 1 to 10000 (default 200). Unlike the legacy
 inspector, offset 0 is invalid. Unknown fields, invalid bounds and malformed descriptors reject
-the request. A binary file requires a binary/document reader or `ops_inspect_local_file` with
+the request. A binary file requires a binary/document reader or `inspect_local_file` with
 `view: "hex"`; text is never decoded lossily.
 
 The worker prepares at most two file reads concurrently, then renders and captures them in input
@@ -58,7 +58,7 @@ a smaller original range, never advancing past unseen content. Native renders fi
 physical line numbers, per-file errors and continuation notices; the programmatic value stays
 structured.
 
-`ops_edit_file` applies 1-100 edits to **one** UTF-8 file, atomically. Supply `path`, the exact
+`edit_file` applies 1-100 edits to **one** UTF-8 file, atomically. Supply `path`, the exact
 SHA-256 `expectedRevision` from a read/stat, and `edits: [{oldText,newText}]`. Each nonempty
 `oldText` must occur exactly once in the same original bytes. If that raw match fails, one
 fallback decodes the reversible Native rendering of both `oldText` and `newText`; a raw match
@@ -67,7 +67,7 @@ or stale revision reject all edits before publication. Empty `newText` deletes t
 CRLF/BOM explicitly. `dryRun: true` previews the same receipt without writing; read-only policy
 still rejects mutation tools. This is not a cross-file transaction.
 
-The operation shares `ops_edit_file`'s no-follow, CAS and platform metadata protections, and
+The operation shares `edit_file`'s no-follow, CAS and platform metadata protections, and
 returns a short receipt containing revisions, changed count, byte/line facts and warnings,
 without echoing replacement content. Inspect any `error.effectState` before deciding whether
 a write may be retried. It is never declared concurrency-safe.

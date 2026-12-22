@@ -5,7 +5,7 @@ import { call, result, dispatch } from './lib/activity-events.mjs'
 import { definition } from '../lib/file/contract.js'
 import { resultDefinition } from '../lib/file/result.js'
 import { assert, report, test } from './lib/harness.mjs'
-const inspect = value => resultDetails('ops_grep', result(2, 'a', value).data, false)
+const inspect = value => resultDetails('grep', result(2, 'a', value).data, false)
 
 await test('normal transport returns distinguish native success, refusal and operation failure', () => {
   assert.equal(inspect({ status: 'completed' }).outcome, 'completed')
@@ -13,7 +13,7 @@ await test('normal transport returns distinguish native success, refusal and ope
   assert.equal(inspect({ status: 'error' }).outcome, 'error')
   const blocked = result(2, 'a', { status: 'completed' }).data
   blocked.message.isError = true
-  assert.equal(resultDetails('ops_grep', blocked, false).outcome, 'unconfirmed')
+  assert.equal(resultDetails('grep', blocked, false).outcome, 'unconfirmed')
   const store = createActivityStore()
   store.observe('one', call(1)); store.observe('one', result(2, 'a', { status: 'rejected' }))
   assert.equal(store.snapshot('one').returned, 1)
@@ -31,20 +31,20 @@ await test('Native results classify from their presentation metadata, never from
     [{ status: 'error', error: { code: 'RESULT_UNKNOWN', effectState: 'unknown', message: 'interrupted' } }, 'unknown']]) {
     const { data } = native(2, 'a', value)
     assert.equal(data.message.content[0].text.startsWith('{'), false, 'Native model text is not a JSON envelope')
-    assert.equal(resultDetails('ops_replace', data, false).outcome, outcome, JSON.stringify(value))
+    assert.equal(resultDetails('replace', data, false).outcome, outcome, JSON.stringify(value))
     // The same Native text without metadata stays unconfirmed: prose is never parsed into an outcome.
-    assert.equal(resultDetails('ops_replace', { ...data, meta: undefined }, false).outcome, 'unconfirmed')
+    assert.equal(resultDetails('replace', { ...data, meta: undefined }, false).outcome, 'unconfirmed')
   }
   const page = resultDefinition(async () => ({})).output
-  assert.equal(resultDetails('ops_result', native(2, 'a', { status: 'completed', complete: false, nextOffset: 4 }, page).data, false).complete, false)
+  assert.equal(resultDetails('result', native(2, 'a', { status: 'completed', complete: false, nextOffset: 4 }, page).data, false).complete, false)
   const store = createActivityStore()
-  store.observe('one', call(1, 'a', 'ops_replace'))
+  store.observe('one', call(1, 'a', 'replace'))
   store.observe('one', native(2, 'a', { status: 'rejected', error: { code: 'POLICY_DENIED', effectState: 'none', message: 'read-only' } }))
   assert.equal(store.snapshot('one').business.rejected, 1); assert.equal(store.snapshot('one').recent[0].errorCode, 'POLICY_DENIED')
   const failed = native(2, 'a', { status: 'completed' }); failed.data.message.isError = true
-  assert.equal(resultDetails('ops_replace', failed.data, false).outcome, 'unconfirmed')
+  assert.equal(resultDetails('replace', failed.data, false).outcome, 'unconfirmed')
   const nested = { content: [{ type: 'text', text: 'not json' }], meta: { opsOutcome: { status: 'completed' } } }
-  assert.equal(resultDetails('ops_glob', nested, true).outcome, 'unconfirmed', 'PTC children carry JSON, not metadata')
+  assert.equal(resultDetails('glob', nested, true).outcome, 'unconfirmed', 'PTC children carry JSON, not metadata')
 })
 await test('presentation metadata keeps only bounded status, error code/effect and counters', () => {
   const meta = definition('grep', async () => ({})).output.presentationMeta({}, { status: 'partial', done: 2, total: 3, failed: 1,
@@ -58,8 +58,8 @@ await test('unknown effects outrank other outcomes and never imply safe automati
   assert.equal(inspect({ status: 'completed', unknown: 1 }).outcome, 'unknown')
   assert.equal(inspect({ status: 'error', error: { effectState: 'unknown' } }).outcome, 'unknown')
   const store = createActivityStore()
-  store.observe('one', dispatch(1, 'batch', 'ops_batch'))
-  store.observe('one', dispatch(2, 'batch', 'ops_batch', { status: 'partial', done: 2, total: 3, unknown: 1 }))
+  store.observe('one', dispatch(1, 'batch', 'batch'))
+  store.observe('one', dispatch(2, 'batch', 'batch', { status: 'partial', done: 2, total: 3, unknown: 1 }))
   const lines = activityLines(store.snapshot('one'), 'zh', 30).join('\n')
   assert.match(lines, /副作用未知 1/); assert.match(lines, /不要盲目重试/)
   assert.ok(lines.includes('完成 2/3'))
@@ -81,18 +81,18 @@ await test('pagination and audit omissions stay observations, not new tool reque
 })
 await test('shell stdout, foreign tools and spill previews cannot fabricate native business success', () => {
   const data = result(2, 'a', { status: 'completed' }).data
-  for (const tool of ['ops_bash', 'ops_run', 'ops_job_output', 'other']) assert.equal(resultDetails(tool, data, false).outcome, 'unconfirmed')
+  for (const tool of ['bash', 'run', 'job_output', 'other']) assert.equal(resultDetails(tool, data, false).outcome, 'unconfirmed')
   data.message.content.push({ type: 'text', text: 'spill locator' })
-  assert.equal(resultDetails('ops_grep', data, false).outcome, 'unconfirmed')
+  assert.equal(resultDetails('grep', data, false).outcome, 'unconfirmed')
   for (const text of ['not JSON', 'null', '[]', '123']) {
-    assert.equal(resultDetails('ops_grep', { content: [{ type: 'text', text }] }, true).outcome, 'unconfirmed')
+    assert.equal(resultDetails('grep', { content: [{ type: 'text', text }] }, true).outcome, 'unconfirmed')
   }
 })
 await test('parsing enforces serialized UTF-8 bytes, including exact-limit and multibyte cases', () => {
   const base = JSON.stringify({ status: 'completed', padding: '' })
   const exact = base.replace('"padding":""', '"padding":"' + 'x'.repeat(65536 - Buffer.byteLength(base)) + '"')
   assert.equal(Buffer.byteLength(exact), 65536)
-  const parse = text => resultDetails('ops_glob', { content: [{ type: 'text', text }] }, true)
+  const parse = text => resultDetails('glob', { content: [{ type: 'text', text }] }, true)
   assert.equal(parse(exact).outcome, 'completed')
   assert.equal(parse(exact + ' ').outcome, 'unconfirmed')
   assert.equal(parse(exact.replace('x', '汉')).outcome, 'unconfirmed')
@@ -110,7 +110,7 @@ await test('only bounded codes, booleans and safe nonnegative counters survive p
 })
 await test('untrusted result payload shapes remain unconfirmed without retaining or throwing on them', () => {
   for (const data of [null, undefined, false, 1, 'PRIVATE_BODY', [], { message: null }, { message: { content: [null] } }]) {
-    assert.deepEqual(resultDetails('ops_grep', data, false), { outcome: 'unconfirmed' })
+    assert.deepEqual(resultDetails('grep', data, false), { outcome: 'unconfirmed' })
   }
 })
 report('TUI result diagnostics')

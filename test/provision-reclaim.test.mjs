@@ -124,6 +124,30 @@ await test('a record that does not own its directory is never reclaimed', async 
   })
 })
 
+await test('an unverified record is never measured, so a corrupt path cannot cost a full tree walk', async () => {
+  await withTempDir('pending-unmeasured', (root) => {
+    const home = path.join(root, 'home'), scratchRoot = path.join(root, 'tmp')
+    fs.mkdirSync(scratchRoot, { recursive: true })
+    const now = Date.parse('2026-01-10T00:00:00.000Z')
+    // A tree big enough that measuring it is the expensive part of a plan.
+    const foreign = path.join(scratchRoot, 'not-ours')
+    fs.mkdirSync(path.join(foreign, 'deep', 'deeper'), { recursive: true })
+    for (let index = 0; index < 200; index += 1) {
+      fs.writeFileSync(path.join(foreign, 'deep', 'deeper', `f${index}.bin`), 'x'.repeat(16))
+    }
+    recordPendingScratch({ root: pendingRoot(home), kind: 'pwsh', pinSha256: digest(9), scratch: foreign, reason: 'x', now: () => now })
+    const plan = planPendingSweep({ home, tmpRoot: scratchRoot, now: () => now })
+    const item = plan.items[0]
+    assert.equal(item.decision, 'unverified', JSON.stringify(item))
+    assert.equal(item.measuredBytes, 0, 'an unverified path is never walked')
+    assert.equal(item.files, 0)
+    // A verified directory is still measured: the fix must not drop the measurement itself.
+    const ours = seedScratch(scratchRoot, home, { name: 'dsh-ops-pwsh-measured', bytes: 32, at: now, pinIndex: 10 })
+    const second = planPendingSweep({ home, tmpRoot: scratchRoot, now: () => now })
+    assert.equal(second.items.find((entry) => entry.scratch === ours).measuredBytes, 32)
+  })
+})
+
 await test('a refused removal keeps the aside directory and its rewritten record for the next sweep', async () => {
   await withTempDir('pending-refused', (root) => {
     const home = path.join(root, 'home'), scratchRoot = path.join(root, 'tmp')

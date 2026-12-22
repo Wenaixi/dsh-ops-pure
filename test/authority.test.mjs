@@ -14,6 +14,7 @@ import { bashToolDefinition, renderBashResult } from '../lib/shells.js'
 import { normalizeNativeDenial } from '../lib/permissions.js'
 import { anchoredPath } from '../lib/authority-paths.js'
 import { sessionTempDir, ensureSessionTemp } from '../lib/session-temp.js'
+import { BASH_TOOL } from '../lib/policy.js'
 
 const signal = () => new AbortController().signal
 // SessionStore keeps one exact Session object throughout a live session, including mode changes.
@@ -23,6 +24,32 @@ const execution = root => {
   return { agent: { session: sessions.get(root) }, signal: signal() }
 }
 const writeArgs = file => ({ path: file, content: 'new', expectedRevision: 'absent' })
+
+await test('a preparation-stage cancellation is CANCELLED, not an executor failure', async () => {
+  await withTempDir('authority-cancel', async root => {
+    const { ctx } = await bootHost({ withWorkingDirectory: false })
+    const controller = new AbortController()
+    try {
+      await ctx.plugin(inner => inner.provide('workingDirectory', {
+        async ensure() {
+          controller.abort()
+          throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })
+        },
+        get: () => root,
+      }))
+      await ctx.plugin(inner => inner.provide('sandboxPolicy', { resolve: () => ({ mode: 'read-only', workspaceRoot: root }) }))
+      const exec = { agent: { session: { id: 'authority-cancel', header: { cwd: root } } }, signal: controller.signal }
+      const value = await fileCall(ctx, 'unused', 'stat', { path: 'missing.txt' }, exec, controller.signal)
+      assert.equal(value.status, 'error', JSON.stringify(value))
+      assert.equal(value.error.code, 'CANCELLED', 'a caller cancellation is not EXECUTOR_UNAVAILABLE')
+      assert.equal(value.error.phase, 'preflight')
+      assert.equal(value.error.effectState, 'none')
+      assert.match(value.error.message, /cancelled during preparation/)
+      assert.doesNotMatch(value.error.nextAction, /authority|permission|restore/i,
+        'cancellation must not send the model to repair authority or retry')
+    } finally { await shutdown(ctx) }
+  })
+})
 
 await test('native normalization requires a recognized stable reason and preserves effect facts', () => {
   const policy = { mode: 'workspace-write', workspaceRoot: process.cwd() }
@@ -163,6 +190,22 @@ await test('PTC canonical containment rejects an external linked root without re
   })
 })
 
+await test('a selected root that does not exist is an argument error, not an infrastructure failure', async () => {
+  await withTempDir('authority-missing-root', async root => {
+    const { ctx } = await bootHost()
+    let spawned = 0
+    try {
+      await ctx.plugin(inner => inner.provide('sandboxPolicy', { resolve: () => ({ mode: 'workspace-write', workspaceRoot: root }) }))
+      await ctx.plugin(inner => inner.provide('subprocess', { spawn() { spawned++; throw new Error('must not spawn') } }))
+      const missing = path.join(root, 'missing-root')
+      const value = await ptcCall(ctx, 'unused', 'result', { root: missing, action: 'page' }, execution(root), signal())
+      assert.equal(value.error.code, 'INVALID_ARGUMENT', JSON.stringify(value))
+      assert.match(value.error.message, /root does not exist or is not a directory/u)
+      assert.equal(spawned, 0)
+    } finally { await shutdown(ctx) }
+  })
+})
+
 await test('PTC preparation snapshot changes stop before spawn without inventing insufficiency', async () => {
   await withTempDir('authority-ptc-race', async root => {
     const { ctx } = await bootHost()
@@ -221,8 +264,8 @@ await test('Bash stops on a middle-preparation authority change using the real s
       await ctx.plugin(inner => inner.provide('sandboxPolicy', { resolve: () => ({ mode: race && ++resolves > 1 ? 'workspace-write' : 'danger-full-access', workspaceRoot: root }) }))
       await ctx.plugin({ inject: ['tools'], apply(inner) { mountSessionBash(inner, { publishBashTool: true }, { bash: { available: true, file: process.execPath, source: 'config' } }) } })
       await ctx.serial('agent/created', { agent })
-      await waitFor(() => ctx.get('tools').get('ops_bash', agent), { what: 'deferred Bash publication' })
-      const tool = ctx.get('tools').get('ops_bash', agent)
+      await waitFor(() => ctx.get('tools').get(BASH_TOOL, agent), { what: 'deferred Bash publication' })
+      const tool = ctx.get('tools').get(BASH_TOOL, agent)
       assert.ok(tool)
       race = true
       const value = await tool.execute({ description: 'Check current session authority', command: 'unused', workdir: root }, { agent, signal: signal() })

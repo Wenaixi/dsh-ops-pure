@@ -5,7 +5,7 @@
  * compatibility keys older rows used, so one validator owns every accepted key
  * and a malformed row still fails loud and names the offending key.
  */
-import { LEGACY_FASTCTX_KEYS, resolveConfig, type ResolvedConfig } from '../config.js'
+import { ConfigError, LEGACY_FASTCTX_KEYS, resolveConfig, type ResolvedConfig } from '../config.js'
 import { parsePtcConfig, type DisclosurePolicy, type PtcConfig } from '../ptc/config.js'
 import { editable, settingsConfig, type Field } from '../settings/schema.js'
 import { configObject } from '../settings/schema.js'
@@ -60,25 +60,25 @@ const SWITCH_KEYS = new Set(['bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTo
  */
 export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfig {
   if (rawConfig !== undefined && rawConfig !== null && (typeof rawConfig !== 'object' || Array.isArray(rawConfig))) {
-    throw new Error('config must be an object')
+    throw new ConfigError('config must be an object')
   }
   const raw = (rawConfig ?? {}) as Record<string, unknown>
   for (const key of Object.keys(raw)) {
     if (!MODE_CONFIG_KEYS.includes(key)) {
-      throw new Error(`unknown key(s) ${JSON.stringify(key)}; accepted keys are ${MODE_CONFIG_KEYS.map(entry => JSON.stringify(entry)).join(', ')}`)
+      throw new ConfigError(`unknown key(s) ${JSON.stringify(key)}; accepted keys are ${MODE_CONFIG_KEYS.map(entry => JSON.stringify(entry)).join(', ')}`)
     }
   }
-  if (Object.hasOwn(raw, 'toolIndexFile') && mode !== undefined && mode !== 'ops-ptc') throw new Error('toolIndexFile applies to the ops-ptc row only')
+  if (Object.hasOwn(raw, 'toolIndexFile') && mode !== undefined && mode !== 'ops-ptc') throw new ConfigError('toolIndexFile applies to the ops-ptc row only')
   // The disclosure policy names a PTC publication tier: a row without a PTC
   // surface must fail loud instead of silently carrying the key.
   if (Object.hasOwn(raw, 'disclosurePolicy') && mode !== undefined && !PTC_POLICY_MODES.includes(mode)) {
-    throw new Error('disclosurePolicy applies to PTC rows only (ptc, ops-ptc)')
+    throw new ConfigError('disclosurePolicy applies to PTC rows only (ptc, ops-ptc)')
   }
   const core = Object.fromEntries(Object.entries(raw).filter(([key]) => !PTC_KEYS.has(key) && !SWITCH_KEYS.has(key)))
   const ptc = Object.fromEntries(Object.entries(raw).filter(([key]) => PTC_KEYS.has(key)))
   const switches = Object.fromEntries(Object.entries(raw).filter(([key]) => SWITCH_KEYS.has(key)))
   for (const [key, value] of Object.entries(switches)) {
-    if (typeof value !== 'boolean') throw new Error(`${key} must be boolean`)
+    if (typeof value !== 'boolean') throw new ConfigError(`${key} must be boolean`)
   }
   const sw = (key: string, fallback: boolean): boolean => (typeof switches[key] === 'boolean' ? switches[key] as boolean : fallback)
   const bash = sw('bash', typeof core.publishBashTool === 'boolean' ? core.publishBashTool : true)

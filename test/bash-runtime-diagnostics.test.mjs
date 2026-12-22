@@ -24,6 +24,7 @@ import { mountSessionBash } from '../lib/session-shells.js'
 import { bashRuntimeFailure, executorUnavailableMessage, isRetryableBashRuntimeFailure } from '../lib/bash-runtime-failure.js'
 import { withLifecycleLock, recoverBashLifecycleLock } from '../lib/bash-ipc-lifecycle.js'
 import { bashToolDefinition } from '../lib/shells/tool.js'
+import { BASH_TOOL_NAME } from '../lib/shells.js'
 import { hostForeground } from '../lib/shells/host-contract.js'
 
 await test('preparation preserves runtime and authority codes; spawn errors and command exits stay distinct', async () => {
@@ -91,7 +92,7 @@ await test('a staging interruption says retry; an unfixable payload keeps its ow
 
   // `restrictedRemedy` already owns a complete, actionable message: re-wrapping it would hide
   // which bash was refused and what to change, the exact loss this issue reports.
-  const remedy = 'EXECUTOR_UNAVAILABLE: ops_bash cannot run the configured bashPath C:\\Git\\bin\\bash.exe in restricted modes: its msys-2.0.dll is not the pinned build. Next steps: remove bashPath.'
+  const remedy = 'EXECUTOR_UNAVAILABLE: bash cannot run the configured bashPath C:\\Git\\bin\\bash.exe in restricted modes: its msys-2.0.dll is not the pinned build. Next steps: remove bashPath.'
   assert.equal(executorUnavailableMessage(bashRuntimeFailure('bash-runtime-incompatible', remedy)), remedy)
 
   // An unclassified error keeps its reason and makes no claim about retryability.
@@ -151,8 +152,8 @@ await test('a restricted bash that cannot run reports which bash and why, not a 
         apply(inner) { mountSessionBash(inner, { publishBashTool: true }, { bash: { available: true, file: process.execPath, source: 'config' } }) },
       })
       await ctx.serial('agent/created', { agent })
-      await waitFor(() => ctx.get('tools').get('ops_bash', agent), { what: 'deferred Bash publication' })
-      const tool = ctx.get('tools').get('ops_bash', agent)
+      await waitFor(() => ctx.get('tools').get(BASH_TOOL_NAME, agent), { what: 'deferred Bash publication' })
+      const tool = ctx.get('tools').get(BASH_TOOL_NAME, agent)
       const value = await tool.execute(
         { description: 'Probe the confined runtime diagnostic', command: 'unused', workdir: root },
         { agent, signal: new AbortController().signal })

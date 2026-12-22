@@ -258,4 +258,86 @@ await test('dedupe providers are skipped while their same-revision message is vi
   } finally { await h.close() }
 })
 
+await test('a failed registration on an unloaded owner leaves no system section', async () => {
+  const h = await promptHost()
+  try {
+    const agent = await h.agent()
+    const deadOwner = h.owner()
+    await deadOwner.fiber.dispose()
+    assert.throws(() => registerSystemSection(deadOwner, agent, { id: 'f05-section', revision: '1', text: 'LEAKED SECTION' }),
+      /INACTIVE_EFFECT|cannot create effect on inactive context/)
+    const prompt = h.ctx.get('systemPrompt')
+    assert.doesNotMatch(renderPrompt(await prompt.assemble({ scope: agent })), /LEAKED SECTION/)
+    const live = h.owner()
+    const stop = registerSystemSection(live, agent, { id: 'f05-section', revision: '1', text: 'RECOVERED SECTION' })
+    assert.match(renderPrompt(await prompt.assemble({ scope: agent })), /RECOVERED SECTION/)
+    stop()
+    assert.doesNotMatch(renderPrompt(await prompt.assemble({ scope: agent })), /RECOVERED SECTION/)
+  } finally { await h.close() }
+})
+
+await test('a failed step-tail registration withdraws its listener and state', async () => {
+  const h = await promptHost()
+  try {
+    const agent = await h.agent()
+    const deadOwner = h.owner()
+    await deadOwner.fiber.dispose()
+    let calls = 0
+    assert.throws(() => registerStepTailProvider(deadOwner, agent, { id: 'f05-tail', revision: '1', provide: () => { ++calls; return 'LEAKED TAIL' } }),
+      /INACTIVE_EFFECT|cannot create effect on inactive context/)
+    const live = h.owner()
+    const stop = registerStepTailProvider(live, agent, { id: 'f05-tail', revision: '1', provide: () => 'LIVE TAIL' })
+    await h.run(agent, [])
+    assert.equal(calls, 0, 'the failed provider is never called')
+    assert.equal(h.requests.length, 1)
+    assert.equal(tailMessages(h.requests[0]).some(message => message.content[0].text.includes('LEAKED TAIL')), false)
+    assert.equal(tailMessages(h.requests[0]).some(message => message.content[0].text.includes('LIVE TAIL')), true)
+    stop()
+    await h.run(agent, [])
+    assert.equal(tailMessages(h.requests[1]).length, tailMessages(h.requests[0]).length,
+      'disposing after handoff withdraws no committed history and appends no new tail')
+  } finally { await h.close() }
+})
+
+await test('a throwing agent effect rolls back the owner disposer and partial state', async () => {
+  const h = await promptHost()
+  try {
+    const agent = await h.agent()
+    const owner = h.owner()
+    const prompt = h.ctx.get('systemPrompt')
+    const originalEffect = agent.ctx.effect
+    const originalOn = agent.ctx.on
+    let throwNext = true
+    agent.ctx.effect = function (...args) {
+      if (throwNext) { throwNext = false; throw new Error('INACTIVE_EFFECT: cannot create effect on inactive context') }
+      return originalEffect.apply(this, args)
+    }
+    agent.ctx.on = function (...args) {
+      // 监听器安装先成功；随后 lifetime 直接登记 agent.ctx.effect 时再抛错。
+      const stop = originalOn.apply(this, args)
+      throwNext = true
+      return stop
+    }
+    try {
+      assert.throws(() => registerSystemSection(owner, agent, { id: 'f05-rollback-section', revision: '1', text: 'LEAKED AGENT SECTION' }),
+        /INACTIVE_EFFECT/)
+      assert.doesNotMatch(renderPrompt(await prompt.assemble({ scope: agent })), /LEAKED AGENT SECTION/)
+      assert.throws(() => registerStepTailProvider(owner, agent, { id: 'f05-rollback-tail', revision: '1', provide: () => 'LEAKED AGENT TAIL' }),
+        /INACTIVE_EFFECT/)
+      // 监听器安装本身抛错的路径同样不得留下 tails 条目或 id 占用。
+      agent.ctx.on = function () { throw new Error('INACTIVE_EFFECT: cannot create effect on inactive context') }
+      assert.throws(() => registerStepTailProvider(owner, agent, { id: 'f05-rollback-tail', revision: '1', provide: () => 'LEAKED AGENT TAIL' }),
+        /INACTIVE_EFFECT/)
+    } finally { agent.ctx.effect = originalEffect; agent.ctx.on = originalOn }
+    const stopSection = registerSystemSection(owner, agent, { id: 'f05-rollback-section', revision: '1', text: 'ROLLBACK OK SECTION' })
+    const stopTail = registerStepTailProvider(owner, agent, { id: 'f05-rollback-tail', revision: '1', provide: () => 'ROLLBACK OK TAIL' })
+    assert.match(renderPrompt(await prompt.assemble({ scope: agent })), /ROLLBACK OK SECTION/)
+    await h.run(agent, [])
+    assert.equal(tailMessages(h.requests[0]).some(message => message.content[0].text.includes('ROLLBACK OK TAIL')), true)
+    assert.equal(tailMessages(h.requests[0]).some(message => message.content[0].text.includes('LEAKED AGENT TAIL')), false)
+    stopSection(); stopTail()
+    assert.doesNotMatch(renderPrompt(await prompt.assemble({ scope: agent })), /ROLLBACK OK SECTION/)
+  } finally { await h.close() }
+})
+
 report('prompt-injection')

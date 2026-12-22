@@ -80,7 +80,7 @@ await test('a host-attributed tools/change probes only the named scope, while a 
     await wait(250)
     assert.equal(liveProbes(), 0, 'unknown scope notification remains lazy')
     const step = await prepareStep(ctx, live[0])
-    try { assert.ok(step.assembly.tools.some(t => t.name === 'ops_discover_tools')) } finally { step.dispose() }
+    try { assert.ok(step.assembly.tools.some(t => t.name === 'discover_tools')) } finally { step.dispose() }
     assert.equal(liveProbes(), 1, 'only an actual resolve pays its admission probe')
 
   } finally { await shutdown(ctx) }

@@ -23,7 +23,6 @@ const check = (ok, message) => (ok ? notes.push(message) : failures.push(message
 const EXPECTED_BLOCKING = [
   'validate',
   'tools-trial',
-  'node-floor',
   'alpha2-node-floor',
   'workflow-lint',
   'source-size',
@@ -145,12 +144,10 @@ if (!ci) {
   check(triggers?.pull_request?.paths === undefined && triggers?.pull_request?.['paths-ignore'] === undefined,
     'ci.yml: pull_request has no path filter')
   const jobs = ci.doc.jobs ?? {}
-  checkPluginBuild('ci.yml', jobs, ['validate', 'node-floor', 'alpha2-node-floor', 'tools-trial'])
-  check(jobs['node-floor']?.steps?.find(step => step.uses === './.github/actions/setup')?.with?.['node-version'] === '22.19',
-    'ci.yml: node-floor validates the declared Node 22.19 minimum')
+  checkPluginBuild('ci.yml', jobs, ['validate', 'alpha2-node-floor', 'tools-trial'])
   check(jobs['alpha2-node-floor']?.steps?.find(step => step.uses === './.github/actions/setup')?.with?.['node-version'] === '24.22.3',
-    'ci.yml: alpha2-node-floor validates the DSH alpha2 Node 24.22.3 minimum')
-  for (const id of ['node-floor', 'alpha2-node-floor']) {
+    'ci.yml: alpha2-node-floor validates the declared Node 24.22.3 minimum')
+  for (const id of ['alpha2-node-floor']) {
     const runs = jobs[id]?.steps?.map(step => step.run).filter(Boolean) ?? []
     check(runs.some(run => run.includes('npm ci')), `ci.yml: ${id} installs locked dependencies`)
     check(runs.some(run => run.includes('verify-gate.mjs --skip-install')), `ci.yml: ${id} runs the full functional gate`)
@@ -235,7 +232,75 @@ if (release) {
   // commands matter, so assert on the publish job's run blocks rather than on the raw file.
   const publishRuns = (release.doc.jobs?.publish?.steps ?? []).map(step => String(step.run ?? '')).join('\n')
   check(!/--clobber/.test(publishRuns), 'release.yml: publishing is append-only (no --clobber)')
+  check(/publish-release-guard\.mjs dist dist-release/.test(publishRuns),
+    'release.yml: publish verifies dist checksums before creating a Release')
+  check(/publish-release-guard\.mjs release dist-release "\$existing"/.test(publishRuns),
+    'release.yml: existing Release assets are verified byte-for-byte before upload')
+  check(/gh release download "\$GITHUB_REF_NAME" --dir "\$existing"/.test(publishRuns),
+    'release.yml: existing Release assets are downloaded for comparison')
+  check(/github\.repository\s*!=\s*'Wenaixi\/dsh-ops-pure'/.test(String(release.doc.jobs?.publish?.if ?? '')),
+    'release.yml: the publish job is disabled on the pure repository so pure-publish.yml is its only tag publisher')
   check(/checks:\s*read/.test(text), 'release.yml: the gate may read the tagged commit\'s check runs')
+}
+
+// The pure release workflows assemble every artifact through build-platform-packages and check
+// them before publishing. Two regressions there are silent until a release ships the wrong
+// bytes: a second `npm pack` at the repository root overwrites the checked main tarball with
+// bytes SHA256SUMS never saw, and a wildcard fallback in the publish steps uploads a platform
+// package or the bare variant as the main one.
+for (const file of ['pure-publish.yml', 'pure-fast.yml']) {
+  const workflow = workflows.get(file)
+  if (!workflow) {
+    check(false, `${file} exists`)
+    continue
+  }
+  const commands = Object.values(workflow.doc.jobs ?? {})
+    .flatMap(job => job?.steps ?? [])
+    .flatMap(step => String(step.run ?? '').split(/\r?\n/))
+    .map(line => line.trim())
+  const repacksRoot = commands.some(line => /^npm pack\b/u.test(line)
+    && !/^npm pack "[^"]+@[^"]+" --ignore-scripts --pack-destination "\$tmp"$/u.test(line))
+  check(!repacksRoot,
+    `${file}: never re-packs the root package over the assembled artifacts (only explicit package@version downloads into a temp dir are allowed)`)
+  const captured = commands.filter(line => /^VARIANT_TGZ=\$\(node scripts\/pack-variant\.mjs/u.test(line))
+  const stray = commands.filter(line => /^node scripts\/pack-variant\.mjs/u.test(line))
+  check(captured.length === 1 && stray.length === 0,
+    `${file}: runs pack-variant exactly once and captures its output (captured: ${captured.length}, stray: ${stray.length})`)
+}
+const publishRuns = (workflows.get('pure-publish.yml')?.doc.jobs?.publish?.steps ?? [])
+  .map(step => String(step.run ?? '')).join('\n')
+check(!/TGZ=\$\(ls dist-release\/\*\.tgz/u.test(publishRuns),
+  'pure-publish.yml: the publish steps never fall back to an arbitrary tarball')
+check((publishRuns.match(/-f "\$TGZ"/gu) ?? []).length === 2,
+  'pure-publish.yml: both publish steps refuse a missing tarball')
+check((publishRuns.match(/tar -xOf "\$TGZ" package\/package\.json/gu) ?? []).length === 2,
+  'pure-publish.yml: both publish steps assert the tarball manifest before uploading')
+// A pure tag shares the v* namespace with release.yml and publishes npm packages, so it
+// must demand the same green `CI required` on the tagged commit: a red main must not ship
+// under a tag. The gate already holds `checks: read` for exactly this query.
+const purePublishWorkflow = workflows.get('pure-publish.yml')
+if (purePublishWorkflow) {
+  check(/name: Require a green CI required check/.test(purePublishWorkflow.text),
+    'pure-publish.yml: requires a green CI required check on the tagged commit')
+  check(/checks:\s*read/.test(purePublishWorkflow.text),
+    'pure-publish.yml: the gate may read the tagged commit\'s check runs')
+  const publishSteps = purePublishWorkflow.doc.jobs?.publish?.steps ?? []
+  const preflightIndex = publishSteps.findIndex(step => step.name === 'Preflight published bytes')
+  check(preflightIndex >= 0, 'pure-publish.yml: publish job preflights published bytes before any upload')
+  const preflightRuns = preflightIndex >= 0 ? String(publishSteps[preflightIndex].run ?? '') : ''
+  check(
+    /publish-release-guard\.mjs dist dist-release/.test(preflightRuns)
+      && /npm pack "\$pkg@\$VERSION" --ignore-scripts --pack-destination "\$tmp"/.test(preflightRuns)
+      && /publish-release-guard\.mjs match-npm dist-release "\$tarball" "\$tmp\/\$tarball"/.test(preflightRuns)
+      && /publish-release-guard\.mjs release dist-release "\$existing"/.test(preflightRuns),
+    'pure-publish.yml: preflight verifies dist, published npm tarballs and any existing Release assets')
+  const firstPublish = publishSteps.findIndex(step => /^Publish (scoped|bare) package to npm/u.test(String(step.name ?? '')))
+  const releaseIndex = publishSteps.findIndex(step => step.name === 'Create or refresh GitHub Release')
+  check(preflightIndex >= 0 && firstPublish > preflightIndex && releaseIndex > preflightIndex,
+    'pure-publish.yml: preflight runs before both npm publishes and the Release step')
+  check(/publish-release-guard\.mjs release dist-release "\$existing"/.test(publishRuns)
+      && /gh release download "\$TAG" --dir "\$existing"/.test(publishRuns),
+    'pure-publish.yml: existing Release assets are downloaded and byte-verified before append')
 }
 
 // The bench smoke is a measurement, not a merge gate: it lives in the benchmark workflow and runs

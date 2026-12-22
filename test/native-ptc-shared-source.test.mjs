@@ -59,32 +59,32 @@ for (const removed of ['native', 'ptc']) await test(`stat shares canonical sourc
     await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { executor = selectExecutor(inner, 'native') } })
     await ctx.serial('agent/created', { agent })
     let step = await prepareStep(ctx, agent); steps.push(step)
-    assert.ok(toolExecutable(tools, 'ops_stat', agent, step.toolSet))
+    assert.ok(toolExecutable(tools, 'stat', agent, step.toolSet))
     const ptc = ctx.plugin({ apply(inner) { mountPtc(inner, { binaryPath: WORKER, required: true, alwaysLoaded: SHARED_FILE_APIS.filter(api => PTC_LOADABLE_TOOLS.includes(api)) }) } })
     await ptc
     for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve))
     // Existing agents are normally supplied by the host agents service.
     await ctx.serial('agent/created', { agent })
-    assert.equal(toolDefinitions(tools, agent).filter(def => def.name === 'ops_stat').length, 1)
+    assert.equal(toolDefinitions(tools, agent).filter(def => def.name === 'stat').length, 1)
     for (const api of SHARED_FILE_APIS.filter(api => api !== 'result')) {
       assert.deepEqual(nativeDefinition(api, async () => {}).parameters, ptcDefinition(api, async () => {}).parameters)
     }
     for (const config of [{ workerPath: process.execPath }, { workerPath: WORKER, denyCredentialReads: false }, { workerPath: WORKER, toolCallTimeoutMs: 1 }]) {
       await assert.rejects(acquireSharedFile(agent, 'stat', config), /Conflicting shared file runtime configuration/)
     }
-    const canonical = toolDefinitions(tools, agent).find(def => def.name === 'ops_stat')
+    const canonical = toolDefinitions(tools, agent).find(def => def.name === 'stat')
     executor()
     await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { executor = selectExecutor(inner, 'ptc') } })
     step = await prepareStep(ctx, agent); steps.push(step)
-    assert.equal(toolExecutable(tools, 'ops_stat', agent, step.toolSet), canonical)
+    assert.equal(toolExecutable(tools, 'stat', agent, step.toolSet), canonical)
     const result = await executeCall(ctx, { agent, toolSet: step.toolSet, name: 'run_code', callId: 'shared-stat',
-      arguments: { description: 'Shared stat', code: "return await tools.ops_stat({path:'note'});" } })
+      arguments: { description: 'Shared stat', code: "return await tools.stat({path:'note'});" } })
     assert.equal(result.isError, false, JSON.stringify(result))
     assert.equal(result.value.result.data.exists, true, JSON.stringify(result))
     const queries = { grep: { pattern: 'fixture', path: '.' }, glob: { pattern: ['**/*'], path: '.' }, read_files: { files: [{ path: 'note' }] } }
     for (const [api, args] of Object.entries(queries)) {
       const called = await executeCall(ctx, { agent, toolSet: step.toolSet, name: 'run_code', callId: `ptc-${api}`,
-        arguments: { description: api, code: `return await tools.ops_${api}(${JSON.stringify(args)});` } })
+        arguments: { description: api, code: `return await tools.${api}(${JSON.stringify(args)});` } })
       assert.equal(called.isError, false, JSON.stringify(called))
       assert.equal(called.value.result.status, 'completed', JSON.stringify(called))
     }
@@ -92,7 +92,7 @@ for (const removed of ['native', 'ptc']) await test(`stat shares canonical sourc
     await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { executor = selectExecutor(inner, 'native') } })
     step = await prepareStep(ctx, agent); steps.push(step)
     for (const [api, args] of Object.entries(queries)) {
-      const called = await executeCall(ctx, { agent, toolSet: step.toolSet, name: `ops_${api}`, callId: `native-${api}`, arguments: args })
+      const called = await executeCall(ctx, { agent, toolSet: step.toolSet, name: `${api}`, callId: `native-${api}`, arguments: args })
       assert.equal(called.isError, false, JSON.stringify(called))
       assert.equal(called.value.status, 'completed', JSON.stringify(called))
       assert.ok(called.content.some(item => item.type === 'text' && item.text.length))
@@ -101,18 +101,18 @@ for (const removed of ['native', 'ptc']) await test(`stat shares canonical sourc
     await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { executor = selectExecutor(inner, 'ptc') } })
     step = await prepareStep(ctx, agent); steps.push(step)
     await (removed === 'native' ? native : ptc).dispose()
-    assert.equal(toolExecutable(tools, 'ops_stat', agent, step.toolSet), undefined, 'revocation invalidates old step')
+    assert.equal(toolExecutable(tools, 'stat', agent, step.toolSet), undefined, 'revocation invalidates old step')
     if (removed === 'ptc') {
       executor()
       await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { executor = selectExecutor(inner, 'native') } })
     }
     step = await prepareStep(ctx, agent); steps.push(step)
-    const after = await executeCall(ctx, { agent, toolSet: step.toolSet, name: removed === 'native' ? 'run_code' : 'ops_stat', callId: 'remaining-stat',
-      arguments: removed === 'native' ? { description: 'Still live', code: "return await tools.ops_stat({path:'note'});" } : { path: 'note' } })
+    const after = await executeCall(ctx, { agent, toolSet: step.toolSet, name: removed === 'native' ? 'run_code' : 'stat', callId: 'remaining-stat',
+      arguments: removed === 'native' ? { description: 'Still live', code: "return await tools.stat({path:'note'});" } : { path: 'note' } })
     assert.equal(after.isError, false, JSON.stringify(after))
     assert.equal((removed === 'native' ? after.value.result : after.value).data.exists, true, JSON.stringify(after))
     await (removed === 'native' ? ptc : native).dispose()
-    for (const api of SHARED_FILE_APIS) assert.equal(toolLookup(tools, `ops_${api}`, agent), undefined)
+    for (const api of SHARED_FILE_APIS) assert.equal(toolLookup(tools, `${api}`, agent), undefined)
   } finally { steps.forEach(step => step.dispose()); await shutdown(ctx) }
 }))
 for (const mode of ['native', 'ptc']) await test(`${mode} honors intermediate ancestor deny and source disposal on captured steps`, () => withTempDir('shared-security', async root => {
@@ -144,32 +144,32 @@ for (const mode of ['native', 'ptc']) await test(`${mode} honors intermediate an
     const source = await mint('source'), middle = await mint('middle', source), child = await mint('child', middle)
     const before = await prepareStep(ctx, child); steps.push(before)
     for (const api of SHARED_FILE_APIS) {
-      assert.equal(toolExecutable(tools, `ops_${api}`, child, before.toolSet),
-        toolDefinitions(tools, source).find(def => def.name === `ops_${api}`), 'source must be above the restriction scope')
+      assert.equal(toolExecutable(tools, `${api}`, child, before.toolSet),
+        toolDefinitions(tools, source).find(def => def.name === `${api}`), 'source must be above the restriction scope')
     }
     const call = (step, api, id) => executeCall(ctx, { agent: child, toolSet: step.toolSet,
-      name: mode === 'native' ? `ops_${api}` : 'run_code', callId: id,
-      arguments: mode === 'native' ? { path: 'note' } : { description: id, code: `return await tools.ops_${api}({path:'note'});` } })
+      name: mode === 'native' ? `${api}` : 'run_code', callId: id,
+      arguments: mode === 'native' ? { path: 'note' } : { description: id, code: `return await tools.${api}({path:'note'});` } })
     const live = await call(before, 'stat', 'live-stat')
     assert.equal(live.isError, false, JSON.stringify(live))
     assert.equal((mode === 'native' ? live.value : live.value.result).data.exists, true)
     const restriction = await middle.ctx.plugin({ inject: ['tools'], apply(inner) {
-      inner.tools.restrict({ deny: SHARED_FILE_APIS.map(api => `ops_${api}`) })
+      inner.tools.restrict({ deny: SHARED_FILE_APIS.map(api => `${api}`) })
     } })
     const denied = await prepareStep(ctx, child); steps.push(denied)
     for (const api of SHARED_FILE_APIS) {
-      assert.equal(toolExecutable(tools, `ops_${api}`, child, denied.toolSet), undefined)
+      assert.equal(toolExecutable(tools, `${api}`, child, denied.toolSet), undefined)
       const result = await call(denied, api, `denied-${api}`)
       assert.equal(result.isError, true, JSON.stringify(result))
     }
     await restriction.dispose()
     const restored = await prepareStep(ctx, child); steps.push(restored)
-    assert.ok(toolExecutable(tools, 'ops_stat', child, restored.toolSet))
+    assert.ok(toolExecutable(tools, 'stat', child, restored.toolSet))
     // Withdraw publications without also disposing the descendant executor.
     await publication.dispose()
     await publication.dispose()
     for (const api of SHARED_FILE_APIS) {
-      assert.equal(toolExecutable(tools, `ops_${api}`, child, restored.toolSet), undefined)
+      assert.equal(toolExecutable(tools, `${api}`, child, restored.toolSet), undefined)
       const result = await call(restored, api, `disposed-${api}`)
       assert.equal(result.isError, true, JSON.stringify(result))
     }
@@ -216,12 +216,12 @@ await test('background PTC conflict is observed, cleaned up and retryable after 
     assert.deepEqual(unhandled, [], 'background failure must have a rejection observer')
     assert.deepEqual(toolDefinitions(tools, agent).map(def => def.name).sort(), baseline, 'failed attachment must remove partial registrations')
     await native.dispose()
-    assert.equal(toolLookup(tools, 'ops_stat', agent), undefined, 'failed leases must not retain the old source')
+    assert.equal(toolLookup(tools, 'stat', agent), undefined, 'failed leases must not retain the old source')
     notify(); await settle()
     const step = await prepareStep(ctx, agent); steps.push(step)
-    assert.ok(toolExecutable(tools, 'ops_stat', agent, step.toolSet), 'recovered configuration must allow a fresh attachment')
+    assert.ok(toolExecutable(tools, 'stat', agent, step.toolSet), 'recovered configuration must allow a fresh attachment')
     const result = await executeCall(ctx, { agent, toolSet: step.toolSet, name: 'run_code', callId: 'retry-stat',
-      arguments: { description: 'Recovered stat', code: "return await tools.ops_stat({path:'note'});" } })
+      arguments: { description: 'Recovered stat', code: "return await tools.stat({path:'note'});" } })
     assert.equal(result.isError, false, JSON.stringify(result))
     assert.equal(result.value.result.data.exists, true, JSON.stringify(result))
     assert.deepEqual(unhandled, [])

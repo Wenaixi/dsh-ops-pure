@@ -86,9 +86,12 @@ export function isIndexedToolId(value: unknown): value is string {
  * The grammar a host entry's target must satisfy.
  *
  * A host entry names a tool some other plugin registered, so it has to accept the
- * host's own spelling (letters, digits, `_`, `-`, `.`). Two names are refused
- * regardless: `run_code` is the PTC presentation transport and `ops_` names belong
- * to this package — a catalog must never be able to address either.
+ * host's own spelling (letters, digits, `_`, `-`, `.`). `run_code` is refused: it
+ * is the PTC presentation transport, not a host tool a catalog may address. A
+ * name this package publishes itself (`read_files`, `bash`, `status`, …) is
+ * refused too, so one catalog entry cannot shadow another OPS tool; the official
+ * tools OPS replaces under the same name (`grep`, `glob`) stay allowed, because
+ * there the name is already the host's.
  */
 export const HOST_TOOL_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/u
 /** Narrow an unknown value to a host tool name this catalog accepts. */
@@ -171,8 +174,8 @@ export function parseToolIndex(value: unknown, label: string, origin: IndexedToo
  * label is prepended here so every failure downstream can say which document it
  * came from.
  */
-function readJson(file: string, label: string): unknown {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')) }
+function readJsonFromFd(fd: number, label: string): unknown {
+  try { return JSON.parse(fs.readFileSync(fd, 'utf8')) }
   catch (error) { throw new Error(label + ' is not valid JSON: ' + (error instanceof Error ? error.message : String(error))) }
 }
 
@@ -180,12 +183,23 @@ function readIndex(file: string, label: string, origin: IndexedToolSource, root?
   const link = fs.lstatSync(file)
   if (link.isSymbolicLink()) throw new Error(label + ' must not be a symbolic link')
   if (!link.isFile() || link.size > MAX_FILE_BYTES) throw new Error(label + ' must be a regular JSON file no larger than 256 KiB')
-  const realFile = fs.realpathSync.native(file)
-  if (root !== undefined) {
-    const realRoot = fs.realpathSync.native(root)
-    if (realFile !== realRoot && !realFile.startsWith(realRoot + path.sep)) throw new Error(label + ' must resolve within the DSH home')
+  let fd: number | undefined
+  try {
+    // 一次打开并绑定身份：之后只从该 fd 读取，校验后路径被替换为符号链接或另一文件也不会被读入。
+    fd = fs.openSync(file, fs.constants.O_RDONLY | ((fs.constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0))
+    const st = fs.fstatSync(fd)
+    if (!st.isFile() || st.size > MAX_FILE_BYTES) throw new Error(label + ' must be a regular JSON file no larger than 256 KiB')
+    const realFile = fs.realpathSync.native(file)
+    if (root !== undefined) {
+      const realRoot = fs.realpathSync.native(root)
+      if (realFile !== realRoot && !realFile.startsWith(realRoot + path.sep)) throw new Error(label + ' must resolve within the DSH home')
+    }
+    const bound = fs.statSync(realFile)
+    if (bound.dev !== st.dev || bound.ino !== st.ino) throw new Error(label + ' changed while it was being opened')
+    return parseToolIndex(readJsonFromFd(fd, label), label, origin)
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd) } catch { /* 关闭失败不得掩盖主错误 */ }
   }
-  return parseToolIndex(readJson(file, label), label, origin)
 }
 
 /**

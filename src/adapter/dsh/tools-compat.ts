@@ -116,20 +116,27 @@ function canonicalService(tools: unknown): object | undefined {
   return original && typeof original === 'object' ? original : tools as object
 }
 
-/** Conditional registrations our bridge made, per service: the registered-but-unadmitted state. */
-const conditional = new WeakMap<object, Set<ToolDefinition>>()
-const conditionalOf = (service: object): Set<ToolDefinition> => {
-  let set = conditional.get(service)
-  if (set === undefined) { set = new Set(); conditional.set(service, set) }
-  return set
+/**
+ * Conditional registrations our bridge made, per service, together with their
+ * synchronous admission predicate. `registered()` still resolves the entry
+ * while `whenSync(scope)` is false, so the registered-but-unadmitted third
+ * state and the currently visible list answer different questions.
+ */
+const conditional = new WeakMap<object, Map<ToolDefinition, (scope: object) => boolean>>()
+const conditionalOf = (service: object): Map<ToolDefinition, (scope: object) => boolean> => {
+  let map = conditional.get(service)
+  if (map === undefined) { map = new Map(); conditional.set(service, map) }
+  return map
 }
-function noteConditional(service: object, def: ToolDefinition): void { conditionalOf(canonicalService(service) ?? service).add(def) }
+function noteConditional(service: object, def: ToolDefinition, whenSync: (scope: object) => boolean): void {
+  conditionalOf(canonicalService(service) ?? service).set(def, whenSync)
+}
 function forgetConditional(service: object, def: ToolDefinition): void {
   const key = canonicalService(service)
-  const set = key === undefined ? undefined : conditional.get(key)
-  if (key === undefined || set === undefined) return
-  set.delete(def)
-  if (set.size === 0) conditional.delete(key)
+  const map = key === undefined ? undefined : conditional.get(key)
+  if (key === undefined || map === undefined) return
+  map.delete(def)
+  if (map.size === 0) conditional.delete(key)
 }
 
 
@@ -145,17 +152,22 @@ function registeredDefinitions(candidate: ToolsServiceCompat, scope?: object): r
  * The registered view without a step: the host's own enumeration plus the
  * conditional definitions our bridge registered. A gated include is invisible
  * to `getAll()`, which is what keeps it out of a step; the legacy
- * `definitions()` listed exactly these registrations.
+ * `definitions()` listed exactly these registrations. Only conditions that
+ * hold for `scope` join this visible list: `registered()` alone still resolves
+ * a registered-but-unadmitted definition, which stays available through
+ * {@link toolConditionalDefinitions} instead.
  */
 function registeredDefinitionsWithConditional(candidate: ToolsServiceCompat, scope?: object): readonly ToolDefinition[] {
   const listed = registeredDefinitions(candidate, scope)
   const key = canonicalService(candidate)
-  const extra = [...key === undefined ? [] : conditional.get(key) ?? []].filter(definition => !listed.includes(definition)
+  const extra = [...key === undefined ? [] : conditional.get(key) ?? []].filter(([definition, whenSync]) => !listed.includes(definition)
+    && (scope === undefined || whenSync(scope))
     // Reachability comes from the host: an include belongs to the layer that
     // registered it, so `registered()` resolves it for that scope and its
     // descendants only. A sibling scope, or the unscoped view of a scoped
     // registration, must not see it in its enumeration.
     && typeof candidate.registered === 'function' && candidate.registered(definition.name, scope) === definition)
+    .map(([definition]) => definition)
   return extra.length === 0 ? listed : [...listed, ...extra]
 }
 
@@ -276,10 +288,12 @@ export function toolConditionalDefinitions(tools: unknown, scope?: object): read
   const candidate = asCompat(tools)
   const key = canonicalService(candidate)
   if (!candidate || key === undefined) return []
-  const set = conditional.get(key)
-  if (set === undefined) return []
-  return [...set].filter(definition => typeof candidate.registered === 'function'
+  const map = conditional.get(key)
+  if (map === undefined) return []
+  // 第三态查询：只看宿主是否仍登记该定义，不看 whenSync；当前可见性请读 toolDefinitions/toolLookup。
+  return [...map].filter(([definition]) => typeof candidate.registered === 'function'
     && candidate.registered(definition.name, scope) === definition)
+    .map(([definition]) => definition)
 }
 
 /**
@@ -422,18 +436,48 @@ export function toolNames(tools: unknown, scope?: object, stepOrSet?: ToolStepOr
   return toolDefinitions(tools, scope, stepOrSet).map(definition => definition.name)
 }
 
-/** Look up one registered/visible tool definition across Native and PTC roots. */
+/** Look up one currently visible tool definition across Native and PTC roots. */
 export function toolLookup(tools: unknown, name: string, scope?: object): ToolDefinition | undefined {
   const candidate = asCompat(tools)
   if (!candidate) throw missingRead('get() or registered()')
   if (isAlpha3Tools(candidate)) {
     if (typeof candidate.registered !== 'function') throw missingRead('registered()')
-    return candidate.registered(name, scope)
+    // 可见性回答与 toolDefinitions 同源：whenSync 为假的条件工具虽仍可由 registered() 解析，却未获准入，不算当前可见。
+    return registeredDefinitionsWithConditional(candidate, scope).find(definition => definition.name === name)
   }
   // A legacy service without `get()` cannot answer a lookup; say which reader is
   // missing rather than reporting "no such tool".
   if (typeof candidate.get !== 'function') throw missingRead('get()')
   return candidate.get(name, scope)
+}
+
+/**
+ * 仅查询宿主登记视图，不受 `whenSync` 准入谓词影响。
+ * 用于判断 restrict/registration 是否落到指定 scope，而非当前可见性。
+ */
+export function toolRegistered(tools: unknown, name: string, scope?: object): ToolDefinition | undefined {
+  const candidate = asCompat(tools)
+  if (!candidate) throw missingRead('registered()')
+  if (typeof candidate.registered !== 'function') throw missingRead('registered()')
+  return candidate.registered(name, scope)
+}
+
+/**
+ * 沿执行宿主派生副本的 origin 链找到根定义。setHosts 宿主会用带 resolveHost/origin
+ * 的副本替换根条目；同一工具的这些对象不同，但链根是同一个定义。
+ */
+function originRoot(def: ToolDefinition | undefined): ToolDefinition | undefined {
+  let current = def
+  while (current?.origin && current.origin !== current) current = current.origin
+  return current
+}
+
+/**
+ * 两个定义是否属于同一工具链（忽略 setHosts 派生副本）。仅用于身份比较，
+ * 不能拿返回的根定义替换调用方拿到的可执行定义；undefined 永不参与判等。
+ */
+export function sameToolChain(a: ToolDefinition | undefined, b: ToolDefinition | undefined): boolean {
+  return a !== undefined && b !== undefined && originRoot(a) === originRoot(b)
 }
 
 /** Resolve the executable tool definition for `name` in `scope` and optional step/set. */
@@ -456,9 +500,12 @@ export function toolExecutable(tools: unknown, name: string, scope?: object, ste
       if (typeof root.declaredBy === 'function' && !root.declaredBy(stepOrSet)) return undefined
       return root.binding(name, scope, stepOrSet)
     }
-    if (typeof candidate.registered !== 'function') throw missingRead('registered()')
-    const def = candidate.registered(name, scope)
-    return def !== undefined && step.declares?.(def) ? def : undefined
+  if (typeof candidate.registered !== 'function') throw missingRead('registered()')
+  const def = candidate.registered(name, scope)
+  if (def === undefined) return undefined
+  if (step.declares?.(def)) return def
+  // 快照声明可能是执行宿主的派生副本：按 origin 链根归一判等，仍返回注册的原始定义。
+  return step.declarations?.some(declared => sameToolChain(declared, def)) ? def : undefined
   }
   if (typeof candidate.registered !== 'function') throw missingRead('registered()')
   // Without a step, callability is an admission question, not the registered
@@ -524,7 +571,7 @@ export function registerConditional(tools: unknown, def: ToolDefinition, options
       // is what a gated `get()` did: an unadmitted tool simply vanished and a
       // fixture could no longer prove it was registered.
       const service = candidate as object
-      noteConditional(service, def)
+  noteConditional(service, def, whenSync)
       // Registering the instance again revokes the withdrawal record a previous
       // dispose left behind: the host offers exactly this definition once more, so
       // a projection holding it must show it (the registrar re-publishes one
@@ -574,7 +621,8 @@ export function buildToolStepSnapshot(tools: unknown, scope?: object): ToolStepL
     return {
       agent: scope,
       declarations,
-      declares: definition => definition !== undefined && byName.get(definition.name) === definition,
+    // 快照自身或派生副本都按工具链根判等，保留按 name 查找声明对象。
+    declares: definition => definition !== undefined && sameToolChain(byName.get(definition.name), definition),
     }
   } catch { return undefined }
 }

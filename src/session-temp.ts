@@ -49,8 +49,23 @@ export type SessionTempOutcome = { ok: true } | { ok: false; message: string }
 export function ensureSessionTemp(directory: string): SessionTempOutcome {
   try {
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
-    const info = fs.lstatSync(directory)
+    let info = fs.lstatSync(directory)
     if (!info.isDirectory() || info.isSymbolicLink()) return { ok: false, message: 'The session temporary directory must be a regular directory, not a link.' }
+    // POSIX 复用已有目录时校验属主与私有权限；Windows 目录 mode 固定呈现 0o666，不能套用 POSIX 位。
+    if (process.platform !== 'win32' && typeof process.getuid === 'function') {
+      if (typeof info.uid === 'number' && info.uid !== process.getuid()) {
+        return { ok: false, message: `The session temporary directory ${directory} is owned by another user.` }
+      }
+      if ((info.mode & 0o077) !== 0) {
+        try { fs.chmodSync(directory, 0o700) } catch {
+          return { ok: false, message: `The session temporary directory ${directory} could not be made private.` }
+        }
+        info = fs.lstatSync(directory)
+        if (!info.isDirectory() || info.isSymbolicLink() || (info.mode & 0o077) !== 0) {
+          return { ok: false, message: `The session temporary directory ${directory} must be private to this user.` }
+        }
+      }
+    }
     return { ok: true }
   } catch (error) {
     return { ok: false, message: `could not create the session temporary directory ${directory}: ${String(error !== null && typeof error === 'object' && 'message' in error ? error.message ?? error : error)}` }

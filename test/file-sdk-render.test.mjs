@@ -203,7 +203,7 @@ await test('routing and native guide distinguish aggregate totals and errors-as-
   const policy = renderToolingPolicy({ published: FILE_TOOLS.map(publicToolName) })
   assert.doesNotMatch(policy, /summary for aggregate file\/match totals/, 'aggregate semantics live in the grep description')
   assert.doesNotMatch(policy, /use count for totals/)
-  assert.equal(renderToolingPolicy({ published: ['ops_stat'] }).includes('ops_grep:'), false)
+  assert.equal(renderToolingPolicy({ published: ['stat'] }).includes('grep:'), false)
   assert.match(DESCRIPTIONS.grep, /summary for aggregate file\/match totals, count for per-file counts/)
   const guide = fs.readFileSync(new URL('../docs/native-ptc.md', import.meta.url), 'utf8')
   assert.doesNotMatch(guide, /exactly one of `file_path` or `files`|safeLegacy|Malformed arguments from these legacy MCP tools/)

@@ -1,6 +1,11 @@
 /** The retained file row must advertise admitted tools, not registered-but-unadmitted ones (#934). */
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { applyComponent } from '../lib/legacy/host.js'
+import { publicToolName } from '../lib/policy.js'
+import { visibleNames } from '../lib/publication/surface.js'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep } from './lib/executor.mjs'
@@ -11,6 +16,12 @@ const tick = () => new Promise(resolve => setImmediate(resolve))
 
 await test('a registered-but-unadmitted tool stays out of the legacy tooling table until admission', async () => {
   const { ctx } = await bootHost()
+  // 仅发布面的影子 worker：只让文件行注册 read_files，不启动进程；本套件不执行任何真实 worker。
+  const previousWorker = process.env.DSH_OPS_WORKER_BIN
+  const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ops-legacy-admission-'))
+  const fakeWorker = path.join(fixtureDir, 'publish-only-worker.exe')
+  fs.writeFileSync(fakeWorker, 'publish-only fixture')
+  process.env.DSH_OPS_WORKER_BIN = fakeWorker
   try {
     ctx.provide('agents', { list: () => [] })
     ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'danger-full-access', workspaceRoot: process.cwd() }) })
@@ -30,17 +41,22 @@ await test('a registered-but-unadmitted tool stays out of the legacy tooling tab
       { when: () => admitted, whenSync: () => admitted })
     } })
     await tick(); await tick()
-    await waitFor(() => ctx.get('tools').get('ops_read_files', agent), { what: 'legacy file row publication' })
+    await waitFor(() => visibleNames(ctx.get('tools'), agent).includes(publicToolName('read_files')), { what: 'legacy file row publication' })
     const text = step => step.assembly.sections.find(section => section.name === SECTION)?.text ?? ''
     const hidden = await prepareStep(ctx, agent)
     try {
-      assert.doesNotMatch(text(hidden), /read_image/, 'a registered-but-unadmitted tool must not be advertised')
-      assert.match(text(hidden), /ops_read_files/, "the row's own admitted tools stay advertised")
+      assert.doesNotMatch(text(hidden), new RegExp(publicToolName('read_image')), 'a registered-but-unadmitted tool must not be advertised')
+      assert.match(text(hidden), new RegExp(publicToolName('read_files')), "the row's own admitted tools stay advertised")
     } finally { hidden.dispose() }
     admitted = true
     const shown = await prepareStep(ctx, agent)
-    try { assert.match(text(shown), /read_image \(host\)/, 'admitting the tool brings the row back') } finally { shown.dispose() }
-  } finally { await shutdown(ctx) }
+    try { assert.match(text(shown), new RegExp(`${publicToolName('read_image')} \\(host\\)`), 'admitting the tool brings the row back') } finally { shown.dispose() }
+  } finally {
+    if (previousWorker === undefined) delete process.env.DSH_OPS_WORKER_BIN
+    else process.env.DSH_OPS_WORKER_BIN = previousWorker
+    fs.rmSync(fixtureDir, { recursive: true, force: true })
+    await shutdown(ctx)
+  }
 })
 
 report('publication-legacy-admission-surface')

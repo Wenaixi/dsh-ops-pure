@@ -11,7 +11,8 @@ import * as HidingModule from '../lib/components/hide-official/index.js'
 import { isNativePresentation, isPresentationProbe } from '../lib/presentation.js'
 import { publicToolName } from '../lib/policy.js'
 import { bootHost, shutdown, scopedToolNames, registryHasOwnRegister } from './lib/host.mjs'
-import { assert, test, report, withTempDir, waitFor } from './lib/harness.mjs'
+import { assert, test, report, withTempDir, waitFor, workerOrSkip } from './lib/harness.mjs'
+workerOrSkip('presentation-readiness')
 import { schemaNamesOf } from './lib/tools-service.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
 const Ptc = legacyComponent(PtcModule)

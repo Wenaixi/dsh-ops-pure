@@ -4,15 +4,16 @@ import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, selectExecutor } from './lib/executor.mjs'
 import { definitionNamesOf, executableOf, lookupOf } from './lib/tools-service.mjs'
+import { toolRegistered } from '../lib/adapter/dsh/tools-compat.js'
 import { mountPtc } from '../lib/publication/ptc.js'
 import { acquire } from '../lib/publication/registrar.js'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
-/** The ops_ members one assembly declares in tools:sdk, sorted. */
+/** The members one assembly declares in tools:sdk, sorted. */
 function declared(assembly) {
   const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
-  return [...new Set([...sdk.matchAll(/^\s{2}(ops_[a-z_]+): \{/gm)].map(match => match[1]))].sort()
+  return [...new Set([...sdk.matchAll(/^\s{2}([a-z_]+): \{/gm)].map(match => match[1]))].sort()
 }
 
 async function setup(gate, ptc = {}, sandboxMode = 'danger-full-access') {
@@ -48,8 +49,8 @@ async function setExecutor(agent, mode) {
 async function loadRaw(ctx, agent, raw) {
   const step = await prepareStep(ctx, agent)
   try {
-    const loader = executableOf(ctx.get('tools'), 'ops_load_sdk', agent, step.toolSet)
-    return await loader.execute({ tools: [raw] }, { agent, name: 'ops_load_sdk', toolSet: step.toolSet, signal: new AbortController().signal })
+    const loader = executableOf(ctx.get('tools'), 'load_sdk', agent, step.toolSet)
+    return await loader.execute({ tools: [raw] }, { agent, name: 'load_sdk', toolSet: step.toolSet, signal: new AbortController().signal })
   } finally { step.dispose() }
 }
 
@@ -80,21 +81,21 @@ await test('an explicit full tier declares the whole permitted pool in the first
   // the run_code binding half lives in the worker-backed ptc-full-disclosure suite.
   const { ctx, agent } = await setup({ resident: true, dynamic: true }, { disclosurePolicy: 'full', allowedTools: ['grep', 'stat'] })
   try {
-    await waitFor(async () => (await declaredNow(ctx, agent)).includes('ops_grep'),
-      { what: 'ops_grep declared in the first round', timeoutMs: 10_000 })
+    await waitFor(async () => (await declaredNow(ctx, agent)).includes('grep'),
+      { what: 'grep declared in the first round', timeoutMs: 10_000 })
     const admitted = await declaredNow(ctx, agent)
-    assert.deepEqual(admitted, ['ops_grep', 'ops_inspect_local_file', 'ops_result', 'ops_stat'])
-    assert.equal(admitted.includes('ops_load_sdk'), false, 'the full tier publishes no loader (#979 §2)')
-    assert.equal(admitted.includes('ops_glob'), false, 'a pool-outside business API stays undeclared')
+    assert.deepEqual(admitted, ['grep', 'inspect_local_file', 'result', 'stat'])
+    assert.equal(admitted.includes('load_sdk'), false, 'the full tier publishes no loader (#979 §2)')
+    assert.equal(admitted.includes('glob'), false, 'a pool-outside business API stays undeclared')
   } finally { await shutdown(ctx) }
 })
 
 await test('read-only keeps mutating APIs out of the full-tier declaration', async () => {
   const { ctx, agent } = await setup({ resident: true, dynamic: true }, { disclosurePolicy: 'full', allowedTools: ['write_file', 'stat'] }, 'read-only')
   try {
-    await waitFor(async () => (await declaredNow(ctx, agent)).includes('ops_stat'),
-      { what: 'ops_stat declared under read-only', timeoutMs: 10_000 })
-    assert.deepEqual(await declaredNow(ctx, agent), ['ops_inspect_local_file', 'ops_result', 'ops_stat'],
+    await waitFor(async () => (await declaredNow(ctx, agent)).includes('stat'),
+      { what: 'stat declared under read-only', timeoutMs: 10_000 })
+    assert.deepEqual(await declaredNow(ctx, agent), ['inspect_local_file', 'result', 'stat'],
       'the mutating member of the cap is never declared')
   } finally { await shutdown(ctx) }
 })
@@ -102,24 +103,24 @@ await test('read-only keeps mutating APIs out of the full-tier declaration', asy
 await test('an empty allowed pool declares only the resident surface plus result', async () => {
   const { ctx, agent } = await setup({ resident: true, dynamic: true }, { disclosurePolicy: 'full', allowedTools: [] })
   try {
-    await waitFor(async () => (await declaredNow(ctx, agent)).includes('ops_result'),
-      { what: 'ops_result declared over an empty pool', timeoutMs: 10_000 })
+    await waitFor(async () => (await declaredNow(ctx, agent)).includes('result'),
+      { what: 'result declared over an empty pool', timeoutMs: 10_000 })
     const admitted = await declaredNow(ctx, agent)
-    assert.deepEqual(admitted, ['ops_inspect_local_file', 'ops_result'], 'nothing else to publish, and still no loader')
-    assert.equal(admitted.includes('ops_load_sdk'), false)
+    assert.deepEqual(admitted, ['inspect_local_file', 'result'], 'nothing else to publish, and still no loader')
+    assert.equal(admitted.includes('load_sdk'), false)
   } finally { await shutdown(ctx) }
 })
 
 await test('duplicate allowed names register exactly once in the full tier', async () => {
   const { ctx, agent } = await setup({ resident: true, dynamic: true }, { disclosurePolicy: 'full', allowedTools: ['stat', 'stat', 'grep'] })
   try {
-    await waitFor(async () => (await declaredNow(ctx, agent)).includes('ops_grep'),
-      { what: 'ops_grep declared', timeoutMs: 10_000 })
+    await waitFor(async () => (await declaredNow(ctx, agent)).includes('grep'),
+      { what: 'grep declared', timeoutMs: 10_000 })
     const step = await prepareStep(ctx, agent)
     try {
       const registered = definitionNamesOf(ctx.get('tools'), agent, step.toolSet)
-      assert.equal(registered.filter(name => name === 'ops_stat').length, 1, 'a duplicated name registers exactly once')
-      assert.deepEqual(declared(step.assembly), ['ops_grep', 'ops_inspect_local_file', 'ops_result', 'ops_stat'])
+      assert.equal(registered.filter(name => name === 'stat').length, 1, 'a duplicated name registers exactly once')
+      assert.deepEqual(declared(step.assembly), ['grep', 'inspect_local_file', 'result', 'stat'])
     } finally { step.dispose() }
   } finally { await shutdown(ctx) }
 })
@@ -127,25 +128,25 @@ await test('duplicate allowed names register exactly once in the full tier', asy
 await test('the same agent keeps registered, declared and admitted names distinct across the two assembly paths', async () => {
   const { ctx, agent } = await setup({ resident: true, dynamic: true }, { allowedTools: ['batch'] })
   try {
-    await waitFor(async () => (await declaredNow(ctx, agent)).includes('ops_load_sdk'),
+    await waitFor(async () => (await declaredNow(ctx, agent)).includes('load_sdk'),
       { what: 'loader declared', timeoutMs: 10_000 })
     // With a step tool set: the request path. The unloaded pool member declares nothing
     // and holds no program binding, so calling it is a JS error, never a tool error.
-    assert.deepEqual(await declaredNow(ctx, agent), ['ops_inspect_local_file', 'ops_load_sdk'],
+    assert.deepEqual(await declaredNow(ctx, agent), ['inspect_local_file', 'load_sdk'],
       'an unloaded name never impersonates a callable one')
     const step = await prepareStep(ctx, agent)
-    try { assert.equal(definitionNamesOf(ctx.get('tools'), agent, step.toolSet).includes('ops_batch'), false, 'no program binding for the unloaded name') } finally { step.dispose() }
+    try { assert.equal(definitionNamesOf(ctx.get('tools'), agent, step.toolSet).includes('batch'), false, 'no program binding for the unloaded name') } finally { step.dispose() }
     // Without a step tool set: the diagnostics path. The same agent's registration
     // view still lists the pool member; recorded, never published as callable.
-    const registered = definitionNamesOf(ctx.get('tools'), agent).filter(name => name.startsWith('ops_')).sort()
-    assert.deepEqual(registered, ['ops_batch', 'ops_inspect_local_file', 'ops_load_sdk', 'ops_result'])
+    const registered = definitionNamesOf(ctx.get('tools'), agent).sort()
+    assert.deepEqual(registered, ['batch', 'inspect_local_file', 'load_sdk', 'result'])
   } finally { await shutdown(ctx) }
 })
 
 await test('a diagnostic assembly without a tool set is not reported as a first model request', async () => {
   const { ctx, agent } = await setup({ resident: true, dynamic: true }, { allowedTools: ['batch'] })
   try {
-    await waitFor(async () => (await declaredNow(ctx, agent)).includes('ops_load_sdk'),
+    await waitFor(async () => (await declaredNow(ctx, agent)).includes('load_sdk'),
       { what: 'loader declared', timeoutMs: 10_000 })
     const receipt = await loadRaw(ctx, agent, 'batch')
     assert.equal(receipt.status, 'completed', JSON.stringify(receipt))
@@ -158,7 +159,7 @@ await test('a diagnostic assembly without a tool set is not reported as a first 
       'the snapshot itself confirms the Native presentation')
     await setExecutor(agent, 'ptc')
     await ctx.serial('session/event', agent.session, { type: 'step/end' })
-    assert.deepEqual(await declaredNow(ctx, agent), ['ops_batch', 'ops_inspect_local_file', 'ops_load_sdk'],
+    assert.deepEqual(await declaredNow(ctx, agent), ['batch', 'inspect_local_file', 'load_sdk'],
       'the pending load survives the diagnostic assembly')
   } finally { await shutdown(ctx) }
 })
@@ -166,18 +167,18 @@ await test('a diagnostic assembly without a tool set is not reported as a first 
 await test('calling an unloaded pool member through the dispatcher points at the loader, not at denial', async () => {
   const { ctx, agent } = await setup({ resident: true, dynamic: true }, { allowedTools: ['batch'] })
   try {
-    await waitFor(async () => (await declaredNow(ctx, agent)).includes('ops_load_sdk'),
+    await waitFor(async () => (await declaredNow(ctx, agent)).includes('load_sdk'),
       { what: 'loader declared', timeoutMs: 10_000 })
-    const def = lookupOf(ctx.get('tools'), 'ops_batch', agent)
+    const def = toolRegistered(ctx.get('tools'), 'batch', agent)
     assert.ok(def, 'the pool member registers without a step admission')
     // Isolate the dispatch verdict: the call runs through the definition's own
     // dispatcher over an admitted view, exactly like a retained step binding.
     const verdict = await def.execute({ action: 'plan', operations: [] },
-      { agent, toolSet: isolated('ops_batch', def), signal: new AbortController().signal })
+      { agent, toolSet: isolated('batch', def), signal: new AbortController().signal })
     // The result-lifecycle admission classifies the raw refusal; assert the
     // four-verdict error envelope rather than its wrapper status.
     assert.equal(verdict.error.code, 'SDK_NOT_LOADED', JSON.stringify(verdict))
-    assert.match(verdict.error.message, /ops_load_sdk/)
+    assert.match(verdict.error.message, /load_sdk/)
     assert.match(verdict.error.message, /batch/)
     assert.equal(verdict.error.effectState, 'none')
     assert.equal(verdict.error.retry, 'never')
@@ -187,51 +188,51 @@ await test('calling an unloaded pool member through the dispatcher points at the
 await test('a permission-forbidden API answers denial without a load suggestion', async () => {
   const { ctx, agent } = await setup({ resident: true, dynamic: true }, { allowedTools: ['batch', 'grep'] }, 'read-only')
   try {
-    await waitFor(async () => (await declaredNow(ctx, agent)).includes('ops_load_sdk'),
+    await waitFor(async () => (await declaredNow(ctx, agent)).includes('load_sdk'),
       { what: 'loader declared under read-only', timeoutMs: 10_000 })
     const admitted = await declaredNow(ctx, agent)
-    assert.equal(admitted.includes('ops_batch'), false, 'a mutating API stays undeclared under read-only')
+    assert.equal(admitted.includes('batch'), false, 'a mutating API stays undeclared under read-only')
     // Through the loader: the forbidden name is inside the configured pool, so
     // permission, not pool membership, refuses it — and no reload can change that.
     const loader = await loadRaw(ctx, agent, 'batch')
     assert.equal(loader.error.code, 'POLICY_DENIED', JSON.stringify(loader))
     assert.match(loader.error.message, /sandbox policy/)
-    assert.ok(!loader.error.message.includes('ops_load_sdk'), 'a permission refusal never points at the loader')
+    assert.ok(!loader.error.message.includes('load_sdk'), 'a permission refusal never points at the loader')
     // A name outside the configured pool keeps the pool refusal.
     const outsider = await loadRaw(ctx, agent, 'replace')
     assert.equal(outsider.error.code, 'INVALID_ARGUMENT', JSON.stringify(outsider))
     // Through an isolated dispatch view: the same permission verdict, not a loader pointer.
-    const def = lookupOf(ctx.get('tools'), 'ops_batch', agent)
+    const def = toolRegistered(ctx.get('tools'), 'batch', agent)
     const direct = await def.execute({ action: 'plan', operations: [] },
-      { agent, toolSet: isolated('ops_batch', def), signal: new AbortController().signal })
+      { agent, toolSet: isolated('batch', def), signal: new AbortController().signal })
     assert.equal(direct.error.code, 'POLICY_DENIED', JSON.stringify(direct))
     assert.match(direct.error.message, /sandbox policy/)
-    assert.ok(!direct.error.message.includes('ops_load_sdk'), 'a permission refusal never suggests loading the same tool')
+    assert.ok(!direct.error.message.includes('load_sdk'), 'a permission refusal never suggests loading the same tool')
   } finally { await shutdown(ctx) }
 })
 
 await test('a loaded API whose admission is later withdrawn answers a revoked verdict', async () => {
   const { ctx, agent, sandbox } = await setup({ resident: true, dynamic: true }, { allowedTools: ['batch'] })
   try {
-    await waitFor(async () => (await declaredNow(ctx, agent)).includes('ops_load_sdk'),
+    await waitFor(async () => (await declaredNow(ctx, agent)).includes('load_sdk'),
       { what: 'loader declared', timeoutMs: 10_000 })
     assert.equal((await loadRaw(ctx, agent, 'batch')).status, 'completed')
     await ctx.serial('session/event', agent.session, { type: 'step/end' })
-    await waitFor(async () => (await declaredNow(ctx, agent)).includes('ops_batch'),
+    await waitFor(async () => (await declaredNow(ctx, agent)).includes('batch'),
       { what: 'batch declared after loading', timeoutMs: 10_000 })
     // Retain the step that admitted the loaded API, then withdraw the permission.
     const step = await prepareStep(ctx, agent)
     try {
       sandbox.mode = 'read-only'
-      const def = executableOf(ctx.get('tools'), 'ops_batch', agent, step.toolSet)
+      const def = executableOf(ctx.get('tools'), 'batch', agent, step.toolSet)
       const verdict = await def.execute({ action: 'plan', operations: [] },
         { agent, toolSet: step.toolSet, signal: new AbortController().signal })
       assert.equal(verdict.error.code, 'POLICY_DENIED', JSON.stringify(verdict))
       assert.match(verdict.error.message, /revoked/)
-      assert.ok(!verdict.error.message.includes('ops_load_sdk'), 'a revoked admission never suggests reloading')
+      assert.ok(!verdict.error.message.includes('load_sdk'), 'a revoked admission never suggests reloading')
     } finally { step.dispose() }
     // Disposing the scope revokes the retained handle with the scope's own verdict.
-    const retained = lookupOf(ctx.get('tools'), 'ops_batch', agent)
+    const retained = toolRegistered(ctx.get('tools'), 'batch', agent)
     await ctx.serial('agent/disposed', { agent })
     const scope = await retained.execute({ action: 'plan', operations: [] },
       { agent, signal: new AbortController().signal })
@@ -256,7 +257,7 @@ await test('a pulled publication grant answers revoked rather than never availab
     // is not entitled, so the eligible set reads empty exactly as a revocation would.
     lease.grant({ consumer: {}, agent, token: {}, entitled: true, dispatch })()
     lease.grant({ consumer: {}, agent, token: {}, entitled: false, dispatch })
-    const def = lookupOf(ctx.get('tools'), 'registrar_revoked', agent)
+    const def = toolRegistered(ctx.get('tools'), 'registrar_revoked', agent)
     assert.ok(def, 'the current generation stays registered after the rotation')
     const verdict = await def.execute({},
       { agent, toolSet: isolated('registrar_revoked', def), signal: new AbortController().signal })

@@ -234,4 +234,44 @@ await test('legacy directories are retained; offline preview writes nothing and 
     assert.equal(fs.existsSync(path.join(root,'.ops-lifecycle-lock')),false)
   })
 })
+await test('a failed owner record removes the lifecycle lock instead of stranding it', async () => {
+  await withTempDir('bash-ipc-owner-write',root=>{
+    const cacheRoot=path.join(root,'cache'),lock=path.join(cacheRoot,'.ops-lifecycle-lock')
+    const write=fs.writeFileSync
+    fs.writeFileSync=(file,...rest)=>{
+      if(String(file).endsWith('owner.json')){const error=Object.assign(new Error('ENOSPC: no space left on device'),{code:'ENOSPC'});throw error}
+      return write.call(fs,file,...rest)
+    }
+    try{
+      assert.throws(()=>withLifecycleLock(cacheRoot,()=>'never',{attempts:1,wait:()=>{}}),/ENOSPC/)
+    }finally{fs.writeFileSync=write}
+    assert.equal(fs.existsSync(lock),false,'an unowned lock directory is never left behind')
+    assert.equal(withLifecycleLock(cacheRoot,()=>'taken',{attempts:1,wait:()=>{}}),'taken','the next caller acquires immediately')
+  })
+})
+
+await test('a failed owner unlink still runs the lock removal and reports the failure', async () => {
+  await withTempDir('bash-ipc-owner-unlink',root=>{
+    const cacheRoot=path.join(root,'cache'),lock=path.join(cacheRoot,'.ops-lifecycle-lock')
+    const unlink=fs.unlinkSync,rmdir=fs.rmdirSync,errorLog=console.error
+    const logged=[]
+    let lockRemovalAttempted=false
+    fs.unlinkSync=(file,...rest)=>{
+      if(String(file).endsWith('owner.json')){const error=Object.assign(new Error('EPERM: sharing violation'),{code:'EPERM'});throw error}
+      return unlink.call(fs,file,...rest)
+    }
+    fs.rmdirSync=(directory,...rest)=>{
+      if(String(directory)===lock)lockRemovalAttempted=true
+      return rmdir.call(fs,directory,...rest)
+    }
+    console.error=(...args)=>{logged.push(args.join(' '))}
+    try{
+      assert.equal(withLifecycleLock(cacheRoot,()=>'ran',{attempts:1,wait:()=>{}}),'ran','the work result is not replaced by a cleanup error')
+    }finally{
+      fs.unlinkSync=unlink; fs.rmdirSync=rmdir; console.error=errorLog
+    }
+    assert.equal(lockRemovalAttempted,true,'rmdir runs even when the owner unlink failed')
+    assert.ok(logged.some(line=>line.includes('EPERM')),'the cleanup failure is reported, not swallowed')
+  })
+})
 report('bash-ipc-cache')

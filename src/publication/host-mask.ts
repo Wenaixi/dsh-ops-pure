@@ -77,11 +77,20 @@ export function attachHostMask(
         return all.filter(def => !masked(def.name, viewer, maskCtx))
       },
     }
-    const disposeRegistration = materialize(() => publicationRegistration(agent.ctx, () => {
-      const current = getTools(agent.ctx)
-      if (!current || typeof current.setHosts !== 'function') return () => {}
-      return current.setHosts(registry)
-    }))
+    let disposeRegistration: () => void
+    try {
+      disposeRegistration = materialize(() => publicationRegistration(agent.ctx, () => {
+        const current = getTools(agent.ctx)
+        if (!current || typeof current.setHosts !== 'function') return () => {}
+        return current.setHosts(registry)
+      }))
+    } catch (error) {
+      // 宿主 setHosts 是每 scope 单槽：同层已被占用（或 context 失活）时清理半成品，交给调用方回退 restrict。
+      scopeMasks.delete(agent)
+      const reason = error instanceof Error ? error.message : String(error)
+      agent.ctx.logger?.warn?.(`dsh-ops: host mask unavailable for agent ${agent.id}: ${reason}`)
+      return undefined
+    }
     const state = publicationLeaseState(disposeRegistration)
     if (state === 'cancelled' || state === 'failed') {
       disposeRegistration()

@@ -13,9 +13,10 @@ import type { Context } from '../adapter/dsh/types.js'
 import type { Agent } from '../adapter/dsh/types.js'
 
 interface PresetRegistry { composedPreset(ctx: Context): string | undefined }
-interface SessionProjections { stateOf(session: unknown, key: string): unknown }
+interface SessionStateEntry { value: unknown, meta: { error: boolean } }
+interface SessionView { getState?(key: string): SessionStateEntry | undefined }
 interface SessionDataService {
-  getState(view: unknown, key: string): { value: unknown, meta: { error: boolean } } | undefined
+  getState(view: unknown, key: string): SessionStateEntry | undefined
 }
 interface AgentSession { readonlyView?(): unknown, header?: { agentPreset?: unknown } }
 
@@ -52,10 +53,12 @@ export function presetOf(ctx: Context, agent: Agent): string | undefined {
       if (entry && !entry.meta.error && typeof entry.value === 'string' && entry.value !== '') return entry.value
     }
   } catch { /* session data unavailable */ }
-  const projections = service<SessionProjections>(ctx, 'sessionProjections')
+  // The view is the public replacement for the deprecated
+  // sessionProjections.stateOf(session, key): the same read, without a warning.
   try {
-    const state = projections?.stateOf?.(agent.session, 'agentPreset')
-    if (typeof state === 'string' && state !== '') return state
+    const view = (agent.session as AgentSession | undefined)?.readonlyView?.() as SessionView | undefined
+    const entry = view?.getState?.('agentPreset')
+    if (entry && !entry.meta.error && typeof entry.value === 'string' && entry.value !== '') return entry.value
   } catch { /* projection unavailable */ }
   const header = (agent.session as AgentSession | undefined)?.header
   const declared = header?.agentPreset

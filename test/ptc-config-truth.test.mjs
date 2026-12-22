@@ -4,7 +4,7 @@
  * inputs the OPS-PTC two-tier contract (#979/#985) must stay compatible with:
  * defaults, global dynamicTools:false, row dynamicTools:false, that row plus
  * alwaysLoaded:[stat], and residentTools:false. Every row asserts the exact
- * first-round ops_* set, so reinterpreting one input as another tier's
+ * first-round OPS set, so reinterpreting one input as another tier's
  * semantics cannot pass silently. The table itself lives in
  * docs/design-decisions-20261119.md (中文：docs/设计决策-20261119.md).
  */
@@ -23,15 +23,15 @@ import { BASH_TOOL, publicToolName } from '../lib/policy.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, wait, waitFor, withTempDir } from './lib/harness.mjs'
-import { definitionsOf } from './lib/tools-service.mjs'
+import { definitionsOf, isOwnedToolName } from './lib/tools-service.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 
 /** The truth table's right-hand columns, as this suite locks them. */
-const ROW_DEFAULT = ['ops_inspect_local_file', 'ops_load_sdk']
-const ROW_GLOBAL_OFF = ['ops_inspect_local_file']
-const ROW_ROW_OFF = ['ops_inspect_local_file']
-const ROW_ROW_OFF_ALWAYS = ['ops_inspect_local_file', 'ops_stat']
-const ROW_RESIDENT_OFF = ['ops_load_sdk']
+const ROW_DEFAULT = ['inspect_local_file', 'load_sdk']
+const ROW_GLOBAL_OFF = ['inspect_local_file']
+const ROW_ROW_OFF = ['inspect_local_file']
+const ROW_ROW_OFF_ALWAYS = ['inspect_local_file', 'stat']
+const ROW_RESIDENT_OFF = ['load_sdk']
 
 await test('resolver: the five legacy inputs land where the truth table claims', () => {
   const base = resolveMergedConfig()
@@ -64,6 +64,16 @@ await test('resolver: the five legacy inputs land where the truth table claims',
   assert.equal(resident.global.dynamicTools, true)
 })
 
+await test('an explicit null is a value, not a missing key: both name lists reject it', () => {
+  // `??` used to read a YAML empty value as "unset", silently widening
+  // allowedTools to the whole pool. Only an absent key takes the default now.
+  assert.throws(() => parsePtcConfig({ allowedTools: null }), /allowedTools must be an array of raw API names/)
+  assert.throws(() => parsePtcConfig({ alwaysLoaded: null }), /alwaysLoaded must be an array of raw API names/)
+  assert.throws(() => parsePtcConfig({ allowedTools: 'stat' }), /allowedTools must be an array of raw API names/)
+  assert.deepEqual(parsePtcConfig({}).allowedTools, PTC_LOADABLE_TOOLS)
+  assert.deepEqual(parsePtcConfig({}).alwaysLoaded, [])
+})
+
 await test('the default loadable pool is exactly the sixteen non-resident raw APIs', () => {
   assert.deepEqual(PTC_LOADABLE_TOOLS, ['grep', 'glob', 'replace', 'write_file', 'edit_file', 'diff', 'stat', 'copy',
     'move', 'remove', 'read_files', 'read_table', 'read_docx', 'read_pdf', 'batch', 'result'])
@@ -85,12 +95,15 @@ await test('today alwaysLoaded escapes the allowedTools cap with no diagnostic (
 
 requireWorker('ptc-config-truth')
 let sequence = 0
-// The integration diagnostics row (ops_status, #753) and the Windows Bash tool
+// The integration diagnostics row (status, #753) and the Windows Bash tool
 // are published beside the PTC tier and have their own suites; this enumeration
 // is the PTC disclosure surface.
 const names = (ctx, agent) => definitionsOf(ctx.get('tools'), agent, agent.prepared?.toolSet).map(tool => tool.name)
-  .filter(name => name !== 'ops_status' && name !== BASH_TOOL).sort()
-const opsNames = (ctx, agent) => names(ctx, agent).filter(name => name.startsWith('ops_'))
+  .filter(name => name !== 'status' && name !== BASH_TOOL).sort()
+// Names are bare now, so ownership is read from the capability registry instead of
+// a prefix. The fixture's host tools are deliberately not OPS names, or this
+// filter could not tell a host registration from one of ours.
+const opsNames = (ctx, agent) => names(ctx, agent).filter(isOwnedToolName)
 async function step(ctx, agent) {
   ctx.emit('session/event', agent.session, { type: 'step/end', turn: 1, step: ++sequence })
   agent.prepared?.dispose(); agent.prepared = await prepareStep(ctx, agent)
@@ -115,7 +128,7 @@ async function setup(cwd, mode, switches, global = {}) {
   await ctx.plugin({ name: 'ptc-config-truth-fixture', apply: inner => apply(inner, config) })
   const id = 'truth-' + ++sequence, preset = await scoped(ctx, { preset: id })
   presets.set(scopeOf(preset), mode)
-  for (const name of ['read', 'glob', 'grep']) preset.tools.register({ name, description: name,
+  for (const name of ['host_read', 'host_glob', 'host_grep']) preset.tools.register({ name, description: name,
     parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
   const agent = { id, session: { id, mode: 'danger-full-access', header: { cwd }, append() {}, read() { return [] } } }
   agent.ctx = await scoped(preset, agent, scopeOf(preset))
@@ -143,50 +156,50 @@ const rowSets = {}
 await test('row 1 (defaults): first round is inspect + loader; grep loads for the next step', () => withTempDir('truth-row1', async cwd => {
   const { ctx, agent } = await setup(cwd, 'ptc', {})
   try {
-    await waitFor(() => opsNames(ctx, agent).includes('ops_inspect_local_file'), { what: 'ops_inspect_local_file published' })
+    await waitFor(() => opsNames(ctx, agent).includes('inspect_local_file'), { what: 'inspect_local_file published' })
     await wait(100)
     rowSets.r1 = opsNames(ctx, agent)
     assert.deepEqual(rowSets.r1, ROW_DEFAULT)
     const run = await executeCall(ctx, { agent, toolSet: agent.prepared.toolSet, name: 'run_code',
-      arguments: { description: 'Load grep', code: "const picked = await tools.ops_load_sdk({ tools: ['grep'] })\nreturn { picked }" },
+      arguments: { description: 'Load grep', code: "const picked = await tools.load_sdk({ tools: ['grep'] })\nreturn { picked }" },
       callId: 'truth-r1-' + ++sequence, signal: new AbortController().signal })
     assert.equal(run.isError, false, JSON.stringify(run))
     assert.equal(run.value.result.picked.status, 'completed', JSON.stringify(run))
-    assert.equal(opsNames(ctx, agent).includes('ops_grep'), false, 'loadable-not-loaded: activation is next-step only')
+    assert.equal(opsNames(ctx, agent).includes('grep'), false, 'loadable-not-loaded: activation is next-step only')
     await step(ctx, agent)
-    assert.ok(opsNames(ctx, agent).includes('ops_grep'), 'grep is callable after the next step')
+    assert.ok(opsNames(ctx, agent).includes('grep'), 'grep is callable after the next step')
   } finally { await shutdown(ctx) }
 }))
 
 await test('row 2 (global dynamicTools:false): first round is inspect only, no loader', async () => {
-  rowSets.r2 = await firstRoundOps('ptc', {}, { dynamicTools: false }, 'ops_inspect_local_file')
+  rowSets.r2 = await firstRoundOps('ptc', {}, { dynamicTools: false }, 'inspect_local_file')
   assert.deepEqual(rowSets.r2, ROW_GLOBAL_OFF)
-  assert.equal(rowSets.r2.includes('ops_load_sdk'), false)
+  assert.equal(rowSets.r2.includes('load_sdk'), false)
 })
 
 await test('row 3 (row dynamicTools:false): the same PTC set as the global switch, row-scoped', async () => {
-  rowSets.r3 = await firstRoundOps('ptc', { dynamicTools: false }, {}, 'ops_inspect_local_file')
+  rowSets.r3 = await firstRoundOps('ptc', { dynamicTools: false }, {}, 'inspect_local_file')
   assert.deepEqual(rowSets.r3, ROW_ROW_OFF)
-  assert.equal(rowSets.r3.includes('ops_load_sdk'), false)
+  assert.equal(rowSets.r3.includes('load_sdk'), false)
   assert.deepEqual(rowSets.r3, rowSets.r2, 'global and row off coincide at the PTC surface; only their scope differs')
 })
 
 await test('row 4 (row off + alwaysLoaded:[stat]): first round is inspect + stat, no loader', async () => {
-  rowSets.r4 = await firstRoundOps('ptc', { dynamicTools: false, alwaysLoaded: ['stat'] }, {}, 'ops_inspect_local_file')
+  rowSets.r4 = await firstRoundOps('ptc', { dynamicTools: false, alwaysLoaded: ['stat'] }, {}, 'inspect_local_file')
   assert.deepEqual(rowSets.r4, ROW_ROW_OFF_ALWAYS)
-  assert.equal(rowSets.r4.includes('ops_load_sdk'), false)
+  assert.equal(rowSets.r4.includes('load_sdk'), false)
 })
 
 await test('row 5 (residentTools:false): first round is the loader only; inspect is unloadable', () => withTempDir('truth-row5', async cwd => {
   const { ctx, agent } = await setup(cwd, 'ptc', { residentTools: false })
   try {
-    await waitFor(() => opsNames(ctx, agent).includes('ops_load_sdk'), { what: 'ops_load_sdk published' })
+    await waitFor(() => opsNames(ctx, agent).includes('load_sdk'), { what: 'load_sdk published' })
     await wait(100)
     rowSets.r5 = opsNames(ctx, agent)
     assert.deepEqual(rowSets.r5, ROW_RESIDENT_OFF)
-    assert.equal(rowSets.r5.includes('ops_inspect_local_file'), false)
+    assert.equal(rowSets.r5.includes('inspect_local_file'), false)
     const run = await executeCall(ctx, { agent, toolSet: agent.prepared.toolSet, name: 'run_code',
-      arguments: { description: 'Probe inspect', code: "const blocked = await tools.ops_load_sdk({ tools: ['inspect_local_file'] })\nreturn { blocked }" },
+      arguments: { description: 'Probe inspect', code: "const blocked = await tools.load_sdk({ tools: ['inspect_local_file'] })\nreturn { blocked }" },
       callId: 'truth-r5-' + ++sequence, signal: new AbortController().signal })
     assert.equal(run.isError, false, JSON.stringify(run))
     assert.equal(run.value.result.blocked.error.code, 'INVALID_ARGUMENT', 'the resident API is not loadable while residentTools is off')
@@ -204,20 +217,20 @@ await test('the five recorded sets differ exactly where their one-line inputs di
 await test('legacy off with allowedTools=[grep,stat] is not a full-tier set', async () => {
   // The counterexample #985 requires: old-off and a full selection are different
   // inputs. Reading dynamicTools:false as "publish everything allowed" would
-  // put ops_grep and ops_stat in this first round; today it publishes neither.
-  const offSet = await firstRoundOps('ptc', { dynamicTools: false, allowedTools: ['grep', 'stat'] }, {}, 'ops_inspect_local_file')
+  // put grep and stat in this first round; today it publishes neither.
+  const offSet = await firstRoundOps('ptc', { dynamicTools: false, allowedTools: ['grep', 'stat'] }, {}, 'inspect_local_file')
   assert.deepEqual(offSet, ROW_ROW_OFF)
-  assert.equal(offSet.includes('ops_grep'), false)
-  assert.equal(offSet.includes('ops_stat'), false)
-  assert.equal(offSet.includes('ops_load_sdk'), false)
-  const demandSet = await firstRoundOps('ptc', { allowedTools: ['grep', 'stat'] }, {}, 'ops_inspect_local_file')
+  assert.equal(offSet.includes('grep'), false)
+  assert.equal(offSet.includes('stat'), false)
+  assert.equal(offSet.includes('load_sdk'), false)
+  const demandSet = await firstRoundOps('ptc', { allowedTools: ['grep', 'stat'] }, {}, 'inspect_local_file')
   assert.deepEqual(demandSet, ROW_DEFAULT, 'the same cap on-demand still starts from inspect + loader')
   assert.notDeepEqual(offSet, demandSet, 'one flipped line, different first-round set')
-  assert.equal(demandSet.includes('ops_grep'), false, 'on-demand also keeps grep off the first round')
+  assert.equal(demandSet.includes('grep'), false, 'on-demand also keeps grep off the first round')
 })
 
 await test('the ptc row publishes the same first-round set as ops-ptc', async () => {
-  const set = await firstRoundOps('ptc', {}, {}, 'ops_inspect_local_file')
+  const set = await firstRoundOps('ptc', {}, {}, 'inspect_local_file')
   assert.deepEqual(set, ROW_DEFAULT)
 })
 
@@ -237,7 +250,7 @@ await test('the loader batches 1-5 names per call; the resident startup list has
 })
 
 await test('a legal custom ptc-profile integration diagnoses ready after the D4 plan-derived expectations (decision item 4)', () => withTempDir('truth-diag-' + ++sequence, async cwd => {
-  // D4 (#988) flipped this pin: diagnostics used to list ops_result among first-round
+  // D4 (#988) flipped this pin: diagnostics used to list result among first-round
   // expected names, but result is selectable, not resident, so a legal custom PTC
   // integration read degraded while its only gap was an API the loader had not
   // selected yet. The expected set now comes from the same disclosure plan the
@@ -257,7 +270,7 @@ await test('a legal custom ptc-profile integration diagnoses ready after the D4 
     agents.push(agent)
     await ctx.serial('agent/created', { agent })
     agent.prepared = await prepareStep(ctx, agent)
-    await waitFor(() => opsNames(ctx, agent).includes('ops_inspect_local_file'), { what: 'ops_inspect_local_file published' })
+    await waitFor(() => opsNames(ctx, agent).includes('inspect_local_file'), { what: 'inspect_local_file published' })
     await wait(100)
     const d = await diagnose(ctx, agent)
     assert.equal(d.state, 'ready', JSON.stringify(d.issues))

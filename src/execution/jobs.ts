@@ -6,7 +6,7 @@ import type { ToolRunContext } from '../adapter/dsh/types.js'
 import type { SandboxExecutionPolicy, ConfinedArgv, RunnerFailureRule } from '../adapter/dsh/types.js'
 import type { EffectState } from '../kernel/outcome.js'
 import type { WorkerInvokeConfig } from './boundary.js'
-import { record, errorText } from './boundary.js'
+import { record, errorText, isCancellation } from './boundary.js'
 import { exchange } from './transport.js'
 import { indexCacheRequest, workerEnvelope } from './protocol.js'
 import { withCallBudget, CallBudgetError } from '../kernel/call-budget.js'
@@ -16,7 +16,7 @@ import { exposePosixCache, resultStorage } from '../kernel/result-storage.js'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import fs from 'node:fs'
-import { credentialPath, credentialRefusal, credentialRoots } from '../credential-policy.js'
+import { credentialDestinationVerdict, credentialPath, credentialRefusal, credentialRoots } from '../credential-policy.js'
 import { sessionTempDir } from '../session-temp.js'
 import { denied, authorityChanged, executionRestriction, normalizeNativeDenial, credentialDenied } from '../permissions.js'
 import { inside, canonicalAnchor, sameAuthority } from '../authority-paths.js'
@@ -50,6 +50,11 @@ export async function invoke(ctx: Context, file: string, tool: string, args: unk
   }
   catch (error) {
     if (admission && !admission()) return publicationDenied()
+    if (isCancellation(signal, error)) {
+      const value = failure('CANCELLED', 'The job call was cancelled during preparation; no worker was started.')
+      value.error.nextAction = 'No action is required; the caller cancelled this call.'
+      return value
+    }
     if (error instanceof CallBudgetError) {
       const value = failure(error.code, error.message)
       value.error.nextAction = error.message
@@ -93,9 +98,20 @@ async function invokeTrusted(ctx: Context, file: string, tool: string, args: unk
       const verdict = credentialPath(operationRoot)
       if (verdict.denied) return credentialDenied(credentialRefusal(operationRoot, verdict.matched).message)
     }
+    // A selected root that does not exist is a request error, not an infrastructure failure:
+    // realpath would throw ENOENT and the outer catch would report EXECUTOR_UNAVAILABLE.
+    if (!fs.statSync(operationRoot, { throwIfNoEntry: false })?.isDirectory()) {
+      return failure('INVALID_ARGUMENT', 'root does not exist or is not a directory: ' + operationRoot)
+    }
+    // batch copy/move 的每个 to 与 files 单文件目标共用同一凭据围栏出口；
+    // 在构造信封/启动 worker 前拒绝，避免只依赖 Rust 侧或把敏感目标原样送出。
+    if ((config?.denyCredentialReads ?? true) !== false) {
+      const refused = credentialDestinationVerdict(tool, args, policy.workspaceRoot, operationRoot)
+      if (refused.denied) return credentialDenied(credentialRefusal(refused.target, refused.matched).message)
+    }
     // Comparison only: never rewrite the selected root passed to the native worker.
     const requiredMode = (current: SandboxExecutionPolicy): 'workspace-write' | 'danger-full-access' => [current.workspaceRoot, ...(current.additionalWritableRoots ?? []), sessionTempDir(session.id)]
-      .some(root => inside(canonicalAnchor(root), fs.realpathSync.native(operationRoot))) ? 'workspace-write' : 'danger-full-access'
+      .some(root => inside(canonicalAnchor(root), canonicalAnchor(operationRoot))) ? 'workspace-write' : 'danger-full-access'
     if (policy.mode === 'workspace-write' && requiredMode(policy) === 'danger-full-access') {
       return denied(policy, `${tool} outside the workspace and session temporary directory`, 'danger-full-access', 'The selected root is outside the user-authorized workspace.')
     }
@@ -168,6 +184,11 @@ async function invokeTrusted(ctx: Context, file: string, tool: string, args: unk
     return { ...normalized, ...(tool === 'batch' ? { root: operationRoot } : {}), ...(recoverableId ? { detailsRef: jobId } : {}), sandbox: { mode: policy.mode, ...(confined ? { enforcement: confined.enforcement } : {}) } }
   } catch (error) {
     if (!spawned && admission && !admission()) return publicationDenied()
+    if (!(spawned && mutates) && isCancellation(signal, error)) {
+      const value = failure('CANCELLED', 'The job call was cancelled during preparation; no worker was started.')
+      value.error.nextAction = 'No action is required; the caller cancelled this call.'
+      return value
+    }
     return errorResult(spawned && mutates ? 'RESULT_UNKNOWN' : 'EXECUTOR_UNAVAILABLE',
       `DSH execution infrastructure failed, not a user authorization denial: ${errorText(error)}`, spawned && mutates ? 'unknown' : 'none')
   }

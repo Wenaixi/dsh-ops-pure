@@ -4,6 +4,7 @@ import { assert, test, report } from './lib/harness.mjs'
 import { profileFixture } from './lib/settings-profile.mjs'
 import { shutdown } from './lib/host.mjs'
 import { en } from '../lib/client/locales.js'
+import { ROW_ID } from '../lib/client/row-schema.js'
 import { RowForm } from '../lib/client/row-form.js'
 import { DiagnosticsSection } from '../lib/client/detail.js'
 const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://localhost/' })
@@ -13,9 +14,10 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const { createElement: h, act } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const t = (key, params) => String(en[key]).replace(/\{(\w+)\}/g, (_, name) => String(params?.[name] ?? `{${name}}`))
-/** The native Switch stand-in: real DOM, same contract (`checked`, `label`, `onChange`). */
-const TestSwitch = ({ checked, label, disabled, onChange }) => h('button', {
-  type: 'button', role: 'switch', 'aria-checked': String(checked), 'aria-label': label, disabled: disabled === true,
+/** The native Switch stand-in: real DOM, same contract (`checked`, `label`, `describedBy`, `onChange`). */
+const TestSwitch = ({ checked, label, disabled, describedBy, onChange }) => h('button', {
+  type: 'button', role: 'switch', 'aria-checked': String(checked), 'aria-label': label,
+  'aria-describedby': describedBy, disabled: disabled === true,
   onClick: () => onChange(!checked),
 })
 const ready = (value, revision = 'v1') => ({ status: 'ready', writable: true, value, base: {}, user: {}, revision })
@@ -38,7 +40,7 @@ const defaultApi = () => ({
   execute: async () => ok({ status: 'completed', effectState: 'applied', message: 'Completed.' }),
 })
 /** The executor card's own fixture; the row page always receives one from `row-settings.tsx`. */
-const executor = (api = defaultApi()) => ({ api, snapshot, busy: false, refresh() {} })
+const executor = (api = defaultApi()) => ({ api, snapshot, busy: false, message: '', refresh() {} })
 async function mount(component, props) {
   // The row page is mounted directly by these tests; its executor surface is supplied
   // by `row-settings.tsx` in the shipped bundle.
@@ -52,10 +54,10 @@ async function mount(component, props) {
 const button = (container, text) => [...container.querySelectorAll('button')].find(node => node.textContent === text)
 const group = (container, label) => [...container.querySelectorAll('section.ops-group')].find(node => node.querySelector('h4')?.textContent === label)
 const switchIn = (node, label) => node.querySelector(`button[role=switch][aria-label="${label}"]`)
-const disclosure = (node, label) => node.querySelector(`button[aria-label="${en.expandGroup} ${label}"], button[aria-label="${en.collapseGroup} ${label}"]`)
+const disclosure = node => node.querySelector('button[aria-expanded]')
 async function click(node) { assert.ok(node, 'DOM target exists'); await act(async () => node.click()) }
-async function expand(container, label) { await click(disclosure(group(container, label), label)) }
-const bundleSubject = { kind: 'bundle', pkg: { name: 'dsh-ops', version: '0.5.0', installed: true, enabled: true, rows: [] } }
+async function expand(container, label) { await click(disclosure(group(container, label))) }
+const bundleSubject = { kind: 'bundle', pkg: { name: ROW_ID, version: '0.5.0', installed: true, enabled: true, rows: [] } }
 
 await test('the page saves only changed switches with the host revision, then reloads with the next one', async () => {
   let observed, mounts = 0, revisions = [], writes = []
@@ -168,6 +170,7 @@ await test('the existing PTC disclosure card picks the tier', async () => {
     await click(button(view.container, en.save))
     assert.deepEqual(writes[0], [
       { op: 'set', path: ['ptc', 'disclosurePolicy'], value: 'full' },
+      { op: 'set', path: ['ops-ptc', 'disclosurePolicy'], value: 'full' },
     ])
   } finally { await view.close() }
 })
@@ -216,6 +219,31 @@ await test('rendered preset hints describe default conditional PowerShell hiding
       assert.doesNotMatch(text, /Replaces pwsh with bash|将 pwsh 替换为 bash/)
       await expand(view.container, label)
     }
+  } finally { await view.close() }
+})
+
+await test('a switch hint is announced through aria-describedby instead of loose text', async () => {
+  const form = { state: ready({}), mutate: async () => true }
+  const view = await mount(RowForm, { form, Switch: TestSwitch })
+  try {
+    // The global card is always open: the switch references its own hint element.
+    const global = group(view.container, en.groupGlobal)
+    const bash = switchIn(global, en.swBash)
+    const bashHint = bash.getAttribute('aria-describedby')
+    assert.ok(bashHint, 'a hinted switch names the element that describes it')
+    assert.equal(global.querySelector(`[id="${bashHint}"]`).textContent, en.globalBashHint)
+    // A preset switch lives in the disclosure body; its hint pairs the same way.
+    await expand(view.container, en.featureStandard)
+    const standard = group(view.container, en.featureStandard)
+    const presetBash = switchIn(standard, en.swBash)
+    const presetHint = presetBash.getAttribute('aria-describedby')
+    assert.ok(presetHint)
+    assert.equal(standard.querySelector(`[id="${presetHint}"]`).textContent, en.swBashHint)
+    // The preset's enable switch is described by the group hint, not by a field hint.
+    const toggle = switchIn(standard, en.featureStandard)
+    const groupHint = toggle.getAttribute('aria-describedby')
+    assert.ok(groupHint)
+    assert.equal(standard.querySelector(`[id="${groupHint}"]`).textContent, en.featureStandardHint)
   } finally { await view.close() }
 })
 
@@ -295,7 +323,7 @@ await test('a preset starts collapsed and reveals its switches on demand', async
   try {
     const standard = () => group(view.container, en.featureStandard)
     assert.equal(switchIn(standard(), en.swBash), null, 'presets are collapsed by default')
-    assert.equal(disclosure(standard(), en.featureStandard).getAttribute('aria-expanded'), 'false')
+    assert.equal(disclosure(standard()).getAttribute('aria-expanded'), 'false')
     await expand(view.container, en.featureStandard)
     assert.equal(switchIn(standard(), en.swBash)?.getAttribute('aria-checked'), 'true')
     assert.equal(standard().querySelectorAll('button[role=switch]').length, 6)
@@ -403,6 +431,32 @@ await test('cancelled runtime execution preserves unknown effects and unavailabl
   } finally { finish?.(); await view.close() }
 })
 
+await test('cancel is offered for a running execution, never while the plan is still pending', async () => {
+  const api = defaultApi(); let finishPlan, finishExecute, signal
+  api.snapshot = async () => ok(missingSnapshot)
+  // A slow plan: the preview is busy, but there is no controller to abort yet.
+  api.plan = action => new Promise(resolve => { finishPlan = () => resolve(ok({ id: 'plan-id', action, available: true, details: [] })) })
+  api.execute = async (_id, inputSignal) => {
+    signal = inputSignal
+    return new Promise(resolve => {
+      finishExecute = () => resolve(ok({ status: 'completed', effectState: 'applied', message: 'Completed.' }))
+      inputSignal.addEventListener('abort', () => resolve({ ok: false, error: { message: 'Remote call cancelled after launch.' } }), { once: true })
+    })
+  }
+  const view = await mount(DiagnosticsSection, { subject: bundleSubject, t, api })
+  try {
+    await click(button(view.container, en.installAction))
+    assert.equal(button(view.container, en.cancel), undefined, 'a pending plan has nothing to abort')
+    await act(async () => finishPlan())
+    await click(button(view.container, en.execute))
+    const cancel = button(view.container, en.cancel)
+    assert.ok(cancel, 'the running execution is cancellable')
+    await click(cancel)
+    assert.equal(signal.aborted, true, 'the click aborts the execution signal')
+    await act(async () => { finishExecute(); await Promise.resolve() })
+  } finally { await view.close() }
+})
+
 await test('dismissing a plan clears it and unmounting the status card aborts the running action', async () => {
   const api = defaultApi(); let signal, settle, started = false
   api.snapshot = async () => ok(missingSnapshot)
@@ -476,11 +530,11 @@ await test('the status section renders only for a live row or a live bundle', as
   const api = defaultApi()
   const cases = [
     [{ kind: 'item', id: 'official' }, false],
-    [{ kind: 'row', pkg: bundleSubject.pkg, row: { rowId: 'dsh-ops-panel', moduleName: 'dsh-ops/panel', enabled: true } }, false],
+    [{ kind: 'row', pkg: bundleSubject.pkg, row: { rowId: `${ROW_ID}-panel`, moduleName: `${ROW_ID}/panel`, enabled: true } }, false],
     [{ kind: 'bundle', pkg: { ...bundleSubject.pkg, enabled: false } }, false],
-    [{ kind: 'row', pkg: bundleSubject.pkg, row: { rowId: 'dsh-ops', moduleName: 'dsh-ops', enabled: false } }, false],
+    [{ kind: 'row', pkg: bundleSubject.pkg, row: { rowId: ROW_ID, moduleName: ROW_ID, enabled: false } }, false],
     [bundleSubject, true],
-    [{ kind: 'row', pkg: bundleSubject.pkg, row: { rowId: 'dsh-ops', moduleName: 'dsh-ops', enabled: true } }, true],
+    [{ kind: 'row', pkg: bundleSubject.pkg, row: { rowId: ROW_ID, moduleName: ROW_ID, enabled: true } }, true],
   ]
   for (const [subject, rendered] of cases) {
     const view = await mount(DiagnosticsSection, { subject, t, api })
@@ -496,8 +550,12 @@ await test('the companion install previews the resolved version before running',
   const api = defaultApi()
   const plugins = {
     listPlugins: async () => [],
-    inspect: async spec => { calls.push(['inspect', spec]); return { status: 'accepted', version: '2.3.2' } },
-    installBundle: async spec => { calls.push(['install', spec]); return { status: 'completed' } },
+    // inspect is a Remote method: the Host's inspection travels in the value of
+    // the transport envelope, so a bare object would be read as a failed call.
+    inspect: async spec => { calls.push(['inspect', spec]); return { ok: true, value: { status: 'accepted', version: '2.3.2' } } },
+    // installBundle is a Remote method too: only the envelope's value is the
+    // Host's ChangeResult, and a bare object reads as a transport failure.
+    installBundle: async spec => { calls.push(['install', spec]); return { ok: true, value: { application: 'applied' } } },
   }
   const view = await mount(DiagnosticsSection, { subject: bundleSubject, t, api, plugins })
   try {
@@ -507,6 +565,28 @@ await test('the companion install previews the resolved version before running',
     await click(button(view.container, en.execute))
     assert.deepEqual(calls, [['inspect', 'dsh-win-pwsh7'], ['install', 'dsh-win-pwsh7']])
     assert.match(view.container.textContent, new RegExp(en.pwsh7Installed.slice(0, 12)))
+  } finally { await view.close() }
+})
+
+await test('a withdrawn installer namespace closes the companion preview instead of leaving a dead Execute', async () => {
+  const calls = []
+  const plugins = {
+    listPlugins: async () => [],
+    inspect: async spec => { calls.push(['inspect', spec]); return { ok: true, value: { status: 'accepted', version: '2.3.2' } } },
+    installBundle: async spec => { calls.push(['install', spec]); return { ok: true, value: { application: 'applied' } } },
+  }
+  const view = await mount(DiagnosticsSection, { subject: bundleSubject, t, api: defaultApi(), plugins })
+  try {
+    await click(view.container.querySelector(`[aria-label="${en.installPwsh7}"]`))
+    const preview = () => [...view.container.querySelectorAll('[role=region]')]
+      .find(node => node.getAttribute('aria-label') === en.preview)
+    assert.ok(preview(), 'the preview is open while the installer namespace exists')
+    // The host can withdraw the namespace while the page stays mounted. Keeping
+    // the preview would offer an Execute whose action silently does nothing.
+    await view.render({ plugins: undefined })
+    assert.ok(preview() === undefined, 'the withdrawn namespace closes the preview')
+    assert.ok(button(view.container, en.execute) === undefined, 'no dead Execute button remains')
+    assert.deepEqual(calls.filter(([kind]) => kind === 'install'), [], 'nothing is installed without the namespace')
   } finally { await view.close() }
 })
 
@@ -550,6 +630,186 @@ await test('a link the operator turns off is always saved', async () => {
     await click(button(view.container, en.save))
     assert.deepEqual(writes[0], [{ op: 'set', path: ['other', 'pwsh7Link'], value: false }])
   } finally { await view.close() }
+})
+
+await test('installing the companion announces it, so the same page can re-detect', async () => {
+  const { subscribeCompanion } = await import('../lib/client/companion.js')
+  let changes = 0
+  const stop = subscribeCompanion(() => { changes += 1 })
+  const plugins = {
+    listPlugins: async () => [],
+    inspect: async () => ({ status: 'accepted', version: '2.3.2' }),
+    installBundle: async () => ({ ok: true, value: { application: 'applied' } }),
+  }
+  const view = await mount(DiagnosticsSection, { subject: bundleSubject, t, api: defaultApi(), plugins })
+  try {
+    await click(view.container.querySelector(`[aria-label="${en.installPwsh7}"]`))
+    await click(button(view.container, en.execute))
+    assert.equal(changes, 1, 'the status card announces the new plugin to the rest of the page')
+  } finally { stop(); await view.close() }
+})
+
+await test('a detected companion turns the link on and locks the host-shell hide switch in the row form', async () => {
+  const form = { state: ready({}), mutate: async () => true }
+  const view = await mount(RowForm, { form, Switch: TestSwitch, pwsh7Installed: false })
+  try {
+    const link = () => switchIn(group(view.container, en.groupOther), en.featurePwsh7Link)
+    const hidePwsh = () => switchIn(group(view.container, en.groupGlobal), en.swHidePwsh)
+    assert.equal(link().getAttribute('aria-checked'), 'false')
+    assert.equal(hidePwsh().disabled, false)
+    await view.render({ pwsh7Installed: true })
+    assert.equal(link().getAttribute('aria-checked'), 'true', 'detection shows the link on')
+    assert.equal(hidePwsh().disabled, true, 'a linked companion keeps the host shell visible')
+  } finally { await view.close() }
+})
+
+await test('a preset id with whitespace keeps every ARIA id reference resolvable', async () => {
+  const form = { state: ready({ presets: { 'my ptc': { profile: 'ptc' } } }), mutate: async () => true }
+  const view = await mount(RowForm, { form, Switch: TestSwitch })
+  try {
+    await expand(view.container, 'my ptc')
+    const ids = [...view.container.querySelectorAll('[id]')].map(node => node.id)
+    assert.ok(ids.length > 0)
+    for (const id of ids) assert.doesNotMatch(id, /\s/u, `no HTML id may contain whitespace: ${JSON.stringify(id)}`)
+    const refs = []
+    for (const node of view.container.querySelectorAll('[aria-labelledby], [aria-describedby]')) {
+      for (const attribute of ['aria-labelledby', 'aria-describedby']) {
+        const value = node.getAttribute(attribute)
+        if (value !== null) refs.push(...value.split(/\s+/u))
+      }
+    }
+    assert.ok(refs.length > 0, 'the card really uses ARIA id references')
+    for (const ref of refs) assert.ok(document.getElementById(ref), `IDREF resolves: ${JSON.stringify(ref)}`)
+    assert.ok(switchIn(group(view.container, 'my ptc'), en.swFiles).getAttribute('aria-describedby'), 'the PTC-only field still pairs with its hint')
+  } finally { await view.close() }
+})
+
+await test('a failed executor rescan reports its reason in the card instead of staying silent', async () => {
+  const form = { state: ready({ ptc: { bashPath: 'C:/Git/bin/bash.exe' } }), mutate: async () => true }
+  const api = defaultApi()
+  let calls = 0
+  api.snapshot = async () => (++calls === 1 ? ok(snapshot) : { ok: false, error: { message: 'the host refused the rescan' } })
+  const { useRuntime } = await import('../lib/client/runtime.js')
+  // Mirrors row-settings.tsx: the card reads the runtime hook's message.
+  function ExecutorPage() {
+    const runtime = useRuntime(api)
+    return h(RowForm, { view: 'page', t, form, Switch: TestSwitch,
+      executor: { api, snapshot: runtime.snapshot, busy: runtime.busy, message: runtime.message, refresh: () => void runtime.refresh() } })
+  }
+  const view = await mount(ExecutorPage, {})
+  try {
+    assert.ok(button(group(view.container, en.executorTitle), 'C:/Git/bin/bash.exe'), 'the detected candidate is listed first')
+    assert.equal(view.container.textContent.includes('the host refused the rescan'), false)
+    await click(button(group(view.container, en.executorTitle), en.executorScan))
+    await act(async () => { await Promise.resolve() })
+    const card = group(view.container, en.executorTitle)
+    assert.match(card.textContent, /the host refused the rescan/)
+    assert.ok(card.querySelector('[role=status].ops-field-error'), 'the message is announced, not loose text')
+  } finally { await view.close() }
+})
+
+await test('a late preview response cannot replace a newer plan or revive a dismissed plan', async () => {
+  const { useRuntime } = await import('../lib/client/runtime.js')
+  const pending = []
+  const api = defaultApi()
+  api.snapshot = async () => ok(missingSnapshot)
+  api.plan = action => new Promise(resolve => { pending.push({ action, resolve }) })
+  let runtime
+  function PreviewPage() { runtime = useRuntime(api); return h('span', null, runtime.plan?.id ?? 'none') }
+  const view = await mount(PreviewPage, {})
+  try {
+    await act(async () => { await Promise.resolve() })
+    await act(async () => { void runtime.preview('install-bash'); await Promise.resolve() })
+    await act(async () => { void runtime.preview('remove-bash'); await Promise.resolve() })
+    assert.equal(pending.length, 2)
+    await act(async () => {
+      pending[1].resolve(ok({ id: 'B', action: 'remove-bash', available: true, details: [] }))
+      await Promise.resolve(); await Promise.resolve()
+    })
+    assert.equal(runtime.plan?.id, 'B'); assert.equal(runtime.busy, false)
+    await act(async () => {
+      pending[0].resolve(ok({ id: 'A', action: 'install-bash', available: true, details: [] }))
+      await Promise.resolve(); await Promise.resolve()
+    })
+    assert.equal(runtime.plan?.id, 'B', 'a late older preview must not replace the newer plan')
+    assert.equal(runtime.busy, false)
+    await act(async () => { void runtime.preview('install-bash'); await Promise.resolve() })
+    const third = pending[2]
+    await act(async () => { runtime.dismiss(); await Promise.resolve() })
+    assert.equal(runtime.plan, undefined); assert.equal(runtime.busy, false)
+    await act(async () => {
+      third.resolve(ok({ id: 'C', action: 'install-bash', available: true, details: [] }))
+      await Promise.resolve(); await Promise.resolve()
+    })
+    assert.equal(runtime.plan, undefined, 'a dismissed preview must not revive')
+    assert.equal(runtime.busy, false)
+  } finally { await view.close() }
+})
+
+await test('a late path inspection cannot replace a newer result or leak into a later git draft', async () => {
+  const pending = new Map()
+  const api = defaultApi()
+  api.select = ({ path: candidate }) => new Promise(resolve => {
+    const list = pending.get(candidate) ?? []
+    list.push(resolve); pending.set(candidate, list)
+  })
+  const a = 'C:/Git/bin/bash-A.exe', b = 'C:/Git/bin/bash-B.exe'
+  const shell = { ...snapshot, git: [a, b] }
+  const exec = { api, snapshot: shell, busy: false, message: '', refresh() {} }
+  const form = { state: ready({ ptc: { bashPath: 'C:/Git/bin/bash.exe' } }), mutate: async () => true }
+  const view = await mount(RowForm, { form, Switch: TestSwitch, executor: exec })
+  try {
+    const card = () => group(view.container, en.executorTitle)
+    await click(button(card(), a))
+    await click(button(card(), b))
+    const answerFor = (name, restriction) => ok({ source: 'git', file: name, clear: false, engine: 'msys', detail: 'detail', restriction })
+    await act(async () => {
+      pending.get(b)[0](answerFor(b, 'RESTRICT-B'))
+      await Promise.resolve(); await Promise.resolve()
+    })
+    assert.match(card().textContent, /RESTRICT-B/u)
+    await act(async () => {
+      pending.get(a)[0](answerFor(a, 'RESTRICT-A'))
+      await Promise.resolve(); await Promise.resolve()
+    })
+    assert.match(card().textContent, /RESTRICT-B/u)
+    assert.doesNotMatch(card().textContent, /RESTRICT-A/u, 'the late A result must not replace B')
+
+    await click(button(card(), a))
+    const latest = pending.get(a).at(-1)
+    await click(card().querySelectorAll('input[type=radio]')[0])
+    await act(async () => {
+      latest(answerFor(a, 'RESTRICT-HIDDEN'))
+      await Promise.resolve(); await Promise.resolve()
+    })
+    assert.doesNotMatch(view.container.textContent, /RESTRICT-HIDDEN/u, 'an unstable hidden inspection must not write back')
+    await click(card().querySelectorAll('input[type=radio]')[1])
+    assert.doesNotMatch(group(view.container, en.executorTitle).textContent, /RESTRICT-HIDDEN/u,
+      'switching back to git must not reveal the stale hidden result')
+  } finally { await view.close() }
+})
+
+await test('unmounting the status card drops a late install result instead of broadcasting companionChanged', async () => {
+  const { subscribeCompanion } = await import('../lib/client/companion.js')
+  let changes = 0, finish
+  const stop = subscribeCompanion(() => { changes += 1 })
+  const plugins = {
+    listPlugins: async () => [],
+    inspect: async () => ({ status: 'accepted', version: '2.3.2' }),
+    installBundle: () => new Promise(resolve => { finish = resolve }),
+  }
+  const view = await mount(DiagnosticsSection, { subject: bundleSubject, t, api: defaultApi(), plugins })
+  try {
+    await click(view.container.querySelector(`[aria-label="${en.installPwsh7}"]`))
+    await click(button(view.container, en.execute))
+    assert.equal(typeof finish, 'function', 'the install call started')
+    await view.close()
+    await act(async () => {
+      finish({ ok: true, value: { application: 'applied' } })
+      await Promise.resolve(); await Promise.resolve()
+    })
+    assert.equal(changes, 0, 'an unmounted status card must not announce a late install result')
+  } finally { stop() }
 })
 
 dom.window.close()

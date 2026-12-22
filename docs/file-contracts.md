@@ -41,16 +41,16 @@ Directory discovery and no-follow fixtures also run on macOS and Windows.
 
 ## One PTC call: read, derive, edit
 
-Load the required bindings before the execution turn, using [SDK loading](ptc-sdk-loading.md). A successful `ops_load_sdk` receipt with `nextTurn: true` does not make a missing binding callable in that same `run_code`. `OpsSdk` is the complete type catalogue, not a promise that every binding is currently loaded.
+Load the required bindings before the execution turn, using [SDK loading](ptc-sdk-loading.md). A successful `load_sdk` receipt with `nextTurn: true` does not make a missing binding callable in that same `run_code`. `OpsSdk` is the complete type catalogue, not a promise that every binding is currently loaded.
 
 ```ts
-const read = await tools.ops_inspect_local_file({ path: "settings.txt" });
+const read = await tools.inspect_local_file({ path: "settings.txt" });
 if (read.status !== "completed") return read;
 const row = read.data.items?.find(item => item.line === 2);
 if (!read.data.revision || !row?.text || row.truncatedInLine) {
   return { action: "Read the complete intended edit range before choosing text." };
 }
-return await tools.ops_edit_file({
+return await tools.edit_file({
   path: "settings.txt",
   expectedRevision: read.data.revision,
   edits: [{ oldText: row.text, newText: row.text.replace("setting=old", "setting=new") }]
@@ -62,7 +62,7 @@ This passes the exact observed text and revision into CAS. It does not infer mis
 Creation is explicit:
 
 ```ts
-return await tools.ops_write_file({
+return await tools.write_file({
   path: "new.txt", content: "hello\n", expectedRevision: "absent"
 });
 ```

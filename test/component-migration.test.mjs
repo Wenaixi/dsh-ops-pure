@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
-import { assert, test, report, PACKAGE_ROOT, waitFor } from './lib/harness.mjs'
+import { assert, test, report, PACKAGE_NAME, PACKAGE_ROOT, waitFor } from './lib/harness.mjs'
 import { componentProfile } from './lib/component-profile.mjs'
 import { shutdown } from './lib/host.mjs'
 const current = fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'), 'utf8')
@@ -29,7 +29,7 @@ await test('a saved eight-row profile composes the one row and keeps its overrid
   const original = fs.readFileSync(fixture.profile.patchPath, 'utf8')
   const check = (host, expectMerged) => {
     const rows = host.entries()
-    const merged = rows.filter(entry => entry.options.id === 'dsh-ops')
+    const merged = rows.filter(entry => entry.options.id === PACKAGE_NAME)
     assert.equal(merged.length, expectMerged ? 1 : 0, 'the merged row is composed exactly once the bundle ships it')
     // Saved overrides for retired rows are tolerated: they either compose as inert
     // rows or stay unapplied, but they never become fatal and never get rewritten.
@@ -53,7 +53,7 @@ await test('a fresh profile composes the one row with the bundle defaults', asyn
   const fixture = componentProfile('merge-fresh', current)
   const host = await fixture.boot('linux')
   try {
-    assert.deepEqual(host.entries().map(entry => entry.options.id), ['dsh-ops'])
+    assert.deepEqual(host.entries().map(entry => entry.options.id), [PACKAGE_NAME])
     assert.equal(fs.readFileSync(fixture.profile.patchPath, 'utf8'), '[]', 'startup does not write a composed tree')
     const config = host.entries()[0].options.config
     for (const feature of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis', 'discovery']) assert.equal(config[feature].enabled, true, feature)
@@ -74,11 +74,11 @@ await test('the panel feature starts collection only when its own switch and cap
     assert.equal(fs.existsSync(dir), false, 'the feature is off by default')
     // Disabled capture inside an enabled feature stays inert, exactly as the row
     // switch used to; enabling both starts collection.
-    fs.writeFileSync(fixture.profile.patchPath, JSON.stringify([{ id: 'dsh-ops', config: { panel: { enabled: true, capture: false } } }]))
+    fs.writeFileSync(fixture.profile.patchPath, JSON.stringify([{ id: PACKAGE_NAME, config: { panel: { enabled: true, capture: false } } }]))
     await host.refresh(); emit('capture-off')
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(fs.existsSync(dir), false)
-    fs.writeFileSync(fixture.profile.patchPath, JSON.stringify([{ id: 'dsh-ops', config: { panel: { enabled: true, capture: true } } }]))
+    fs.writeFileSync(fixture.profile.patchPath, JSON.stringify([{ id: PACKAGE_NAME, config: { panel: { enabled: true, capture: true } } }]))
     await host.refresh(); emit('capture-on')
     await waitFor(() => fs.existsSync(path.join(dir, 'capture-on.ndjson')))
   } finally { await shutdown(host.ctx); fs.rmSync(cwd, { recursive: true, force: true }) }

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { CLI_NAME } from '../cli-name.js'
 export interface WorkerSelection { binaryPath?: string }
 export interface RuntimeOptions { packageRoot?: string; env?: NodeJS.ProcessEnv; platform?: string; arch?: string }
 export type WorkerResolution = { ok: true; file: string } | { ok: false; reason: string }
@@ -101,7 +102,7 @@ export function resolveWorker(config: WorkerSelection = {}, { packageRoot = PACK
     // from `spawn`, which reads as a sandbox problem rather than a missing `chmod`
     // (report L12).
     if (platform !== 'win32' && (stat.mode & 0o111) === 0) {
-      throw new Error(`Native worker ${file} is not executable (mode ${(stat.mode & 0o7777).toString(8).padStart(4, '0')}). Run chmod +x on it, or re-stage it with npm run build:ptc; dsh-ops never changes permissions on its own.`)
+      throw new Error(`Native worker ${file} is not executable (mode ${(stat.mode & 0o7777).toString(8).padStart(4, '0')}). Run chmod +x on it, or re-stage it with npm run build:ptc; ${CLI_NAME} never changes permissions on its own.`)
     }
     // Verify the packaged candidate against its receipt. Two limits, stated so nobody
     // mistakes this for a trust boundary:
@@ -119,5 +120,5 @@ export function resolveWorker(config: WorkerSelection = {}, { packageRoot = PACK
     }
     return file
   }
-  throw new Error(`Native worker unavailable for ${platform}-${arch}. Tried:\n${skipped.map(entry => `  ${entry}`).join('\n')}\nInstall a runtime-bearing dsh-ops package, or run npm run build:ptc in the source checkout. No ACL repair, shell fallback or automatic download is performed.`)
+  throw new Error(`Native worker unavailable for ${platform}-${arch}. Tried:\n${skipped.map(entry => `  ${entry}`).join('\n')}\nInstall a runtime-bearing ${CLI_NAME} package, or run npm run build:ptc in the source checkout. No ACL repair, shell fallback or automatic download is performed.`)
 }

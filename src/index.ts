@@ -49,9 +49,15 @@ export async function apply(root: Context, rawConfig: unknown): Promise<void> {
   }
   // The retention sweep is process-wide (it scans the temp directory once per start-up and once
   // per shutdown), so its validated budget is installed here instead of inside each consumer.
+  // configureResultCacheGc returns the restore for exactly this installation: the process-wide
+  // slot goes back to the previous live activation's budget (or none), never to a stale count.
   const retention = config.resultCache
-  configureResultCacheGc(retention.enabled ? retention.config : undefined)
-  root.effect(() => () => configureResultCacheGc(undefined), 'dsh-ops: result cache retention')
+  if (retention.enabled) {
+    // Install the budget inside the effect: a fiber that is already unloading
+    // rejects the registration (INACTIVE_EFFECT), and a budget installed before it
+    // would never be restored, leaving the process-wide slot configured forever.
+    root.effect(() => configureResultCacheGc(retention.config), 'dsh-ops: result cache retention')
+  }
   // The ops-ptc preset is a runtime contribution, not a bundle row: registering it
   // through the host registry means disabling this row can never leave a profile's
   // selected preset dangling. It never blocks the rest of apply.
@@ -74,6 +80,9 @@ export async function apply(root: Context, rawConfig: unknown): Promise<void> {
         // diagnosis is generic (visible tools, worker resolution, missing host
         // services) rather than tied to the first-round typed disclosure surface,
         // so the JSON-directory preset reports the same facts as the other rows.
+        // It stays outside the preset `enabled` switch on purpose: it is the
+        // read-only view that explains what the row did or did not publish, and
+        // an operator who just turned the row off is exactly who needs it.
         await mountModeDiagnostics(ctx, mode)
       } })
     }

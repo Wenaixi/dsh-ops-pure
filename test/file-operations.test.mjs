@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { FILE_TOOLS, FILE_MUTATIONS, publicToolName } from '../lib/policy.js'
 import { PARAMETERS, definition, normalizeArguments } from '../lib/file/contract.js'
-import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { assert, test, report, skipCheck, withTempDir } from './lib/harness.mjs'
 import { callTool, callWorker, request, envelopeOf, requireWorker } from './lib/boundary.mjs'
 requireWorker('file-operations')
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -169,7 +169,10 @@ await test('native selector reasons never conflate credential or path restrictio
   })
 })
 await test('Windows protected DACLs survive successful overwrite/edit/replace/copy and move', async () => {
-  if (process.platform !== 'win32') return
+  if (process.platform !== 'win32') {
+    skipCheck('Windows protected DACLs survive successful overwrite/edit/replace/copy and move', 'Windows-only DACL behaviour', ['win32'])
+    return
+  }
   await withTempDir('file-dacl', async root => {
     const source = path.join(root, 'secure'); fs.writeFileSync(source, 'keep')
     const ps = code => {
@@ -205,7 +208,10 @@ await test('Windows protected DACLs survive successful overwrite/edit/replace/co
   })
 })
 await test('Windows inherited and explicit deny ACLs survive writes and copies into a different parent', async () => {
-  if (process.platform !== 'win32') return
+  if (process.platform !== 'win32') {
+    skipCheck('Windows inherited and explicit deny ACLs survive writes and copies into a different parent', 'Windows-only DACL behaviour', ['win32'])
+    return
+  }
   const ps = code => {
     const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from("$ErrorActionPreference='Stop';" + code, 'utf16le').toString('base64')], { encoding: 'utf8', env: { ...process.env, PSModulePath: '' } })
     assert.equal(result.status, 0, result.stderr); return result.stdout.trim()
@@ -250,7 +256,10 @@ await test('Windows inherited and explicit deny ACLs survive writes and copies i
   })
 })
 await test('Windows failed overwrite unlinks restrictive staging through its owned DELETE handle', async () => {
-  if (process.platform !== 'win32') return
+  if (process.platform !== 'win32') {
+    skipCheck('Windows failed overwrite unlinks restrictive staging through its owned DELETE handle', 'Windows-only DACL behaviour', ['win32'])
+    return
+  }
   const ps = code => {
     const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from("$ErrorActionPreference='Stop';" + code, 'utf16le').toString('base64')], { encoding: 'utf8', env: { ...process.env, PSModulePath: '' } })
     assert.equal(result.status, 0, result.stderr); return result.stdout.trim()

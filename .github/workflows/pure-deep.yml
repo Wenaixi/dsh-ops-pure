@@ -73,8 +73,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  node-floor:
-    name: node-floor
+  node-floor-build:
+    name: node-floor-build
     strategy:
       fail-fast: false
       matrix:

@@ -6,8 +6,8 @@
 // and only an account with the admin role can write it. This script makes that single admin action
 // reviewable, repeatable and auditable instead of a series of clicks:
 //
-//   node scripts/apply-ruleset.mjs                 # dry run: show what would change
-//   GH_ADMIN_TOKEN=… node scripts/apply-ruleset.mjs --apply
+//   GH_REPO=Wenaixi/dsh-ops-pure node scripts/apply-ruleset.mjs                 # dry run: show what would change
+//   GH_REPO=Wenaixi/dsh-ops-pure GH_ADMIN_TOKEN=… node scripts/apply-ruleset.mjs --apply
 //
 // The token is read from the environment and is never stored in the repository or in Actions
 // secrets. `--apply` needs a classic token with `admin:repo` (or a fine-grained token with
@@ -22,7 +22,12 @@ import path from 'node:path'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const templatePath = path.join(root, '.github', 'required-ci-ruleset.json')
 const api = process.env.GH_API_URL ?? 'https://api.github.com'
-const repo = process.env.GH_REPO ?? 'T-Auto/dsh-ops'
+// No default repository: the upstream checkout and the pure release line have
+// different owners, and silently administering the wrong one is worse than failing.
+const repo = process.env.GH_REPO
+if (repo === undefined || repo === '') {
+  throw new Error('GH_REPO is required: name the repository that owns the ruleset, e.g. GH_REPO=Wenaixi/dsh-ops-pure')
+}
 const token = process.env.GH_ADMIN_TOKEN ?? process.env.GH_TOKEN
 const apply = process.argv.includes('--apply')
 

@@ -190,9 +190,19 @@ export async function resultStorage(ctx: StorageHost, session: ResultSession, sc
     markCleanupRootLive(root)
   }
   const storage: WorkerStorage = { ...location, authorityId: digest([nonce, policy.mode, policy.workspaceRoot, policy.additionalWritableRoots ?? [], denyRoots, denyNames]), allowedTools: currentTools(ctx, scope, tool) }
-  registerResultCleanup(ctx, session, key, async () => {
-    try { await purge(ctx, session, file, storage, policy) }
-    finally { cache.delete(key); releaseCleanupRootLive(root) }
-  }, root)
+  try {
+    registerResultCleanup(ctx, session, key, async () => {
+      try { await purge(ctx, session, file, storage, policy) }
+      finally { cache.delete(key); releaseCleanupRootLive(root) }
+    }, root, policy.mode)
+  } catch (error) {
+    // The cleanup that would have released this location never registered (a
+    // session closing mid-grant). Drop the orphan now: the cache entry would
+    // otherwise keep the absolute root and its authority digest forever. The
+    // durable ledger record stays, so the directory is still reclaimable.
+    cache.delete(key)
+    if (!known) releaseCleanupRootLive(root)
+    throw error
+  }
   return storage
 }

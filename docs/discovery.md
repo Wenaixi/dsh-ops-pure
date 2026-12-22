@@ -8,7 +8,7 @@ allows all sessions to discover it. PTC provider SDK registration is not yet sup
 
 The merged `dsh-ops` row publishes `discover_tools` for eligible Native consumers. The PTC SDK loader is a separate choice controlled by the PTC and global dynamic switches. Custom presets must explicitly opt in through the integration API or the row's `presets` map.
 
-Describe a capability (`metadata revision hash`) or select an exact public name (`select:ops_stat`).
+Describe a capability (`metadata revision hash`) or select an exact public name (`select:stat`).
 Discovery only chooses tools; it performs no action. Selection stays pending through the current
 round and activates at the owning session's committed `step/end`, for the next provider request.
 Diagnostic assemblies cannot activate it early. The pinned host assembles before `agent/pre-step`;

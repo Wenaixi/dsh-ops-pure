@@ -22,7 +22,7 @@
  *   and its name is derived from the session id so two sessions cannot address each other's.
  *
  * Not asserted, and why: the kernel's own grant (`/tmp` for workspace-write under Landlock) is
- * wider than this fence, so a *confined command* run through `ops_bash` can still reach another
+ * wider than this fence, so a *confined command* run through `bash` can still reach another
  * session's temp files. That is the host sandbox's decision, not this plugin's; what the plugin
  * controls — which paths its own tools endorse — is what is asserted here.
  *
@@ -32,9 +32,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { assert, report, test, withTempDir } from './lib/harness.mjs'
+import { assert, report, skipCheck, test, withTempDir } from './lib/harness.mjs'
 import { callWorker, envelopeOf, request, requireWorker } from './lib/boundary.mjs'
-import { credentialPath, credentialRoots, credentialRefusal, DENY_ENV } from '../lib/credential-policy.js'
+import { credentialPath, credentialRoots, credentialRefusal, DENY_ENV, resolveHome } from '../lib/credential-policy.js'
 import { invoke } from '../lib/file/worker.js'
 import { sessionTempDir, SESSION_TEMP_PREFIX } from '../lib/session-temp.js'
 
@@ -54,8 +54,39 @@ async function withDenyEnv(entries, body) {
 async function withFakeHome(home, body) {
   const previous = process.env.HOME
   process.env.HOME = home
-  try { return await body() } finally { process.env.HOME = previous }
+  try { return await body() } finally {
+    // Assigning `undefined` writes the string "undefined": an unset HOME must
+    // be restored by deleting it, or every later credential root is relative.
+    if (previous === undefined) delete process.env.HOME
+    else process.env.HOME = previous
+  }
 }
+
+await test('withFakeHome restores an unset HOME as unset', async () => {
+  const previous = process.env.HOME
+  delete process.env.HOME
+  try {
+    await withFakeHome('fixture-home', async () => { assert.equal(process.env.HOME, 'fixture-home') })
+    assert.equal(process.env.HOME, undefined, 'an unset HOME must stay unset, not become the string "undefined"')
+  } finally {
+    if (previous !== undefined) process.env.HOME = previous
+  }
+})
+
+await test('win32 resolves the home from USERPROFILE, not an MSYS-style HOME', async () => {
+  const env = { HOME: '/c/Users/Administrator', USERPROFILE: 'C:/Users/Administrator' }
+  assert.equal(resolveHome(env, 'win32'), 'C:/Users/Administrator', 'the native win32 variable wins')
+  assert.equal(resolveHome({ HOME: '/c/Users/Administrator' }, 'win32'), '/c/Users/Administrator', 'HOME stays the fallback')
+  assert.equal(resolveHome(env, 'linux'), '/c/Users/Administrator', 'POSIX keeps HOME first')
+  if (process.platform !== 'win32') {
+    skipCheck('win32 resolves the home from USERPROFILE, not an MSYS-style HOME', 'the native-variable assertions need a Windows host', ['win32'])
+    return
+  }
+  // An MSYS-style HOME would anchor every suffix root to the current drive and turn
+  // the whole group off; the native variable must drive both the verdict and the roots.
+  assert.equal(credentialPath('C:/Users/Administrator/.aws/credentials', { env }).denied, true)
+  assert.ok(credentialRoots({ env }).some(root => root.toLowerCase().endsWith('/.aws')), 'the .aws suffix root must resolve below USERPROFILE')
+})
 
 await test('the policy denies credential directories below the home by whole component', async () => {
   await withTempDir('credential-policy-home', async home => {
@@ -79,7 +110,7 @@ await test('the policy denies credential directories below the home by whole com
 await test('the policy denies a private key or credential store wherever it lives', async () => {
   await withTempDir('credential-policy-names', async workspace => {
     const deny = candidate => credentialPath(candidate, { home: workspace, env: {} })
-    for (const name of ['id_rsa', 'id_ed25519.pub', 'service-account-prod.json', 'app-credentials.yaml', '.env', '.env.local'])
+    for (const name of ['id_rsa', 'id_ed25519.pub', 'service-account-prod.json', 'app-credentials.yaml', 'app-credentials.toml', '.env', '.env.local'])
       assert.equal(deny(path.join(workspace, 'src', name)).denied, true, `${name} must be denied by name`)
     // The name patterns are deliberately over-inclusive around keys: anything that starts with
     // `id_<algo>.` is denied, including a text file beside the key. Over-denial of a key's
@@ -87,6 +118,34 @@ await test('the policy denies a private key or credential store wherever it live
     assert.equal(deny(path.join(workspace, 'src', 'id_rsa.pub.txt')).denied, true)
     for (const name of ['credentials-notes.md', 'environment.ts', 'identity.ts'])
       assert.equal(deny(path.join(workspace, 'src', name)).denied, false, `${name} must not be denied`)
+  })
+})
+
+await test('common secret stores below the home are denied, and their neighbours are not', async () => {
+  await withTempDir('credential-policy-stores', async home => {
+    const deny = candidate => credentialPath(candidate, { home, env: {} })
+    // Locations an operator's machine really uses for credentials. A missing entry
+    // here is a file the model could read: the list is the fence.
+    const stores = [
+      '.gnupg/private-keys-v1.d/key',
+      '.password-store/work/github.gpg',
+      '.config/gh/hosts.yml',
+      '.cargo/credentials.toml',
+      '.cargo/credentials',
+      '.vault-token',
+      '.pgpass',
+      '.local/share/keyrings/login.keyring',
+      '.config/op/config',
+    ]
+    for (const store of stores) assert.equal(deny(path.join(home, store)).denied, true, `${store} must be denied`)
+    // Whole components only: a neighbour whose name merely starts with a store's name
+    // is not that store, or the fence would hide ordinary directories.
+    for (const innocent of ['.config/ghost/notes.txt', '.cargo/config.toml', '.gnupg-notes/readme.txt', '.password-store-notes.md'])
+      assert.equal(deny(path.join(home, innocent)).denied, false, `${innocent} must not be denied`)
+    // The directory-shaped entries are traversal roots too, so a walk skips them by identity.
+    const roots = credentialRoots({ home, env: {} })
+    for (const directory of ['.gnupg', '.password-store', '.config/gh', '.local/share/keyrings', '.config/op'])
+      assert.ok(roots.includes(path.join(home, directory).split(path.sep).join('/')), `${directory} must be a traversal root`)
   })
 })
 
@@ -228,6 +287,61 @@ await test('recursive file requests and batch copies enforce credential policy o
     fs.mkdirSync(path.join(workspace, '.ssh')); fs.writeFileSync(path.join(workspace, '.ssh/config'), 'private')
     assert.equal((await run('batch', { action: 'plan', operations: [{ op: 'copy', path: '.ssh/config', to: 'exposed.txt' }] })).error.code, 'CREDENTIAL_DENIED')
     assert.equal(fs.existsSync(path.join(workspace, 'exposed.txt')), false)
+  })
+})
+
+await test('batch copy and move destinations refuse credential paths while ordinary copies still work', async () => {
+  await withTempDir('credential-batch-target', async workspace => {
+    const home = path.join(workspace, 'home')
+    fs.mkdirSync(path.join(home, '.ssh'), { recursive: true })
+    fs.mkdirSync(path.join(workspace, '.ssh'), { recursive: true })
+    fs.mkdirSync(path.join(workspace, 'safe'), { recursive: true })
+    fs.mkdirSync(path.join(workspace, 'source', '.ssh'), { recursive: true })
+    fs.writeFileSync(path.join(workspace, 'source', '.ssh', 'config'), 'fixture')
+    fs.writeFileSync(path.join(workspace, 'plain.txt'), 'PUBLIC\n')
+    const run = async (action, operations, denyRoots = [path.join(workspace, '.ssh')]) => envelopeOf(await callWorker(JSON.stringify({
+      root: workspace, scope: 'batch-target', tool: 'batch', args: { action, operations },
+      deny_credential_names: true, deny_roots: denyRoots,
+    })), assert)
+    for (const [op, dest] of [['copy', '.ssh/authorized_keys'], ['copy', '.env'], ['move', 'service-account-prod.json'], ['move', 'credentials.toml']]) {
+      for (const action of ['plan', 'run']) {
+        const refused = await run(action, [{ op, path: 'plain.txt', to: dest }])
+        assert.equal(refused.error?.code, 'CREDENTIAL_DENIED', `${action} ${op} -> ${dest}: ${JSON.stringify(refused)}`)
+        assert.equal(fs.existsSync(path.join(workspace, dest)), false, `${action} ${op} -> ${dest} must not create a target`)
+      }
+    }
+    assert.equal(fs.readFileSync(path.join(workspace, 'plain.txt'), 'utf8'), 'PUBLIC\n', 'a refused move must keep its source')
+    await withFakeHome(home, async () => {
+      const copied = await run('run', [{ op: 'copy', path: 'plain.txt', to: 'safe/out.txt' }])
+      assert.equal(copied.status, 'completed', JSON.stringify(copied))
+      assert.equal(fs.readFileSync(path.join(workspace, 'safe', 'out.txt'), 'utf8'), 'PUBLIC\n')
+    })
+    // 目录复制在子节点落盘前也必须经过同一目标授权。
+    const outSsh = path.join(workspace, 'out', '.ssh')
+    const childDenied = await run('run', [{ op: 'copy', path: 'source', to: 'out' }], [outSsh])
+    assert.notEqual(childDenied.status, 'completed', JSON.stringify(childDenied))
+    assert.equal(fs.existsSync(path.join(workspace, 'out', '.ssh')), false, 'credential child must not be created')
+  })
+})
+
+await test('synthetic WSL UNC credential locations are denied while UNC and WSL project paths are allowed', async () => {
+  await withTempDir('credential-unc', async home => {
+    const deny = candidate => credentialPath(candidate, { home, env: {} })
+    for (const target of [
+      '\\\\wsl.localhost\\Temp\\home\\u\\.aws\\credentials',
+      '\\\\wsl$\\Temp\\home\\u\\.ssh\\config',
+      '\\\\wsl.localhost\\Temp\\home\\u\\.npmrc',
+      '\\\\wsl.localhost\\Temp\\home\\u\\.netrc',
+      '\\\\wsl.localhost\\Temp\\home\\u\\.vault-token',
+      '\\\\wsl.localhost\\Temp\\home\\u\\.gnupg\\private-keys-v1.d\\key',
+      '\\\\?\\UNC\\wsl.localhost\\Temp\\root\\.ssh\\config',
+      '\\\\WSL.LOCALHOST\\Temp\\HOME\\U\\.AWS\\CREDENTIALS',
+    ]) assert.equal(deny(target).denied, true, `${target} must be denied`)
+    for (const target of [
+      '\\\\server\\share\\project\\plain.txt',
+      '\\\\wsl.localhost\\Temp\\home\\u\\project\\plain.txt',
+      '\\\\wsl$\\Temp\\home\\u\\project\\.github\\workflows\\ci.yml',
+    ]) assert.equal(deny(target).denied, false, `${target} must stay readable`)
   })
 })
 

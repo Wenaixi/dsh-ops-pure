@@ -190,6 +190,14 @@ pub fn authorize_tree(root: &Dir, path: &str, request: &crate::contract::Request
     )
 }
 
+/// 批量复制/移动的每个落盘目标都复用单文件写入的同一套授权。
+pub fn authorize_destination(request: &crate::contract::Request, relative: &str) -> Result<()> {
+    let display = Path::new(&request.root).join(relative);
+    let raw = display.to_string_lossy();
+    crate::authorize_write(request, raw.as_ref())?;
+    Ok(())
+}
+
 pub fn snapshot(root: &Dir, path: &str, kind: Kind) -> Result<Snapshot> {
     let (dir, name) = parent(root, path)?;
     let mut scan = Scan {
@@ -287,16 +295,18 @@ fn scan_node(dir: &Dir, name: &str, kind: Kind, s: &mut Scan, depth: usize) -> R
 }
 // No overwrites: files use CREATE_NEW; directories are created exclusively.
 // A partial copy is intentionally retained and settled as unknown, never silently retried.
-pub fn copy(root: &Dir, source: &str, dest: &str) -> Result<()> {
+pub fn copy(root: &Dir, source: &str, dest: &str, request: &crate::contract::Request) -> Result<()> {
     let (sd, sn) = parent(root, source)?;
     let (dd, dn) = parent(root, dest)?;
-    copy_node(&sd, &sn, &dd, &dn, 0, &mut 0)
+    copy_node(&sd, &sn, &dd, &dn, dest, request, 0, &mut 0)
 }
 fn copy_node(
     sd: &Dir,
     sn: &str,
     dd: &Dir,
     dn: &str,
+    display: &str,
+    request: &crate::contract::Request,
     depth: usize,
     visited: &mut u64,
 ) -> Result<()> {
@@ -304,6 +314,7 @@ fn copy_node(
     if *visited > MAX_ENTRIES || depth > MAX_DEPTH {
         return Err(Failure::new("OUTPUT_LIMIT", "Depth budget exceeded"));
     }
+    authorize_destination(request, display)?;
     let m = sd.symlink_metadata(sn)?;
     reject_reparse(&m)?;
     if m.is_file() {
@@ -326,7 +337,16 @@ fn copy_node(
                 .file_name()
                 .into_string()
                 .map_err(|_| Failure::new("PATH_RESTRICTED", "Non-UTF8 entry"))?;
-            copy_node(&source, &name, &target, &name, depth + 1, visited)?;
+            copy_node(
+                &source,
+                &name,
+                &target,
+                &name,
+                &format!("{display}/{name}"),
+                request,
+                depth + 1,
+                visited,
+            )?;
         }
     } else {
         return Err(Failure::new("PATH_RESTRICTED", "Unsupported copy source"));

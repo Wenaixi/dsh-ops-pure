@@ -22,20 +22,25 @@ export interface CatalogRefusal { reason: string }
  * Resolve the row's `toolIndexFile` against the DSH home.
  *
  * The same rules the reader applies, checked before a write instead of after: the
- * path is relative, has no empty or `..` segment, and cannot leave the home. A
- * configured value that fails here means the reader would refuse the file too, so
- * writing it would only produce a warning on the next mount.
+ * path is relative, has no `..` segment, and cannot leave the home. Empty and `.`
+ * segments are allowed because `path.resolve` collapses them and the reader
+ * (parsePtcConfig plus loadToolIndex) accepts them too; refusing here what the
+ * reader opens would reject a working configuration. A configured value that
+ * fails here means the reader would refuse the file as well, so writing it could
+ * only produce a warning on the next mount.
  * @param userFile - the configured value.
  * @param home - the DSH home.
  * @returns the resolved target, or the reason it cannot be used.
  */
 export function resolveCatalogTarget(userFile: string | undefined, home: string): CatalogTarget | CatalogRefusal {
   if (userFile === undefined || userFile.trim() === '') return { reason: 'the ops-ptc row has no toolIndexFile configured' }
-  if (path.isAbsolute(userFile) || /^[A-Za-z]:/u.test(userFile)) return { reason: 'toolIndexFile must be relative to the DSH home' }
-  const segments = userFile.split(/[\\/]+/u)
-  if (segments.some(segment => segment === '' || segment === '.' || segment === '..')) {
-    return { reason: 'toolIndexFile must not contain empty, "." or ".." segments' }
+  // path.win32.isAbsolute is checked on every platform: the reader refuses a
+  // backslash-rooted or drive-relative spelling even on POSIX, where it would
+  // otherwise be treated as an ordinary file name.
+  if (path.isAbsolute(userFile) || path.win32.isAbsolute(userFile) || /^[A-Za-z]:/u.test(userFile)) {
+    return { reason: 'toolIndexFile must be relative to the DSH home' }
   }
+  if (userFile.split(/[\\/]+/u).includes('..')) return { reason: 'toolIndexFile must not contain ".." segments' }
   const absolute = path.resolve(home, userFile)
   const root = path.resolve(home)
   if (absolute !== root && !absolute.startsWith(root + path.sep)) return { reason: 'toolIndexFile must stay inside the DSH home' }
@@ -68,24 +73,62 @@ export function catalogDocument(tools: readonly ProposedTool[]): string {
  */
 export function writeCatalogAtomic(absolute: string, text: string, root?: string): void {
   const directory = path.dirname(absolute)
-  fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
-  if (root !== undefined) {
-    const realRoot = fs.realpathSync.native(root)
-    const realDirectory = fs.realpathSync.native(directory)
-    if (realDirectory !== realRoot && !realDirectory.startsWith(realRoot + path.sep)) {
-      throw new Error('the catalog directory resolves outside the DSH home')
-    }
-    try {
-      // A symlink here is replaced by the rename rather than followed, but the reader
-      // refuses a symlinked document, so overwriting one silently would hide the fact
-      // that the operator pointed the row somewhere it will never load.
-      if (!fs.lstatSync(absolute).isFile()) throw new Error('the catalog path exists and is not a regular file')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    }
-  }
   const temporary = absolute + '.' + process.pid + '.' + randomUUID() + '.tmp'
+  const created: string[] = []
   try {
+    if (root === undefined) {
+      fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+    } else {
+      const realRoot = fs.realpathSync.native(root)
+      const inside = (candidate: string): boolean =>
+        candidate === realRoot || candidate.startsWith(realRoot + path.sep)
+      // 先只读找到最深已存在祖先并校验真实路径，确认安全之前不创建任何目录。
+      let ancestor = directory
+      const missing: string[] = []
+      while (true) {
+        try {
+          fs.lstatSync(ancestor)
+          break
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+          const parent = path.dirname(ancestor)
+          if (parent === ancestor) throw error
+          missing.unshift(path.basename(ancestor))
+          ancestor = parent
+        }
+      }
+      let realAncestor: string
+      try {
+        realAncestor = fs.realpathSync.native(ancestor)
+      } catch {
+        throw new Error('the catalog directory resolves outside the DSH home')
+      }
+      if (!inside(realAncestor) || !fs.statSync(ancestor).isDirectory()) {
+        throw new Error('the catalog directory resolves outside the DSH home')
+      }
+      let current = ancestor
+      for (const name of missing) {
+        current = path.join(current, name)
+        fs.mkdirSync(current, { mode: 0o700 })
+        created.push(current)
+        const info = fs.lstatSync(current)
+        const real = fs.realpathSync.native(current)
+        if (!info.isDirectory() || info.isSymbolicLink() || !inside(real)) {
+          throw new Error('the catalog directory resolves outside the DSH home')
+        }
+      }
+      if (!inside(fs.realpathSync.native(directory))) {
+        throw new Error('the catalog directory resolves outside the DSH home')
+      }
+      try {
+        // A symlink here is replaced by the rename rather than followed, but the reader
+        // refuses a symlinked document, so overwriting one silently would hide the fact
+        // that the operator pointed the row somewhere it will never load.
+        if (!fs.lstatSync(absolute).isFile()) throw new Error('the catalog path exists and is not a regular file')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+    }
     fs.writeFileSync(temporary, text, { encoding: 'utf8', mode: 0o600 })
     if (root !== undefined) {
       // Re-check immediately before the rename. Node offers no openat-style write, so a
@@ -102,6 +145,10 @@ export function writeCatalogAtomic(absolute: string, text: string, root?: string
     fs.renameSync(temporary, absolute)
   } catch (error) {
     try { fs.rmSync(temporary, { force: true }) } catch { /* the rename never happened; nothing else to clean */ }
+    // 只回滚本次新建的空目录，既有目录或含并发写入的目录绝不能被递归删除。
+    for (const directory of created.reverse()) {
+      try { fs.rmdirSync(directory) } catch { /* keep non-empty or concurrently claimed directories */ }
+    }
     throw error
   }
 }

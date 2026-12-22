@@ -1,7 +1,7 @@
 # Batch tool calls
 
 Group independent calls in one run_code program and keep dependencies explicit.
-Display only the needed summary using the host runtime’s instructed output API: `inspect(...)`, a returned value, or `console.log(...)`. Never call an output API the host does not provide.
+Display only the needed summary using the host runtime’s instructed output API: `inspect(...)` or a returned value. Never call an output API the host does not provide.
 
 ## Core rules
 
@@ -10,7 +10,7 @@ Display only the needed summary using the host runtime’s instructed output API
 3. **Dependencies, run sequentially**: await the earlier call before using its result.
 4. **Per-call fault tolerance**: check each Outcome status and per-file error; failures
    are values. Catch dispatch exceptions separately so one failure does not abort the rest.
-5. **Expose only what is needed**: use the active runtime’s instructed output API (`inspect(...)`, a returned value, or `console.log(...)`) to show only the summary needed for the next step.
+5. **Expose only what is needed**: use the active runtime’s instructed output API (`inspect(...)` or a returned value) to show only the summary needed for the next step.
 6. **OPS first for file work**: list with glob, search with grep, read with
    read_files or inspect_local_file, edit with edit_file. The shell starts
    processes and reads environment facts; node:fs and node:child_process bypass path

@@ -12,6 +12,7 @@ import { resolveConfig } from '../config.js'
 import { resolveShells } from '../shells.js'
 import { diskStatus, renderDiskStatus } from '../disk/status.js'
 import { readRowConfig } from './report.js'
+import { CLI_NAME } from '../cli-name.js'
 
 /** Inputs of one `disk status` invocation. */
 export interface DiskCommandOptions {
@@ -29,7 +30,7 @@ export interface DiskCommandOptions {
 export function commandDisk(options: DiskCommandOptions = {}): number {
   const action = options.action ?? 'status'
   if (action !== 'status') {
-    console.error('dsh-ops disk: expected the status subcommand; usage: dsh-ops disk status [--json] [--config <file>]')
+    console.error(`${CLI_NAME} disk: expected the status subcommand; usage: ${CLI_NAME} disk status [--json] [--config <file>]`)
     return 2
   }
   let config
@@ -50,7 +51,7 @@ export function commandDisk(options: DiskCommandOptions = {}): number {
     else console.log(renderDiskStatus(report))
     return 0
   } catch (error) {
-    console.error('dsh-ops disk: the status report could not be produced: ' + errorMessage(error))
+    console.error(`${CLI_NAME} disk: the status report could not be produced: ` + errorMessage(error))
     return 1
   }
 }

@@ -6,27 +6,28 @@ These checks separate plugin configuration from host presentation and provider
 transport failures. They do not establish that an unobserved Desktop freeze or
 an old conversation has been repaired.
 
-## DSH 0.3.0-rc.1 compatibility
+## DSH 0.3 compatibility
 
 Compatibility is the whole 0.3.0-line range, not an exact allowlist. `engines.dsh` and the
 legacy DSH peer both declare `>=0.3.0-0 <=0.3.99` (the `-0` lower bound admits the
 0.3.0 prerelease line): every 0.2.x release and preview and every host below
-0.3.0 is refused, and every version above 0.3.99 is refused. The development tree uses
-the 32 `@deepseek-ai/dsh-*` packages at `0.3.0-rc.1` and Cordis `4.2.0` stable;
-the Cordis peer stays `~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2 ||
-4.2.0-alpha.4 || ~4.2.0`.
+0.3.0 is refused, and every version above 0.3.99 is refused. The development tree pins
+the 32 `@deepseek-ai/dsh-*` packages at `0.3.0-rc.4` and Cordis `4.2.1` stable;
+`package.json` is the source of truth for those pins, and this line follows it instead of
+carrying its own rc number. The Cordis peer is `^4.2.0`, the same range the other
+repositories of this workspace declare: the stable 4.x line is admitted, prereleases are not.
 
 An isolated real `0.3.0-rc.1` host (its own `DSH_HOME` and profile; the
-production profile was not read or written) loaded the bundle, put the `ops_*`
+production profile was not read or written) loaded the bundle, put the five OPS
 tools in the model request table, rendered the built settings page from the
-shipped browser record, and executed `ops_inspect_local_file` through the
+shipped browser record, and executed `inspect_local_file` through the
 native worker. A headless Edge session then opened the same built settings page
 inside an isolated rc.1 Web profile: the plugin manager listed the installed
 `dsh-ops` row, the plugin detail page rendered its runtime cards, and the
 settings page showed 12 switches in 9 groups with no console errors. The rc.1
 default headless composition advertises 28 tools; with the unrelated
 `tool-goal` row disabled by an overlay it advertises the 25 tools recorded for
-the alpha.1 smoke, still including five `ops_*` tools. Commands, exit codes and
+the alpha.1 smoke, still including five OPS tools. Commands, exit codes and
 outputs are in
 [the TASK-0134 rc.1 host smoke](<TASK-0134-W-R8-事实底座刷新与rc.1宿主冒烟证据.md>).
 
@@ -145,12 +146,12 @@ services, peer problems and runtime errors keep their own diagnostics. An exempt
 the incompatibility still present, so it may crash the application or corrupt data; grant it for a
 named pair after reviewing the exact version, and revoke it once a compatible release exists.
 
-## A whitelist does not hide `ops_bash` (#380)
+## A whitelist does not hide `bash` (#380)
 
 In the pinned DSH tools API, `tools.restrict()` masks inherited registrations.
 An agent's own registrations are resolved separately. OPS publishes Bash in the
 agent's scope so its definition follows that session's authority and services;
-an inherited-tool whitelist therefore cannot be assumed to remove `ops_bash`.
+an inherited-tool whitelist therefore cannot be assumed to remove `bash`.
 The fact that the same whitelist hides a globally registered file tool does not
 prove it also hides the session's shell. A read-only sandbox is also a filesystem
 permission mode, not a promise that every command tool is absent.
@@ -200,14 +201,14 @@ that evidence; changing OPS tool names or editing historical message roles is
 not a plugin-side serializer fix. [Issue #367](https://github.com/T-Auto/dsh-ops/issues/367)
 tracks the reported trigger.
 
-## `ops_discover_tools` is missing (#346)
+## `discover_tools` is missing (#346)
 
 First inspect the profile actually used by the application, using its own CLI.
 Desktop uses its bundled CLI; the ordinary CLI does not manage the reserved
 Desktop profile. For a non-Desktop test profile:
 
 ```console
-dsh plugin --profile ops-test add dsh-ops@latest
+dsh plugin --profile ops-test add @wenaixi/dsh-ops-pure@latest
 dsh --profile ops-test --dump-config
 dsh --profile ops-test --dump-config-schema
 ```
@@ -219,12 +220,12 @@ matching preset dynamic switches on (or an explicit integration with discovery e
 saved custom `presets`, overrides and duplicate bindings before adding another row. A stale profile missing discovery is a different
 case from an enabled row whose publication stalls.
 
-Presentation matters: ordinary Native scopes use `ops_discover_tools`; PTC scopes
+Presentation matters: ordinary Native scopes use `discover_tools`; PTC scopes
 use the PTC SDK loader under the host's `run_code` presentation. Check the scoped
 assembled tools and presentation, not just a global registry or a prompt section
 name. An empty discovery section alone does not identify the cause.
 
-The 0.5.9 adapter targets the whole 0.3.0-line range `>=0.3.0-0 <=0.3.99`; all hosts below 0.3.0 and all versions above 0.3.99 are not declared supported. The development dependency tree is `0.3.0-rc.1` with Cordis `4.2.0` stable. Host imports remain centralized in `src/adapter/dsh`, with type-only declarations and lazy runtime loading. The 0.3 host owns executor selection and captures a `ResolvedToolSet` before prompt assembly and pre-step. Stable conditional registrations expose committed discovery/PTC selection on the next step; prompt callbacks never publish tools. Request guidance reads the captured set, replacement fallbacks share step-time admission, and registry diagnostics use public `definitions()` without schema cloning. A missing live working-directory service is an infrastructure error, not permission to use the original session header as an execution directory. Runtime evidence must name the tested dependency graph and actual checks; version strings alone do not establish compatibility.
+The OPS adapter targets the whole 0.3.0-line range `>=0.3.0-0 <=0.3.99`; all hosts below 0.3.0 and all versions above 0.3.99 are not declared supported. The development dependency tree is `0.3.0-rc.4` with Cordis `4.2.1` stable, exactly as pinned in `package.json`. Host imports remain centralized in `src/adapter/dsh`, with type-only declarations and lazy runtime loading. The 0.3 host owns executor selection and captures a `ResolvedToolSet` before prompt assembly and pre-step. Stable conditional registrations expose committed discovery/PTC selection on the next step; prompt callbacks never publish tools. Request guidance reads the captured set, replacement fallbacks share step-time admission, and registry diagnostics use public `definitions()` without schema cloning. A missing live working-directory service is an infrastructure error, not permission to use the original session header as an execution directory. Runtime evidence must name the tested dependency graph and actual checks; version strings alone do not establish compatibility.
 
 The original #346 report also describes an enabled row and a stalled publication
 chain. The profile checks above do not prove that failure fixed. If the row is

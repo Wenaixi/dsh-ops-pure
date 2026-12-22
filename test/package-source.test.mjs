@@ -14,6 +14,9 @@ await test('npm pack includes compiled host code and native sources, never host 
     signal: result.signal, error: result.error && { code: result.error.code, message: result.error.message },
     stderr: result.stderr, stdoutTail: result.stdout?.slice(-2000) }, null, 2))
   const manifest = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
+  // The checkout is never the artifact npm publishes: publish-dir.js strips this flag from the
+  // directory it packs. Losing it here would let an accidental `npm publish` from the root through.
+  assert.equal(manifest.private, true, 'the checkout root must stay private')
   const entry = parseNpmPackReport(result.stdout, 'source-closure dry run', manifest)
   // Replay the actual report through both npm envelopes, including lifecycle log noise.
   for (const shape of [[entry], { [manifest.name]: entry }]) {
@@ -36,7 +39,7 @@ await test('npm pack includes compiled host code and native sources, never host 
     'lib/settings/merged.js', 'lib/settings/schema.js', 'lib/settings/runtime-host.js',
     'lib/modes/plan.js', 'lib/modes/apply.js', 'lib/modes/detect.js', 'lib/publication/replacements.js',
     'lib/publication/native.js', 'lib/file/native/render.js', 'lib/ptc/projection/schema.js',
-    'native/Cargo.toml', 'native/Cargo.lock', 'native/src/lib.rs',
+    'native/Cargo.toml', 'native/Cargo.lock', 'native/rust-toolchain.toml', 'native/src/lib.rs',
     'native/windows-metadata/Cargo.toml', 'native/windows-metadata/src/lib.rs',
     'native/darwin-metadata/Cargo.toml', 'native/darwin-metadata/src/lib.rs',
     'native/crates/ops-documents/Cargo.toml', 'native/crates/ops-documents/src/lib.rs',

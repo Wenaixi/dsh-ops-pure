@@ -297,7 +297,7 @@ jobs:
     # packs, uploads the artifact, and stops here — no write permission is ever
     # granted and no Release is touched. A tag, pushed or selected when dispatching,
     # publishes.
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && github.repository != 'Wenaixi/dsh-ops-pure'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -333,22 +333,23 @@ jobs:
           for asset in "${assets[@]}"; do
             [ -f "$asset" ] || { echo "missing release asset: $asset" >&2; exit 1; }
           done
+          node scripts/publish-release-guard.mjs dist dist-release
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            published=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq '.assets[].name')
-            missing=()
-            for asset in "${assets[@]}"; do
-              name=$(basename "$asset")
-              if printf '%s\n' "$published" | grep -Fxq "$name"; then
-                echo "already published, kept as-is: $name"
-              else
-                missing+=("$asset")
-              fi
-            done
-            if [ ${#missing[@]} -gt 0 ]; then
-              echo "uploading missing assets: ${missing[*]}"
-              gh release upload "$GITHUB_REF_NAME" "${missing[@]}"
+            existing=$(mktemp -d)
+            gh release download "$GITHUB_REF_NAME" --dir "$existing"
+            missing=$(node scripts/publish-release-guard.mjs release dist-release "$existing")
+            rm -rf "$existing"
+            missing_files=()
+            if [ -n "$missing" ]; then
+              while IFS= read -r name; do
+                [ -n "$name" ] && missing_files+=("dist-release/$name")
+              done <<< "$missing"
+            fi
+            if [ ${#missing_files[@]} -gt 0 ]; then
+              echo "uploading verified missing assets: ${missing_files[*]}"
+              gh release upload "$GITHUB_REF_NAME" "${missing_files[@]}"
             else
-              echo "release already carries every asset; nothing to upload"
+              echo "release already carries every asset with matching bytes; nothing to upload"
             fi
           else
             notes="docs/release-notes/${GITHUB_REF_NAME}.md"

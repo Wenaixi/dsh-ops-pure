@@ -11,6 +11,8 @@
 import { Context } from '@deepseek-ai/cordis'
 import { assert, test, report } from './lib/harness.mjs'
 import { apply } from '../lib/components/download-guard/index.js'
+import { resolveConfig } from '../lib/config.js'
+import { resolveIntegrationConfig } from '../lib/consumer/options.js'
 
 const TEMPLATE = 'aria2c -x16 -s16 -o {file} {url}'
 const CMD = 'curl -o out.iso https://example.test/a.iso'
@@ -34,14 +36,14 @@ await test('an unconfigured row registers no refusing behaviour', async () => {
   // Every download shape must pass straight through: an install that never set
   // a template has not opted into a download policy.
   for (const command of [CMD, 'wget https://example.test/a.iso', 'curl -o x https://example.test/x']) {
-    const decision = await call('ops_bash', { command })
+    const decision = await call('bash', { command })
     assert.equal(decision.kind, 'allow', `unconfigured row must allow ${JSON.stringify(command)}`)
   }
 })
 
 await test('a configured row refuses a download and names the forwarder', async () => {
   const call = await mount({ downloadGuard: { template: TEMPLATE } })
-  const decision = await call('ops_bash', { command: CMD })
+  const decision = await call('bash', { command: CMD })
   assert.equal(decision.kind, 'deny')
   assert.ok(decision.reason.includes('aria2c -x16 -s16 -o out.iso https://example.test/a.iso'),
     'the refusal must carry a runnable command')
@@ -58,14 +60,14 @@ await test('an ordinary command is allowed even when configured', async () => {
     'node download.cjs --help',
     'grep -rn wget docs/',
   ]) {
-    const decision = await call('ops_bash', { command })
+    const decision = await call('bash', { command })
     assert.equal(decision.kind, 'allow', `must allow ${JSON.stringify(command)}`)
   }
 })
 
 await test('a non-shell tool is never inspected', async () => {
   const call = await mount({ downloadGuard: { template: TEMPLATE } })
-  const decision = await call('ops_read_files', { command: CMD })
+  const decision = await call('read_files', { command: CMD })
   assert.equal(decision.kind, 'allow', 'file tools carry no shell command')
 })
 
@@ -73,14 +75,14 @@ await test('script_path is not guessed at', async () => {
   const call = await mount({ downloadGuard: { template: TEMPLATE } })
   // The file's contents are not in this call; treating the path as a command
   // would be a false positive.
-  const decision = await call('ops_bash', { script_path: 'scripts/fetch.sh' })
+  const decision = await call('bash', { script_path: 'scripts/fetch.sh' })
   assert.equal(decision.kind, 'allow')
 })
 
 await test('a malformed call cannot turn a refusal into a crash', async () => {
   const call = await mount({ downloadGuard: { template: TEMPLATE } })
   for (const args of [undefined, null, {}, { command: 42 }, { command: '' }]) {
-    const decision = await call('ops_bash', args)
+    const decision = await call('bash', args)
     assert.equal(decision.kind, 'allow', `must not refuse ${JSON.stringify(args)}`)
   }
 })
@@ -92,6 +94,23 @@ await test('a template without {url} is rejected at load time', async () => {
     /must contain \{url\}/,
     'a template that cannot name the URL would produce an unactionable refusal',
   )
+})
+
+await test('downloadGuard is a row section, not a preset option', () => {
+  // The row section is where download-guard.md configures it, and it resolves.
+  assert.equal(resolveConfig({ downloadGuard: { template: 'aria2c {url}' } }).downloadGuard.template, 'aria2c {url}')
+  // The preset example the configuration reference documents still resolves...
+  const documented = {
+    preset: 'acme-chat', enabled: true, files: true, residentTools: true,
+    residentNames: ['read_files', 'stat'], shell: false, hidePwsh: false, discovery: true,
+    allowedTools: ['diff', 'grep'], alwaysLoaded: ['diff'], replaceOfficial: false,
+    promptPolicy: true, extraGuidance: 'Use bounded repository inspection.',
+    externalTools: ['acme_lookup'], externalAlwaysLoaded: [], externalDisabled: [],
+  }
+  assert.equal(resolveIntegrationConfig(documented).preset, 'acme-chat')
+  // ...while the old table entry, downloadGuard inside the preset, is rejected as a whole.
+  assert.throws(() => resolveIntegrationConfig({ ...documented, downloadGuard: { template: 'aria2c {url}' } }),
+    /unknown integration key: downloadGuard/)
 })
 
 await report('download-guard row')

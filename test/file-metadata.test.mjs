@@ -1,7 +1,7 @@
 /**
  * A replacement keeps the file's metadata (report L1 / L9).
  *
- * `ops_replace` publishes by writing a new inode and renaming it over the target.
+ * `replace` publishes by writing a new inode and renaming it over the target.
  * A new inode is created with the caller's umask and its own security state, so
  * everything the old inode carried had to be reapplied deliberately — and nothing
  * was. A `0600` `.env` came back `0664`, a `0755` script lost its execute bit, and
@@ -46,7 +46,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { assert, report, test, withTempDir } from './lib/harness.mjs'
+import { assert, report, skipCheck, test, withTempDir } from './lib/harness.mjs'
 import { callTool, envelopeOf, requireWorker } from './lib/boundary.mjs'
 
 requireWorker('file-metadata')
@@ -148,7 +148,7 @@ if (process.platform === 'win32') {
         const afterStat = await statOf(a)
         revision = afterStat.revision
         assert.ok(fs.statSync(a).mtimeMs > beforeMs, `${tool} must advance mtimeMs`)
-        assert.ok(afterStat.modifiedMs > beforeStatMs, `${tool} must advance ops_stat.modifiedMs`)
+        assert.ok(afterStat.modifiedMs > beforeStatMs, `${tool} must advance stat.modifiedMs`)
         assert.deepEqual(await globNames(), ['a.txt', 'b.txt'], `${tool} must rank modified a.txt ahead of older b.txt`)
       }
 
@@ -298,9 +298,9 @@ await test('a POSIX ACL comes back entry for entry', async () => {
   await withTempDir('file-metadata-acl', async workspace => {
     const target = seed(path.join(workspace, 'acl.txt'), 0o640)
     if (!SETFACL) {
-      // Not installed here; the mode and xattr cases still run. Stated rather than
-      // skipped silently so a Linux host without acl tools is not mistaken for a pass.
-      assert.ok(true, 'setfacl/getfacl are not installed, so the ACL case cannot be exercised on this host')
+      // Not installed here; the mode and xattr cases still run. Recorded as a
+      // skip, not a pass: a Linux host without acl tools did not verify this.
+      skipCheck('POSIX ACL restore', 'setfacl/getfacl are not installed')
       return
     }
     execFileSync('setfacl', ['-m', 'u:65534:r--', target])
@@ -326,7 +326,7 @@ await test('user extended attributes come back with their values', async () => {
       return
     }
     if (!PYTHON) {
-      assert.ok(true, 'python3 is not installed, so the xattr case cannot be exercised on this host')
+      skipCheck('user xattr restore', 'python3 is not installed')
       return
     }
     const target = seed(path.join(workspace, 'attrs.txt'), 0o644)
@@ -375,7 +375,10 @@ await test('full overwrite, precise edit and copy retain private mode and user a
 })
 
 await test('Darwin extended ACL copy and replace fail closed before creating siblings', async () => {
-  if (process.platform !== 'darwin') return
+  if (process.platform !== 'darwin') {
+    skipCheck('Darwin extended ACL copy and replace fail closed before creating siblings', 'Darwin ACL only', ['darwin'])
+    return
+  }
   await withTempDir('file-metadata-darwin-acl', async workspace => {
     const source = seed(path.join(workspace, 'source'), 0o600)
     execFileSync('/bin/chmod', ['+a', 'everyone deny delete', source])

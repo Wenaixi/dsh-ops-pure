@@ -36,7 +36,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { assert, report, test, withTempDir } from './lib/harness.mjs'
+import { assert, report, skipCheck, test, withTempDir } from './lib/harness.mjs'
 import { callTool, envelopeOf, requireWorker } from './lib/boundary.mjs'
 
 requireWorker('linux-paths')
@@ -162,7 +162,10 @@ await test('hidden entries and .git are skipped by traversal but readable by exa
 
 await test('a symlink is refused even when it stays inside the root', async () => {
   await withTempDir('linux-paths-links', async workspace => {
-    if (!POSIX) return
+    if (!POSIX) {
+      skipCheck('a symlink is refused even when it stays inside the root', 'POSIX symlinks are unavailable on Windows', ['linux', 'darwin'])
+      return
+    }
     const { at, write } = fixture(workspace)
     const real = write('real.txt', 'real\n')
     const outside = fs.mkdtempSync(path.join(workspace, '..', 'boundary-outside-'))
@@ -192,7 +195,10 @@ await test('a symlink is refused even when it stays inside the root', async () =
 })
 
 await test('a basename at the POSIX 255-byte limit is readable; a longer one is a structured error', async () => {
-  if (!POSIX) return
+  if (!POSIX) {
+    skipCheck('a basename at the POSIX 255-byte limit is readable; a longer one is a structured error', 'POSIX name limits are unavailable on Windows', ['linux', 'darwin'])
+    return
+  }
   await withTempDir('linux-paths-basename', async workspace => {
     const { at, write } = fixture(workspace)
     const name = `${'a'.repeat(251)}.txt`
@@ -235,7 +241,10 @@ await test('a directory, a missing file and a NUL path each get a structured ref
 })
 
 await test('a non-UTF-8 filename survives without a protocol failure', async () => {
-  if (process.platform !== 'linux') return // APFS rejects invalid UTF-8 names before they reach the worker.
+  if (process.platform !== 'linux') { // APFS rejects invalid UTF-8 names before they reach the worker.
+    skipCheck('a non-UTF-8 filename survives without a protocol failure', 'only Linux filesystems accept a non-UTF-8 file name', ['linux'])
+    return
+  }
   await withTempDir('linux-paths-bytes', async workspace => {
     const raw = Buffer.concat([Buffer.from(`${workspace}/`), Buffer.from([0x62, 0x61, 0x64, 0xff, 0xfe, 0x2e, 0x74, 0x78, 0x74])])
     let created = true

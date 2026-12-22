@@ -80,7 +80,7 @@ await test('an unselected shared-file pool API answers with the loader path, not
     const result = await dispatch(ctx, row, agent, 'grep')
     assert.equal(result.error?.code, 'SDK_NOT_LOADED')
     assert.match(result.error.message, /grep/)
-    assert.match(result.error.nextAction ?? '', /ops_load_sdk/)
+    assert.match(result.error.nextAction ?? '', /load_sdk/)
     assert.match(result.error.nextAction ?? '', /next model step/)
   } finally { await shutdown(ctx) }
 })
@@ -95,7 +95,7 @@ await test('an unselected PTC-only pool API answers with the same loader path', 
     const result = await dispatch(ctx, row, agent, 'batch')
     assert.equal(result.error?.code, 'SDK_NOT_LOADED')
     assert.match(result.error.message, /batch/)
-    assert.match(result.error.nextAction ?? '', /ops_load_sdk/)
+    assert.match(result.error.nextAction ?? '', /load_sdk/)
   } finally { await shutdown(ctx) }
 })
 

@@ -5,9 +5,10 @@ import { DISCOVERABLE_TOOLS } from '../lib/discovery/config.js'
 import { parseRequest, search } from '../lib/discovery/search.js'
 import { DISCOVERY_PARAMETERS, DISCOVERY_DESCRIPTION } from '../lib/capabilities/discovery.js'
 import { publicToolName } from '../lib/policy.js'
-import { assert, test, report, withTempDir, waitFor } from './lib/harness.mjs'
+import { assert, test, report, withTempDir, waitFor, workerOrSkip } from './lib/harness.mjs'
 import { NativeFileTools } from '../lib/file/runtime.js'
 import { discoveryMountChecks } from './lib/discovery.mjs'
+workerOrSkip('discovery')
 
 await test('discovery config validates its own keys and copies bounded operator selections', () => {
   const config = resolveDiscoveryConfig()
@@ -25,9 +26,9 @@ await test('discovery config validates its own keys and copies bounded operator 
 await test('discovery arguments enforce max_results 1-5 and reject hidden action payloads', () => {
   for (const max_results of [1, 2, 3, 4, 5]) assert.deepEqual(parseRequest({ query: 'STAT', max_results }), { query: 'stat', maxResults: max_results })
   for (const raw of [null, {}, { query: '' }, { query: 'a'.repeat(513) }, { query: 'stat', path: 'file' }, ...[0, 6, 1.5, null, '3'].map(max_results => ({ query: 'stat', max_results }))]) assert.equal(typeof parseRequest(raw), 'string')
-  assert.deepEqual(search('select:ops_stat', DISCOVERABLE_TOOLS, 5), ['stat'])
+  assert.deepEqual(search('select:stat', DISCOVERABLE_TOOLS, 5), ['stat'])
   assert.deepEqual(search('metadata revision hash', DISCOVERABLE_TOOLS, 1), ['stat'])
-  assert.deepEqual(search('select:ops_read_pdf', DISCOVERABLE_TOOLS, 5), ['read_pdf'])
+  assert.deepEqual(search('select:read_pdf', DISCOVERABLE_TOOLS, 5), ['read_pdf'])
 })
 await test('every built-in is discoverable by its name keyword and exact selection without a prompt directory', () => {
   for (const raw of DISCOVERABLE_TOOLS) {

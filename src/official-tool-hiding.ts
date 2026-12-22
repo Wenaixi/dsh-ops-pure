@@ -172,10 +172,6 @@ export function apply(root: Context, raw?: unknown): void {
                 continue
               }
             }
-            // A host missing a required reader cannot verify readiness at all: report the
-      // API diagnostic first so the legacy reader's absence keeps its infrastructure
-      // meaning instead of surfacing as an unrelated blocked message.
-      if (apiError.length) return { deny: [], failure: blocked(`missing host API: ${apiError.join(', ')}`) }
       const masks = maskable(agent)
             const leaked = visibleNames(tools, agent).filter(name => masks.has(name))
             if (leaked.length) throw new Error(`host scoped restriction cannot hide own-scope tools: ${leaked.join(', ')}`)

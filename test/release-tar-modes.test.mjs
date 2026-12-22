@@ -5,7 +5,7 @@ import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { tar, UNIX_WORKERS, fixUnixWorkerModes, checkUnixWorkerModes } from '../scripts/lib/build/tar-modes.js'
 import { packDirectory, writeReleaseRecords } from '../scripts/lib/build/pack.js'
 import { bundledNpmCli, sha256File } from '../scripts/lib/build/util.js'
-import { stepCheck } from '../scripts/lib/build/check.js'
+import { stepCheck, flatTarball } from '../scripts/lib/build/check.js'
 import { copyFixtureModules, stageFixtureNiubash } from './lib/niubash-distribution-fixture.mjs'
 import { NIUBASH_PACKAGE_PATH } from '../lib/cli/niubash-payload.js'
 import { pathToFileURL } from 'node:url'
@@ -58,7 +58,31 @@ await test('0644 input becomes 0755 only for three Unix workers; every other tar
     const fixed = fs.readFileSync(file)
     await fixUnixWorkerModes(file)
     assert.deepEqual(fs.readFileSync(file), fixed, 'repair must be idempotent')
+    // Put one worker back to 0644 with a valid header checksum: the gate must go red again,
+    // otherwise "0755 verified" would only mean the mode field was never inspected.
+    const corrupted = gunzipSync(fs.readFileSync(file))
+    corrupted.write('0000644\0', 100, 8, 'ascii')
+    corrupted.fill(32, 148, 156)
+    const checksum = corrupted.subarray(0, 512).reduce((sum, byte) => sum + byte, 0)
+    corrupted.write(checksum.toString(8).padStart(6, '0') + '\0 ', 148, 8, 'ascii')
+    fs.writeFileSync(file, gzipSync(corrupted))
+    await assert.rejects(checkUnixWorkerModes(file), /0755/u)
   }))
+
+await test('pack-variant repairs and verifies the variant tarball before printing it', () => {
+  const source = fs.readFileSync(new URL('../scripts/pack-variant.mjs', import.meta.url), 'utf8')
+  const packAt = source.indexOf("['pack', '--ignore-scripts'")
+  const fixAt = source.indexOf('await fixUnixWorkerModes(tarball)')
+  const checkAt = source.indexOf('await checkUnixWorkerModes(tarball)')
+  const printAt = source.lastIndexOf('console.log(tarball)')
+  assert.ok(packAt >= 0, 'pack-variant no longer runs npm pack')
+  assert.ok(fixAt > packAt, 'the packed variant is not repaired by fixUnixWorkerModes')
+  assert.ok(checkAt > fixAt, 'the repaired variant is not verified by checkUnixWorkerModes')
+  assert.ok(printAt > checkAt, 'the tarball path is printed before its modes are verified')
+  for (const platform of ['linux-x64', 'darwin-arm64', 'darwin-x64']) {
+    assert.ok(source.includes(`'${platform}'`), `the repair no longer requires the ${platform} runtime`)
+  }
+})
 
 await test('reject missing targets, duplicates, unknown runtime, traversal, links and corrupt archives without replacing input', () =>
   withTempDir('tar-invalid', async root => {
@@ -85,7 +109,7 @@ await test('actual npm pack hashes, provenance and SHA256SUMS describe repaired 
     const dist = path.join(root, 'dist')
     fs.mkdirSync(stage)
     fs.mkdirSync(dist)
-    fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({name:'dsh-ops',version:'0.0.0',type:'module',files:['runtime','lib']}))
+    fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({name:JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url))).name,version:'0.0.0',type:'module',files:['runtime','lib']}))
     stageFixtureNiubash(path.join(stage, NIUBASH_PACKAGE_PATH))
     copyFixtureModules(stage)
     for (const name of names.slice(0, 4)) {
@@ -122,7 +146,7 @@ await test('actual npm pack hashes, provenance and SHA256SUMS describe repaired 
 await test('release check rejects 0644 even when SHA256SUMS matches the bad artifact', () =>
   withTempDir('tar-gate', async dist => {
     const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url)))
-    const name = manifest.name + '-' + manifest.version + '.tgz'
+    const name = flatTarball(manifest.name, manifest.version)
     const file = path.join(dist, name)
     archive(file)
     fs.writeFileSync(path.join(dist, 'SHA256SUMS'), await sha256File(file) + '  ' + name + '\n')
@@ -132,6 +156,10 @@ await test('release check rejects 0644 even when SHA256SUMS matches the bad arti
     try {
       assert.ok(await stepCheck({dist,packages:[]}) > 0)
     } finally { console.log = log }
+    // A scoped package is packed under its flattened name; deriving anything else makes the
+    // check report the artifact it just verified as missing and as an unlisted checksum.
+    assert.ok(!output.some(line => line.includes('is not packed')), output.join('\n'))
+    assert.ok(!output.some(line => line.includes('which this release does not produce')), output.join('\n'))
     assert.ok(output.some(line => line.includes('MISSING modes') && line.includes('0755')), output.join('\n'))
   }))
 

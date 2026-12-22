@@ -15,6 +15,7 @@
 import path from 'node:path'
 import { ConfigError } from '../config-error.js'
 import type { MeasureTarget } from './measure.js'
+import { CLI_NAME } from '../cli-name.js'
 
 /** What the resource is, in the retention vocabulary of issue #723. */
 export type DiskCategory = 'renewable' | 'diagnostic' | 'user-artifact' | 'host-owned'
@@ -231,7 +232,6 @@ export const RESOURCES: readonly ResourceSpec[] = Object.freeze([
       const insideHome = relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
       if (insideHome) return []
       return [{ path: path.join(ctx.workspace, '.dsh-ops', 'panel'), boundary: ctx.workspace }]
-      return []
     },
   },
   {
@@ -248,7 +248,7 @@ export const RESOURCES: readonly ResourceSpec[] = Object.freeze([
   },
   {
     id: 'R8', name: 'bash-ipc-generations', category: 'renewable', owner: 'dsh-ops',
-    action: 'explicit-command', cleanupEntry: 'dsh-ops bash-runtime clean-cache --yes --all-hosts-stopped',
+    action: 'explicit-command', cleanupEntry: `${CLI_NAME} bash-runtime clean-cache --yes --all-hosts-stopped`,
     description: 'Private confined-Bash runtime generations under the DSH home.',
     blocked: {
       reason: 'current-generation-unknown',
@@ -261,11 +261,11 @@ export const RESOURCES: readonly ResourceSpec[] = Object.freeze([
   },
   {
     id: 'R9', name: 'installed-shells', category: 'renewable', owner: 'dsh-ops',
-    action: 'explicit-command', cleanupEntry: 'dsh-ops bash-runtime remove --yes',
+    action: 'explicit-command', cleanupEntry: `${CLI_NAME} bash-runtime remove --yes`,
     description: 'Receipt-owned shell payloads provisioned under the DSH home.',
     blocked: {
       reason: 'explicit-operator-command',
-      evidence: 'remove only the receipt-owned copies listed by dsh-ops bash-runtime remove --dry-run',
+      evidence: `remove only the receipt-owned copies listed by ${CLI_NAME} bash-runtime remove --dry-run`,
     },
     resolve: (ctx: DiskContext) => {
       const managed = path.join(ctx.home, 'dsh-ops')
@@ -311,7 +311,7 @@ export const RESOURCES: readonly ResourceSpec[] = Object.freeze([
   {
     id: 'R12', name: 'review-probe-scratch', category: 'renewable', owner: 'dsh-ops',
     action: 'report-only', cleanupEntry: null,
-    description: 'Isolated merge-probe repositories of dsh-ops review snapshot.',
+    description: `Isolated merge-probe repositories of ${CLI_NAME} review snapshot.`,
     blocked: {
       reason: 'owner-process-unknown',
       evidence: 'the probe removes its scratch in finally; a crash leaves no ownership receipt',

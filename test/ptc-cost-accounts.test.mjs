@@ -45,7 +45,7 @@ const HOST_PLUGINS = [[FsTools, {}], [SearchTools, { sampleOverCapGlobResults: f
 /** The official names the shipped row replaces; the ledger compares SDK names against them. */
 const OFFICIAL = ['read', 'glob', 'grep']
 /** A thin single-dispatch program with no plan line: it earns one plan notice. */
-const THIN_PROGRAM = "const row = await tools.ops_inspect_local_file({ path: 'ledger-note' })\ninspect(row)"
+const THIN_PROGRAM = "const row = await tools.inspect_local_file({ path: 'ledger-note' })\ninspect(row)"
 /**
  * The surface the notice texts are rendered against when history is classified.
  * Only the bypass wording reads it; the plan and shape notices ignore it, so the same
@@ -54,7 +54,7 @@ const THIN_PROGRAM = "const row = await tools.ops_inspect_local_file({ path: 'le
 const NOTICE_SURFACE = { loader: true, resident: [], loadable: [] }
 /** A compliant load step: plan line plus one batched dispatch; it earns no notice. */
 const LOAD_PROGRAM = '// plan: load the on-demand search APIs\n'
-  + "const [loaded] = await Promise.all([tools.ops_load_sdk({ tools: ['glob', 'grep', 'read_files'] })])\n"
+  + "const [loaded] = await Promise.all([tools.load_sdk({ tools: ['glob', 'grep', 'read_files'] })])\n"
   + 'inspect({ loaded })'
 const LEDGER_NOTE = 'ledger-note'
 
@@ -256,8 +256,8 @@ await test('the four accounts of one PTC group: system, its SDK subset, the wire
   // open; the #978 contrast numbers were taken at its head, not here). The
   // ledger records both name lists, and the assertion pins the current baseline:
   // when #961 lands, this turns red on purpose and the accounts must be re-run.
-  for (const name of ['ops_inspect_local_file', 'ops_load_sdk']) assert.ok(snapshots.steady.sdk.names.includes(name), name)
-  for (const name of ['ops_glob', 'ops_grep', 'ops_read_files']) assert.ok(snapshots.loaded.sdk.names.includes(name), name)
+  for (const name of ['inspect_local_file', 'load_sdk']) assert.ok(snapshots.steady.sdk.names.includes(name), name)
+  for (const name of ['glob', 'grep', 'read_files']) assert.ok(snapshots.loaded.sdk.names.includes(name), name)
   // #961 has landed: the replaced official bindings are withdrawn from the PTC
   // SDK whenever their ops replacement is servable, so the ledger pins the hidden
   // state. The official provider is still mounted, which the unmeasurable branch
@@ -311,7 +311,7 @@ await test('without the official provider the SDK-name comparison is marked unme
   assert.equal(bare.invalid, undefined, 'the routing gate failed: ' + JSON.stringify(bare.invalid ?? {}))
   assert.equal(bare.official.status, 'unmeasurable')
   assert.match(bare.official.reason, /read, glob, grep/)
-  assert.ok(bare.snapshots.baseline.sdk.names.includes('ops_load_sdk'), 'the four accounts are still recorded beside the marker')
+  assert.ok(bare.snapshots.baseline.sdk.names.includes('load_sdk'), 'the four accounts are still recorded beside the marker')
   console.log(JSON.stringify({ fourAccounts: { provider: bare.environment.provider,
     networkModelRequests: bare.environment.networkModelRequests, officialSchema: bare.official } }))
 })

@@ -60,7 +60,7 @@ await test('external-only discovery defers unknown notifications until each requ
     for (const agent of live) {
       await new Promise(resolve => setImmediate(resolve))
       const step = await prepareStep(ctx, agent)
-      try { assert.deepEqual(step.assembly.tools.map(t => t.name), ['ops_discover_tools']) }
+      try { assert.deepEqual(step.assembly.tools.map(t => t.name), ['discover_tools']) }
       finally { step.dispose() }
       assert.equal(probes.get(agent), 1)
     }

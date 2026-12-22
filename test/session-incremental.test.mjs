@@ -54,29 +54,29 @@ for (const mode of ['native', 'ptc']) await test(`new ${mode} sessions preserve 
       // OPS attach. Settle it before measuring the lifecycle cost the PR fixes.
       if(mode==='ptc') await agent.ctx.plugin({inject:['tools','systemPrompt'],apply(inner){selectExecutor(inner, 'ptc')}})
       await flush()
-      const identities=agents.map(a=>['ops_bash','ops_load_sdk','ops_discover_tools'].map(name=>lookupOf(tools,name,a)))
+      const identities=agents.map(a=>['bash','load_sdk','discover_tools'].map(name=>lookupOf(tools,name,a)))
       counts.clear(); changes=0;agents.push(agent)
       await ctx.serial('agent/created',{agent});await flush()
       const old=agents.slice(0,-1)
       assert.equal(old.reduce((sum,a)=>sum+(counts.get(a)??0),0),0,'attach must not assemble old roots')
-      old.forEach((a,j)=>['ops_bash','ops_load_sdk','ops_discover_tools'].forEach((name,k)=>assert.equal(lookupOf(tools,name,a),identities[j][k],name+' identity must survive sibling creation')))
+      old.forEach((a,j)=>['bash','load_sdk','discover_tools'].forEach((name,k)=>assert.equal(lookupOf(tools,name,a),identities[j][k],name+' identity must survive sibling creation')))
       assert.ok((counts.get(agent)??0)<=4,'fresh probes are bounded independently of tracked sessions')
       if (baselineChanges === undefined) baselineChanges = changes
       assert.equal(changes, baselineChanges, 'per-agent registration cost must not grow with sessions')
       const step = await prepareStep(ctx, agent)
       try {
-        assert.ok(executableOf(tools,'ops_bash', agent, step.toolSet))
-        assert.ok(executableOf(tools,mode==='ptc'?'ops_load_sdk':'ops_discover_tools', agent, step.toolSet))
+        assert.ok(executableOf(tools,'bash', agent, step.toolSet))
+        assert.ok(executableOf(tools,mode==='ptc'?'load_sdk':'discover_tools', agent, step.toolSet))
         assert.deepEqual(step.assembly.tools.map(tool=>tool.name).includes('run_code'), mode==='ptc')
       } finally { step.dispose() }
-      assert.ok(lookupOf(tools,'ops_bash',agent))
-      assert.ok(lookupOf(tools,mode==='ptc'?'ops_load_sdk':'ops_discover_tools',agent))
+      assert.ok(lookupOf(tools,'bash',agent))
+      assert.ok(lookupOf(tools,mode==='ptc'?'load_sdk':'discover_tools',agent))
     }
-    const leave=agents.pop(), survivor=agents[0], sdk=lookupOf(tools,'ops_load_sdk',survivor)
+    const leave=agents.pop(), survivor=agents[0], sdk=lookupOf(tools,'load_sdk',survivor)
     await flush();counts.clear()
     await ctx.serial('agent/disposed',{agent:leave});await flush()
     assert.equal(agents.reduce((sum,a)=>sum+(counts.get(a)??0),0),0,'independent departure must not re-probe survivors')
-    assert.equal(lookupOf(tools,'ops_load_sdk',survivor),sdk)
+    assert.equal(lookupOf(tools,'load_sdk',survivor),sdk)
   } finally {
     // Every withdrawal re-publishes through the same global `tools/change` the
     // fixture above pays for, so one scope's disposal can touch all the others.

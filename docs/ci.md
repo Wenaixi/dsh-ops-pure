@@ -1,6 +1,6 @@
 # CI
 
-Four workflows, one gate — and every merge-gating job is a real gate. This page is the map: what
+Eight workflows, one gate — and every merge-gating job is a real gate. This page is the map: what
 runs, what actually blocks a merge, how to reproduce any of it locally, and the repository settings
 that make the gate real. The intent is that a reviewer can trust a green PR without re-running
 anything by hand, and that a red check is never something to "read and ignore".
@@ -9,10 +9,17 @@ anything by hand, and that a red check is never something to "read and ignore".
 
 | Workflow | Trigger | Blocks a merge? | Purpose |
 | --- | --- | --- | --- |
-| `ci.yml` — **Cross-platform validation** | `push: main`, `pull_request` (no filters), `merge_group`, manual dispatch | **Yes** (via the single `CI required` check) | The functional gate on Linux x64, macOS arm64, macOS Intel and Windows x64, plus the Node floor, the source size gate, workflow lint, Rust lint and the tool trial |
+| `ci.yml` — **Cross-platform validation** | `push: main, 0.3.2, release/0.4.0`, `pull_request` (no filters), `merge_group`, manual dispatch | **Yes** (via the single `CI required` check) | The functional gate on Linux x64, macOS arm64, macOS Intel and Windows x64, plus the Node floor, the source size gate, workflow lint, Rust lint and the tool trial |
 | `sync-master.yml` — **Sync master with main** | `push: main`, manual dispatch | No | Fast-forwards the `master` mirror; fast-forward only, so a divergent `master` fails loudly |
-| `release.yml` — **Release** | `push: v*` tags, manual dispatch | No (but it publishes) | Builds the four declared targets, gates them, and publishes the GitHub Release. Nothing here runs on a branch or a pull request. `release.yml` is **active**: v0.5.0 was published by it |
+| `release.yml` — **Release** | `push: v*` tags, manual dispatch | No | Builds the four declared targets, gates them, and (outside this repository) publishes the GitHub Release. Nothing here runs on a branch or a pull request. In `Wenaixi/dsh-ops-pure` the `publish` job is skipped by its `github.repository` condition, so it only builds, gates and packs here; the pure line is published by `pure-publish.yml`. The `v0.5.0` release record is upstream `T-Auto/dsh-ops` history |
 | `benchmark-gates.yml` — **Opt-in OPS acceptance benchmarks** | manual dispatch, monthly schedule | No | Real-host acceptance gates (dispatch) and the tool-level bench smoke (also monthly). A benchmark is a measurement; it never gates a merge |
+| `pure-fast.yml` — **Pure fast build** | `push: release/0.5.9-range`, manual dispatch | No | Fast rehearsal of the pure release line: builds the four native runtimes, then assembles on Windows with the functional gate, the release closure, `build-platform-packages` and its `check`, and the scoped + bare variant tarballs (artifact `pure-assembled`) |
+| `pure-fast-win.yml` — **Pure fast win** | `push: release/0.5.9-range`, manual dispatch | No | Windows-only quick loop: builds and stages the native worker, then packs both pure tarballs (scoped + bare variant, artifact `pure-win32`) |
+| `pure-deep.yml` — **Pure deep validation** | `push: release/0.5.9-range`, `pull_request`, manual dispatch | No (advisory: the ruleset requires only `CI required`) | The full functional gate on the four shipped platforms plus a build-only `node-floor-build` lane (Windows pinned to Node 24.22.3, Ubuntu on Node 24); the functional lower-bound gate is `ci.yml`'s `alpha2-node-floor`. It reports pure-line regressions on every PR but has no aggregate required check |
+| `pure-publish.yml` — **Pure publish** | `push: v*` tags, manual dispatch | No (but it publishes) | Builds the four native runtimes, re-runs the gate, assembles and checks the artifacts, packs and checksums the bare variant, and publishes both pure package names to npm plus the GitHub Release |
+
+Only `ci.yml`'s `CI required` is a required check; the pure workflows rehearse, validate and publish
+the pure release line, and a red pure run is still worth reading before a tag.
 
 `sync-master.yml` is not a gate and never touches `main`. It exists so the `master` mirror cannot go
 stale by accident.
@@ -23,7 +30,7 @@ stale by accident.
 | --- | --- | --- | --- |
 | `validate` | matrix: `ubuntu-24.04` (linux-x64), `macos-latest` (darwin-arm64), `macos-15-intel` (darwin-x64), `windows-latest` (win32-x64) | **Yes** | `scripts/verify-gate.mjs --target <leg>` on each shipped platform: `cargo test --workspace --locked`, the native worker builds, no unauthorised skips (`DSH_OPS_REQUIRE_RUNTIME=1` on POSIX turns a missing runtime into a failure), every suite file on disk was collected, and the staged and packed artifact pass `native-runtime check`. `--target` makes the gate refuse a runner of another platform. The Linux leg also stages the **musl static-pie worker over the host build before the suites run** (`--worker-target x86_64-unknown-linux-musl`), so the suites exercise the binary that is published; the Windows leg adds the UNC directory regression. Each leg uploads `native-<target>` |
 | `tools-trial` | `ubuntu-24.04` | **Yes** | Boots a real host and calls every published tool; a broken tool is a blocked merge |
-| `node-floor` | `ubuntu-24.04` | **Yes** | `package.json` promises `^22.19 \|\| >=24`; this runs the same gate on the declared **floor**. The floor is a runtime property, so one host is enough; Windows-on-22.19 is tracked in #774 because three npm-pack suites fail there while passing on 24 |
+| `alpha2-node-floor` | `ubuntu-24.04` | **Yes** | Runs the same gate on the declared Node floor `^24.22.3 || >=26.13.1` (i.e. 24.22.3). The floor is a runtime property, so one host is enough |
 | `workflow-lint` | `ubuntu-24.04` | **Yes** | `scripts/check-workflows.mjs`: every workflow parses, declares triggers/jobs/permissions, bounds each job with `timeout-minutes`, avoids `write-all` and `pull_request_target`, keeps `ci.yml`'s aggregate check wired to every blocking job, every job classified, and the release path's guards present |
 | `source-size` | `ubuntu-24.04` | **Yes** | `scripts/check-file-size.mjs`: every tracked code file stays at or under 1000 lines. The file set comes from `git ls-files`, so a new module is in scope the moment it is added |
 | `rust-lint` | `ubuntu-24.04` | **Yes** | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` for the Linux, Windows (`x86_64-pc-windows-msvc`) and macOS (`aarch64-apple-darwin`) targets, with the toolchain pinned by `native/rust-toolchain.toml`. Code behind `#![cfg(windows)]` and `cfg(target_os = "macos")` compiles to nothing on Linux, so a Linux-only clippy never linted it; `clippy --target` type-checks without linking, so no extra runner is needed |
@@ -48,20 +55,19 @@ or a verdict that stops reading every result. A job cannot quietly opt out of th
 | `validate` (darwin-arm64) | 249 s | 378 s | 581 s |
 | `validate` (darwin-x64) | 494 s | 730 s | 1292 s |
 | `validate` (win32-x64) | 573 s | 1335 s | 1514 s |
-| `node-floor` | 253 s | 364 s | 402 s |
 | `tools-trial` | 42 s | 49 s | 209 s |
 | `workflow-lint` | 11 s | 16 s | 193 s |
 | `source-size` | 7 s | 12 s | 23 s |
 | `ci-required` | 3 s | 4 s | 6 s |
 
-Timeouts are set from these numbers with headroom (20 minutes for the POSIX legs and `node-floor`,
+Timeouts are set from these numbers with headroom (20 minutes for the POSIX legs,
 30 for Intel and Windows), so a hung job fails in minutes rather than in the old 35-minute default.
 The 411 MB Windows Bash payload is installed by `npm ci` in ~11 s on the hosted image; it is not the
 reason the Windows leg is slow — the suites are.
 
 ### Toolchains and the cargo cache
 
-Every workflow installs Node and Rust through `.github/actions/setup`. It reads the Rust channel from
+Every build and test job installs Node and Rust through `.github/actions/setup`; the pure publish job installs Node with `actions/setup-node@v7` for its npm staging. It reads the Rust channel from
 `native/rust-toolchain.toml`, the only place a workflow or the action states the version;
 `workflow-lint` rejects a hand-written `rustup toolchain install` or `cargo +<version>`. The
 commands in these docs still name it, because they run from the repository root where rustup sees no
@@ -205,10 +211,10 @@ Applying it is a **one-time admin action**; the repository cannot grant it to it
 
 ```bash
 # Dry run: prints the desired vs live fingerprint and writes nothing.
-node scripts/apply-ruleset.mjs
+GH_REPO=Wenaixi/dsh-ops-pure node scripts/apply-ruleset.mjs
 
 # Apply once, from a machine holding an admin token. The merge queue is enabled by the same write.
-GH_ADMIN_TOKEN=… node scripts/apply-ruleset.mjs --apply
+GH_REPO=Wenaixi/dsh-ops-pure GH_ADMIN_TOKEN=… node scripts/apply-ruleset.mjs --apply
 ```
 
 `scripts/check-workflows.mjs` keeps the template honest offline; `scripts/apply-ruleset.mjs` is the

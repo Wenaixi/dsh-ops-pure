@@ -4,16 +4,16 @@ The workflow now accepts every pull-request target, including stacked feature br
 
 The payload targets `main`, `0.3.2` and `release/0.4.0`, requires a PR and the current-base `CI required` check from GitHub Actions, and forbids force pushes. It grants no bypass and adds no review-count or merge-method restriction. The GitHub Actions app ID `15368` was verified from this repository's successful `CI required` check metadata. The account used for the 2026-10-25 audit had push/triage rights but no admin rights; the ruleset listing was empty. These observations are dated evidence, not a claim about future settings.
 
-An administrator should first inspect existing rules so applying this file does not create an overlapping duplicate:
+This repository is the pure release line `Wenaixi/dsh-ops-pure`; `T-Auto/dsh-ops` is only its upstream and is never the administration target. An administrator should first inspect existing rules so applying this file does not create an overlapping duplicate:
 
 ```console
-gh api repos/T-Auto/dsh-ops/rulesets
+gh api repos/Wenaixi/dsh-ops-pure/rulesets
 ```
 
 If no equivalent rule exists, create it from the repository root:
 
 ```console
-gh api --method POST repos/T-Auto/dsh-ops/rulesets --input .github/required-ci-ruleset.json
+gh api --method POST repos/Wenaixi/dsh-ops-pure/rulesets --input .github/required-ci-ruleset.json
 ```
 
 If an equivalent rule exists, review its complete configuration and update that rule instead of blindly replacing it. Repository administration write permission is required by the [GitHub ruleset API](https://docs.github.com/en/rest/repos/rules#create-a-repository-ruleset).
@@ -34,8 +34,8 @@ After applying, inspect Settings → Rules and the active branch rules. With a d
 与模板一致。
 
 ```console
-node scripts/apply-ruleset.mjs                  # 只读：desired vs live 指纹
-GH_ADMIN_TOKEN=… node scripts/apply-ruleset.mjs --apply
+GH_REPO=Wenaixi/dsh-ops-pure node scripts/apply-ruleset.mjs                  # 只读：desired vs live 指纹
+GH_REPO=Wenaixi/dsh-ops-pure GH_ADMIN_TOKEN=… node scripts/apply-ruleset.mjs --apply
 ```
 
 token 只从环境读取，不落仓库、不进 Actions secrets。下面的历史记录保留，用于说明为什么这件事必须由

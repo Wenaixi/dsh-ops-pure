@@ -13,7 +13,7 @@ import { resolveTuiConfig } from '../lib/components/tui/index.js'
 import { publicToolName, renderToolingPolicy } from '../lib/policy.js'
 import { decodeContinuation } from '../lib/ptc/projection/continuation.js'
 import { componentChecks, defaultChecks } from '../scripts/lib/catalogue-checks.mjs'
-import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { assert, test, report, skipCheck, withTempDir } from './lib/harness.mjs'
 import { requireWorker, callTool, envelopeOf } from './lib/boundary.mjs'
 requireWorker('catalogue-consistency')
 
@@ -74,7 +74,7 @@ await test('every catalogue worker name reaches an implemented Rust dispatch bra
   // cannot launch it (e.g. Windows ACL denial: os error 5) proves nothing about coverage,
   // so this one case reports the environment and stops instead of failing the gate.
   if (!/Unknown capability/.test(unknown.error.message) && /os error 5|拒绝访问|EACCES/i.test(unknown.error.message)) {
-    console.log('catalogue dispatch probe skipped: the native worker is not runnable here — ' + unknown.error.message)
+    skipCheck('catalogue dispatch probe', 'the native worker is not runnable here: ' + unknown.error.message)
     return
   }
   assert.match(unknown.error.message, /Unknown capability/)

@@ -6,7 +6,7 @@
  * operator opens it, and the enable switch stays outside the disclosure so a click
  * never changes both at once.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { RuntimeRemote, RuntimeSnapshot } from '../settings/runtime-contract.js'
 import { FormActions, Unavailable, errorText, useEditor } from './forms.js'
@@ -14,6 +14,12 @@ import type { SettingsProps } from './forms.js'
 import { groupsFor, bundleGates, changedFields, disclosureDiffers, disclosureOps, executorDiffers, executorOps, flatKey, readDisclosure, readExecutor, readRowValues, type FieldSpec } from './row-schema.js'
 import type { DisclosureSelection, ExecutorChoice } from './row-schema.js'
 import type { Translator } from './locales.js'
+
+/**
+ * One HTML id fragment. Ids feed ARIA IDREF lists, which split on whitespace, so
+ * a preset id with a space would silently break every aria-labelledby/describedby.
+ */
+const idPart = (value: string): string => value.replace(/[^A-Za-z0-9_-]+/gu, '-')
 
 /** The subset of the native Switch this page binds. */
 export interface SwitchBinding {
@@ -27,6 +33,12 @@ export interface SwitchBinding {
      * forward an absent title instead of inventing one (R-09).
      */
     title?: string | undefined
+    /**
+     * Id of the element that describes the switch. The hint beside a switch is
+     * prose the operator needs before flipping it, so it is announced through
+     * this reference rather than left as loose text a reader may skip.
+     */
+    describedBy?: string | undefined
     onChange(checked: boolean): void
   }): ReactElement
 }
@@ -36,6 +48,8 @@ export interface ExecutorSurface {
   readonly api: RuntimeRemote
   readonly snapshot: RuntimeSnapshot | undefined
   readonly busy: boolean
+  /** Last rescan or transport failure, shown inside the card instead of swallowed. */
+  readonly message: string
   refresh(): void
 }
 
@@ -49,6 +63,8 @@ export function RowForm(props: SettingsProps & { Switch: SwitchBinding; pwsh7Ins
     pwsh7Installed,
   }), [pwsh7Installed])
   const editor = useEditor(form, read, t)
+  const [check, setCheck] = useState<{ ok: boolean; text: string }>()
+  const checkEpoch = useRef(0)
   const [opened, setOpened] = useState<Record<string, boolean>>({})
   const { switches: draft, choice, tier } = editor.draft
   // Compare against the detection state the draft was read with. A late
@@ -60,14 +76,21 @@ export function RowForm(props: SettingsProps & { Switch: SwitchBinding; pwsh7Ins
       || changedFields(next.switches, editor.baseline, readOptions).length > 0
     editor.edit(next, changed)
   }
-  const setChoice = (value: ExecutorChoice) => edit({ ...editor.draft, choice: value })
+  const setChoice = (value: ExecutorChoice): void => {
+    checkEpoch.current += 1
+    setCheck(undefined)
+    edit({ ...editor.draft, choice: value })
+  }
   const setTier = (value: DisclosureSelection) => edit({ ...editor.draft, tier: value })
-  const [check, setCheck] = useState<{ ok: boolean; text: string }>()
   const [saving, setSaving] = useState(false)
   const busy = editor.busy || saving
   useEffect(() => {
-    if (!editor.dirty) setCheck(undefined)
+    if (!editor.dirty) {
+      checkEpoch.current += 1
+      setCheck(undefined)
+    }
   }, [editor.baseline, editor.dirty])
+  useEffect(() => () => { checkEpoch.current += 1 }, [])
   if (!editor.ready) return <Unavailable {...props} />
   const gates = bundleGates(draft)
   const savedChoice = readExecutor(editor.baseline)
@@ -79,14 +102,16 @@ export function RowForm(props: SettingsProps & { Switch: SwitchBinding; pwsh7Ins
 
   /** Ask the Host what a path resolves to; nothing is written by this call. */
   async function inspectPath(value: string): Promise<void> {
+    const current = ++checkEpoch.current
     const candidate = value.trim()
     if (candidate === '') { setCheck(undefined); return }
     try {
       const answer = await executor.api.select({ source: 'git', path: candidate })
+      if (current !== checkEpoch.current) return
       setCheck(answer.ok
         ? { ok: true, text: answer.value.restriction === '' ? answer.value.detail : answer.value.restriction }
         : { ok: false, text: answer.error.message })
-    } catch (error) { setCheck({ ok: false, text: errorText(error) }) }
+    } catch (error) { if (current === checkEpoch.current) setCheck({ ok: false, text: errorText(error) }) }
   }
 
   /** Save the switches, executor and disclosure tier against the reviewed revision. */
@@ -95,6 +120,7 @@ export function RowForm(props: SettingsProps & { Switch: SwitchBinding; pwsh7Ins
     if (busy) return
     const operations = changedFields(draft, editor.baseline, readOptions)
     if (executorDirty) {
+      checkEpoch.current += 1
       setSaving(true)
       try {
         const answer = choice.engine === 'niubash'
@@ -125,25 +151,29 @@ export function RowForm(props: SettingsProps & { Switch: SwitchBinding; pwsh7Ins
       // Disabling a preset greys its switches; it does not close the card.
       const expanded = opened[group.id] ?? !group.toggle
       const showBody = group.fields.length > 0 && expanded
+      const titleId = `ops-group-${idPart(group.id)}-title`
+      const hintId = `ops-group-${idPart(group.id)}-hint`
+      const bodyId = `ops-group-${idPart(group.id)}-body`
       const head = <>
-        <h4 className="ops-group-title">{group.labelText ?? t(group.label)}</h4>
+        <h4 className="ops-group-title" id={titleId}>{group.labelText ?? t(group.label)}</h4>
         {/* Wrapped, not clamped: the descriptions name the exact behaviour a preset
             changes, and a truncated line hides the part that explains Windows. */}
-        {group.hint !== undefined && <p className="ops-field-hint">{t(group.hint)}</p>}
+        {group.hint !== undefined && <p className="ops-field-hint" id={hintId}>{t(group.hint)}</p>}
       </>
       return <section className="ops-group ops-card" key={group.id}>
         <div className="ops-group-head">
-          {group.toggle ? <button type="button" className="ops-disclosure"
-            aria-expanded={expanded} aria-label={`${t(expanded ? 'collapseGroup' : 'expandGroup')} ${group.labelText ?? t(group.label)}`}
+          {group.toggle && <button type="button" className="ops-disclosure"
+            aria-expanded={expanded} aria-controls={showBody ? bodyId : undefined} aria-labelledby={titleId}
             onClick={() => setOpened({ ...opened, [group.id]: !expanded })}>
             <Chevron open={expanded} />
-            <span className="ops-field-text">{head}</span>
-          </button> : <div className="ops-field-text">{head}</div>}
+          </button>}
+          <div className="ops-field-text">{head}</div>
           {group.toggle && <Switch checked={enabled} label={group.labelText ?? t(group.label)} disabled={busy}
+            describedBy={group.hint === undefined ? undefined : hintId}
             onChange={(checked: boolean) => set(flatKey(group.togglePath ?? [group.id, 'enabled']), checked)} />}
         </div>
         {group.id === 'other' && explicitOff && <p className="ops-field-hint">{t('pwsh7ExplicitOffHint')}</p>}
-        {showBody && <div className="ops-card-body">
+        {showBody && <div className="ops-card-body" id={bodyId}>
           {group.fields.map(spec => {
             const shellOff = spec.path[0] === 'presets' && spec.path.at(-1) === 'hidePwsh' && draft[flatKey(['presets', spec.path[1]!, 'shell'])] === false
             const locked = shellOff || pwsh7Link && spec.path.at(-1) === 'hidePwsh'
@@ -190,10 +220,13 @@ export function RowForm(props: SettingsProps & { Switch: SwitchBinding; pwsh7Ins
               <button type="button" className="ops-text-button" disabled={busy || executor.busy}
                 onClick={() => executor.refresh()}>{t('executorScan')}</button>
             </div>
+            {/* A failed rescan only set the runtime message; without this line the
+                button looked inert and the candidate list stayed stale. */}
+            {executor.message !== '' ? <p className="ops-field-error" role="status">{executor.message}</p> : null}
           </div>
-          <label className="ops-field">
-            <span className="ops-field-label">{t('executorPath')}</span>
-            <input className="ops-input" type="text" value={choice.path} placeholder={t('executorPathPlaceholder')}
+          <div className="ops-field">
+            <label className="ops-field-label" htmlFor="ops-executor-path">{t('executorPath')}</label>
+            <input id="ops-executor-path" className="ops-input" type="text" value={choice.path} placeholder={t('executorPathPlaceholder')}
               disabled={busy} aria-invalid={check?.ok === false}
               onChange={event => setChoice({ engine: 'git', path: event.target.value })}
               onBlur={() => void inspectPath(choice.path)} />
@@ -202,7 +235,7 @@ export function RowForm(props: SettingsProps & { Switch: SwitchBinding; pwsh7Ins
                 onClick={() => void inspectPath(choice.path)}>{t('executorCheck')}</button>
             </div>
             {check !== undefined && <p className={check.ok ? 'ops-field-hint' : 'ops-field-error'} role="status">{check.text}</p>}
-          </label>
+          </div>
         </>}
         <p className="ops-field-hint">{t('executorAppliesOnSave')}</p>
       </div>
@@ -216,6 +249,8 @@ export function RowForm(props: SettingsProps & { Switch: SwitchBinding; pwsh7Ins
         {/* The bundle switch keeps its veto (sign-off item 2): the hint names the
             suspension instead of hiding the choice, which still applies on save. */}
         {!gates.dynamicTools && <p className="ops-field-hint">{t('disclosureSuspended')}</p>}
+        {/* A mixed saved state matches neither radio; name it instead of showing a blank choice. */}
+        {tier === 'mixed' && <p className="ops-field-hint">{t('disclosureMixed')}</p>}
         <label className="ops-choice">
           <input type="radio" name="ops-disclosure" checked={tier === 'on-demand'} disabled={busy}
             onChange={() => { setTier('on-demand') }} />
@@ -236,7 +271,7 @@ export function RowForm(props: SettingsProps & { Switch: SwitchBinding; pwsh7Ins
       </div>
     </section>
     <FormActions busy={busy} dirty={editor.dirty} valid
-      reset={() => { editor.reset(); setCheck(undefined) }} message={editor.message} t={t} />
+      reset={() => { checkEpoch.current += 1; editor.reset(); setCheck(undefined) }} message={editor.message} t={t} />
   </form>
 }
 
@@ -245,13 +280,15 @@ function SwitchRow(props: {
   onChange(checked: boolean): void
 }) {
   const { spec, checked, gate, busy, t, Switch, onChange } = props
+  const hintId = `ops-hint-${idPart(flatKey(spec.path))}`
   return <div className="ops-field">
     <div className="ops-switch-row">
       <div className="ops-field-text">
         <span className="ops-field-label">{t(spec.label)}</span>
-        {spec.hint !== undefined && <p className="ops-field-hint">{t(spec.hint)}</p>}
+        {spec.hint !== undefined && <p className="ops-field-hint" id={hintId}>{t(spec.hint)}</p>}
       </div>
-      <Switch checked={checked} label={t(spec.label)} disabled={busy || !gate} onChange={onChange} />
+      <Switch checked={checked} label={t(spec.label)} disabled={busy || !gate}
+        describedBy={spec.hint === undefined ? undefined : hintId} onChange={onChange} />
     </div>
   </div>
 }

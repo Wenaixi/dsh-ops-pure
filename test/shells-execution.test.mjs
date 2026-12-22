@@ -1,5 +1,8 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { bashToolDefinition } from '../lib/shells.js'
-import { assert, report, test } from './lib/harness.mjs'
+import { projectSessionBashResult } from '../lib/shells/session-execution.js'
+import { assert, report, test, withTempDir } from './lib/harness.mjs'
 
 const empty = { readFrom: () => ({ text: '', nextOffset: 0, lossy: false }) }
 
@@ -90,6 +93,52 @@ await test('an unavailable subprocess service settles without starting a command
   assert.equal(execution.started, false)
   assert.equal(value.status, 'failed')
   assert.match(value.error, /Host subprocess service is unavailable/)
+})
+
+const governed = {
+  argv: ['bash', '-c', 'true'], enforcement: 'partial',
+  denialSignatures: ['permission denied'],
+  runnerFailureRules: [{ fatalSignatures: ['runner failed'], allowedExitCodes: [1] }],
+}
+const policy = { mode: 'workspace-write', workspaceRoot: process.cwd() }
+const truncated = (spillPath, tail = 'ordinary visible tail without a signature\n') => ({
+  exitCode: 1, timedOut: false, timeoutMs: 1000,
+  stdout: { text: '', truncated: false },
+  stderr: { text: tail, truncated: true, ...(spillPath === undefined ? {} : { spillPath }) },
+})
+
+await test('truncated stderr matches denial and fatal signatures in the bounded spill head', async () => {
+  await withTempDir('shells-stderr-head', async root => {
+    const denial = path.join(root, 'denial.spill')
+    fs.writeFileSync(denial, 'permission denied\n' + 'A'.repeat(100_000))
+    const denied = projectSessionBashResult(truncated(denial), governed, policy)
+    assert.equal(denied.sandbox.denied, true, JSON.stringify(denied.sandbox))
+    assert.equal(denied.sandbox.runnerFailed, undefined)
+    assert.equal(denied.error, undefined)
+    assert.match(denied.restriction?.message ?? '', /command file effects/u)
+
+    const fatal = path.join(root, 'fatal.spill')
+    fs.writeFileSync(fatal, 'runner failed before command\n' + 'B'.repeat(100_000))
+    const failed = projectSessionBashResult(truncated(fatal), governed, policy)
+    assert.equal(failed.sandbox.runnerFailed, true, JSON.stringify(failed.sandbox))
+    assert.equal(failed.sandbox.denied, false)
+    assert.match(failed.error ?? '', /EXECUTOR_UNAVAILABLE/u)
+
+    // 可见尾部签名仍按原逻辑命中，作为对照。
+    const visible = projectSessionBashResult(truncated(undefined, 'permission denied\n'), governed, policy)
+    assert.equal(visible.sandbox.denied, true)
+
+    // 缺失或不可读的 spill 必须降级为只匹配可见尾部，不能抛错或谎报命中。
+    const missing = projectSessionBashResult(truncated(path.join(root, 'missing.spill')), governed, policy)
+    assert.equal(missing.sandbox.denied, false)
+    assert.equal(missing.sandbox.runnerFailed, undefined)
+
+    // 头部只读 64 KiB：更靠后的签名不得影响判定。
+    const late = path.join(root, 'late.spill')
+    fs.writeFileSync(late, 'C'.repeat(70_000) + '\npermission denied\n')
+    const bounded = projectSessionBashResult(truncated(late), governed, policy)
+    assert.equal(bounded.sandbox.denied, false, 'signatures beyond the 64 KiB head budget are not read')
+  })
 })
 
 report('shells-execution')

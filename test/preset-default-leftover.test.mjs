@@ -85,8 +85,6 @@ await test('unloading the row restores a profile default that still names the re
   const { root, events } = stubRoot(registry)
   const warnings = []
   registerOpsPtcPreset(root, { warn: message => { warnings.push(message) } })
-  const preset = { applyDefault: () => { throw new Error('this check never presses the button') } }
-  assert.ok(registry.state.definitions.length === 1 || true, 'the registration is in flight')
   // The field state from an older install: the profile already names ops-ptc.
   const release = await settleAndFind(registry, events, 'dsh-ops: ops-ptc preset')
   await release.cleanup()
@@ -99,7 +97,6 @@ await test('unloading the row restores a profile default that still names the re
     'the restore writes exactly the host default back')
   assert.ok(warnings.some(w => /restored the default agent preset/.test(w)),
     'the restore is reported so the operator can see what changed')
-  void preset
 })
 
 await test('an unload never touches a default that names another preset', async () => {

@@ -5,7 +5,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
-import { assert, test, report, skipSuite, withTempDir, ownWindowsFixture } from './lib/harness.mjs'
+import { assert, test, report, skipCheck, skipSuite, withTempDir, ownWindowsFixture } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareWorkspace, mountWorkspacePreparation, runPreparation, preparationEnvironment, preparationSpawnSpec } from '../lib/workspace-preparation.js'
 import { invoke as fileCall } from '../lib/file/worker.js'
@@ -109,7 +109,10 @@ await test('preparation coalesces one trusted workspace and retries only failed 
   })
 })
 await test('an 8.3 short-name workspace root is prepared, not refused as a link', async () => {
-  if(process.platform!=='win32')return
+  if(process.platform!=='win32') {
+    skipCheck('an 8.3 short-name workspace root is prepared, not refused as a link', 'Windows-only workspace ACL preparation', ['win32'])
+    return
+  }
   await withTempDir('prepare-short-name',async root => {
     // A second spelling of the same directory: an 8.3 short name is not a link, but realpath
     // expands it, so comparing the given path with its resolved form used to reject it. On a host
@@ -124,7 +127,10 @@ await test('an 8.3 short-name workspace root is prepared, not refused as a link'
   })
 })
 await test('a workspace root that is itself a junction is refused before any ACL work', async () => {
-  if(process.platform!=='win32')return
+  if(process.platform!=='win32') {
+    skipCheck('a workspace root that is itself a junction is refused before any ACL work', 'Windows-only workspace ACL preparation', ['win32'])
+    return
+  }
   await withTempDir('prepare-link-root',async dir => {
     const target=path.join(dir,'target'); fs.mkdirSync(target)
     const link=path.join(dir,'link'); fs.symlinkSync(target,link,'junction')
@@ -132,7 +138,10 @@ await test('a workspace root that is itself a junction is refused before any ACL
   })
 })
 await test('a junction above the workspace root is refused although the resolved path looks clean', async () => {
-  if(process.platform!=='win32')return
+  if(process.platform!=='win32') {
+    skipCheck('a junction above the workspace root is refused although the resolved path looks clean', 'Windows-only workspace ACL preparation', ['win32'])
+    return
+  }
   await withTempDir('prepare-link-above',async dir => {
     const target=path.join(dir,'target'); fs.mkdirSync(path.join(target,'ws'),{recursive:true})
     const link=path.join(dir,'link'); fs.symlinkSync(target,link,'junction')
@@ -180,7 +189,10 @@ await test('preparation failures name their cause: execution policy vs folder pr
   assert.match(await failure(failing('something else broke')),/: exited with code 1 after \d+ ms preparing C:\\ws: something else broke$/)
 })
 await test('the real script runs even when the effective execution policy is Restricted (#66)', async () => {
-  if(process.platform!=='win32')return
+  if(process.platform!=='win32') {
+    skipCheck('the real script runs even when the effective execution policy is Restricted (#66)', 'Windows-only workspace ACL preparation', ['win32'])
+    return
+  }
   await withTempDir('prepare-restricted',async root => {
     // Process scope only: the variable reaches this one child; no machine or user policy is changed.
     const previous=process.env.PSExecutionPolicyPreference
@@ -190,7 +202,10 @@ await test('the real script runs even when the effective execution policy is Res
   })
 })
 await test('real preparation writes only the root DACL, never descendants (#43)', async () => {
-  if(process.platform!=='win32')return
+  if(process.platform!=='win32') {
+    skipCheck('real preparation writes only the root DACL, never descendants (#43)', 'Windows-only workspace ACL preparation', ['win32'])
+    return
+  }
   await withTempDir('prepare-root-only',async root => {
     for(let d=0;d<10;d++) { const dir=path.join(root,`d${d}`,'deep'); fs.mkdirSync(dir,{recursive:true}); for(let f=0;f<30;f++) fs.writeFileSync(path.join(dir,`f${f}.txt`),'x') }
     const quoted=root.replaceAll("'","''")
@@ -217,7 +232,10 @@ await test('real preparation writes only the root DACL, never descendants (#43)'
 })
 await test('an inheriting (AI) workspace root keeps its inheritance and descendants (#43)', async () => {
   // The expensive real-world shape: a root with no explicit ACEs that inherits from its parent.
-  if(process.platform!=='win32')return
+  if(process.platform!=='win32') {
+    skipCheck('an inheriting (AI) workspace root keeps its inheritance and descendants (#43)', 'Windows-only workspace ACL preparation', ['win32'])
+    return
+  }
   await withTempDir('prepare-inherited',async parent => {
     const ws=path.join(parent,'ws')
     fs.mkdirSync(ws)
@@ -382,7 +400,7 @@ await test('owned Modify-only workspace starts real DSH sandbox; three modes and
       await ctx.plugin({inject:['tools','systemPrompt'],apply(inner){mountSessionBash(inner,{publishBashTool:true},shells)}})
       await ctx.serial('agent/created',{agent})
       let bash
-      for(let n=0;n<50;n++) { bash=ctx.get('tools').get('ops_bash',agent);if(bash)break;await new Promise(r=>setTimeout(r,10)) }
+      for(let n=0;n<50;n++) { bash=ctx.get('tools').get('bash',agent);if(bash)break;await new Promise(r=>setTimeout(r,10)) }
       assert.ok(bash)
       let result=await bash.execute({description:"Check session permission enforcement",command:"printf 'READ_OK'",workdir:root,timeoutMs:10000},exec)
       if (process.platform==='win32' && result.error?.startsWith('EXECUTOR_UNAVAILABLE')) {
@@ -407,10 +425,10 @@ await test('owned Modify-only workspace starts real DSH sandbox; three modes and
       agent.session.mode='workspace-write'
       fs.writeFileSync(path.join(root,'probe.sh'),"printf 'SCRIPT_OK'\n")
       const request = {name:'run_code',callId:'ptc-bash-acceptance',agent,signal:exec.signal,arguments:{description:'Test confined Bash via pure PTC SDK',code:`
-        const command = await tools.ops_bash({description:"Check programmatic Bash permissions",command:"printf 'PTC_OK'",workdir:${JSON.stringify(root)},timeoutMs:10000});
-        const script = await tools.ops_bash({description:"Check programmatic Bash permissions",script_path:${JSON.stringify(path.join(root,'probe.sh'))},workdir:${JSON.stringify(root)},timeoutMs:10000});
-        const pipeline = await tools.ops_bash({description:"Check programmatic Bash permissions",command:"printf 'PIPE_OK' | cat",workdir:${JSON.stringify(root)},timeoutMs:10000});
-        const denied = await tools.ops_bash({description:"Check programmatic Bash permissions",command:"printf blocked > ptc-outside.txt",workdir:${JSON.stringify(outside)},timeoutMs:10000});
+        const command = await tools.bash({description:"Check programmatic Bash permissions",command:"printf 'PTC_OK'",workdir:${JSON.stringify(root)},timeoutMs:10000});
+        const script = await tools.bash({description:"Check programmatic Bash permissions",script_path:${JSON.stringify(path.join(root,'probe.sh'))},workdir:${JSON.stringify(root)},timeoutMs:10000});
+        const pipeline = await tools.bash({description:"Check programmatic Bash permissions",command:"printf 'PIPE_OK' | cat",workdir:${JSON.stringify(root)},timeoutMs:10000});
+        const denied = await tools.bash({description:"Check programmatic Bash permissions",command:"printf blocked > ptc-outside.txt",workdir:${JSON.stringify(outside)},timeoutMs:10000});
         return {command,script,pipeline,denied};
       `}}
       const ptc=await executeCall(ctx, request)
@@ -428,7 +446,7 @@ await test('owned Modify-only workspace starts real DSH sandbox; three modes and
       assert.doesNotMatch(ptcText,/3221225794|EXECUTOR_UNAVAILABLE|fatal error/)
       await ctx.get('ptcRuntime').release(agent)
       agent.session.mode='read-only'
-      const downgrade=await executeCall(ctx, {...request,callId:'ptc-bash-downgrade',arguments:{description:'Verify PTC permission downgrade',code:`return await tools.ops_bash({description:"Check programmatic Bash permissions",command:"printf blocked > ptc-readonly.txt",workdir:${JSON.stringify(root)},timeoutMs:10000});`}})
+      const downgrade=await executeCall(ctx, {...request,callId:'ptc-bash-downgrade',arguments:{description:'Verify PTC permission downgrade',code:`return await tools.bash({description:"Check programmatic Bash permissions",command:"printf blocked > ptc-readonly.txt",workdir:${JSON.stringify(root)},timeoutMs:10000});`}})
       assert.notEqual(downgrade.isError,true,JSON.stringify(downgrade))
       assert.equal(downgrade.value.result.restriction.code,'EXECUTION_RESTRICTED')
       assert.ok(!fs.existsSync(path.join(root,'ptc-readonly.txt')))

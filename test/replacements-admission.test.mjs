@@ -106,10 +106,18 @@ await test('conditional read/glob/grep replacements are mutually exclusive with 
     try {
       assert.deepEqual(names(next), [...targets.values()].sort())
       for (const [official, counterpart] of targets) {
-        assert.equal(tools.executable(official, agent, next.toolSet), undefined)
-        const absent = await dispatch(ctx, agent, next, official)
-        assert.equal(absent.error.info.code, 'UNKNOWN_TOOL', 'no pre-execute replacement refusal remains')
-        assert.equal((await dispatch(ctx, agent, next, counterpart)).isError, false)
+        if (official === counterpart) {
+          // 去前缀后 glob/grep 的替换名与官方名相同：同一名称只能存在一个定义，
+          // 同名对不构成可独立遮蔽的替换，当前可见集合保留官方定义一次且仍可调用。
+          assert.equal(tools.executable(official, agent, next.toolSet)?.name, official)
+          assert.equal(names(next).filter(name => name === official).length, 1, 'the same-name tool is declared exactly once')
+          assert.equal((await dispatch(ctx, agent, next, counterpart)).isError, false)
+        } else {
+          assert.equal(tools.executable(official, agent, next.toolSet), undefined)
+          const absent = await dispatch(ctx, agent, next, official)
+          assert.equal(absent.error.info.code, 'UNKNOWN_TOOL', 'no pre-execute replacement refusal remains')
+          assert.equal((await dispatch(ctx, agent, next, counterpart)).isError, false)
+        }
       }
     } finally { next.dispose() }
     enabled = false
@@ -178,22 +186,35 @@ await test('official restrictions before and after shadow installation are never
   liftBefore()
 }))
 
-await test('a denied counterpart leaves official tools declared and callable', () => fixture(async ({ ctx, agent, publish }) => {
+await test('a denied counterpart keeps differently named official fallbacks callable and hides colliding names', () => fixture(async ({ ctx, agent, publish }) => {
   await publish(() => true)
-  const lift = agent.ctx.get('tools').restrict({ deny: [...targets.values()] })
+  const denied = new Set(targets.values())
+  const lift = agent.ctx.get('tools').restrict({ deny: [...denied] })
   try {
     const step = await prepareStep(ctx, agent)
     try {
-      assert.deepEqual(names(step), [...targets.keys()].sort())
-      for (const name of targets.keys()) assert.equal((await dispatch(ctx, agent, step, name)).value.ran, name)
+      // read 的替换名 inspect_local_file 被 deny 时回退官方 read；glob/grep
+      // 去前缀后官方名与替换名相同，按名 deny 会同时遮住该名称，不能要求其回退可见。
+      const fallback = [...targets.keys()].filter(name => !denied.has(name)).sort()
+      assert.deepEqual(names(step), fallback)
+      for (const name of fallback) assert.equal((await dispatch(ctx, agent, step, name)).value.ran, name)
+      for (const name of targets.keys().filter(candidate => denied.has(candidate))) {
+        assert.equal((await dispatch(ctx, agent, step, name)).error.info.code, 'UNKNOWN_TOOL')
+      }
     } finally { step.dispose() }
   } finally { lift() }
 }))
 
 await test('unconditional counterpart withdrawal restores the next step without waiting for registry reconciliation', () => fixture(async ({ ctx, tools, agent }) => {
-  const removals = [...targets.values()].map(name => tools.register(tool(name)))
+  // 只直接注册不同名的 counterpart；glob/grep 与官方同名，重复 register 会触发
+  // 宿主 duplicate 拒绝，且同名对在产品装配阶段就不参与替换/遮蔽。
+  const distinct = [...targets.entries()].filter(([official, counterpart]) => official !== counterpart)
+  assert.ok(distinct.length > 0, 'pure line still has a differently named replacement pair')
+  const removals = distinct.map(([, counterpart]) => tools.register(tool(counterpart)))
   const replaced = await prepareStep(ctx, agent)
-  try { assert.deepEqual(names(replaced), [...targets.values()].sort()) } finally { replaced.dispose() }
+  const replacedNames = [...new Set([...targets.keys(), ...distinct.map(([, counterpart]) => counterpart)])]
+    .filter(name => !distinct.some(([official]) => official === name)).sort()
+  try { assert.deepEqual(names(replaced), replacedNames) } finally { replaced.dispose() }
   removals.forEach(remove => remove())
   const fallback = await prepareStep(ctx, agent)
   try {

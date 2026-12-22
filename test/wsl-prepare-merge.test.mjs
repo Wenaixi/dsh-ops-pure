@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { assert, test, report, withTempDir, skipCheck } from './lib/harness.mjs'
 import { tryWslRead } from '../lib/execution/wsl-worker.js'
 import { workerEnvelope } from '../lib/execution/protocol.js'
 
@@ -17,6 +17,13 @@ import { workerEnvelope } from '../lib/execution/protocol.js'
 const unc = '\\\\wsl.localhost\\Ubuntu'
 /** The deny roots the fixture hands the envelope, in envelope order. */
 const denyRoots = ['C:\\Users\\pc\\.ssh', 'D:\\private\\creds']
+/** The Linux credential suffixes the delegated request must add below a derivable home. */
+const linuxSuffixes = [
+  '.ssh', '.aws', '.azure', '.config/gcloud', '.kube', '.docker/config.json', '.netrc', '_netrc',
+  '.git-credentials', '.npmrc', '.pypirc', '.dsh/.credentials.yaml', '.dsh/.credentials.yml',
+  '.gnupg', '.password-store', '.config/gh', '.cargo/credentials', '.cargo/credentials.toml',
+  '.vault-token', '.pgpass', '.local/share/keyrings', '.config/op',
+]
 
 /**
  * The /mnt/<drive> spelling a real Windows path receives. The temporary root may
@@ -90,7 +97,7 @@ async function attemptWith(dir, subprocess, digests, windowsWorker, extraArgs = 
 
 await test('WSL read preparation is one fixed positional-parameter shell call plus the worker (#576)', async () => {
   if (process.platform !== 'win32') {
-    console.log('  (POSIX host: merged WSL preparation needs real Windows drive roots; this check needs Windows)')
+    skipCheck('WSL read preparation is one fixed positional-parameter shell call plus the worker (#576)', 'POSIX host: merged WSL preparation needs real Windows drive roots; this check needs Windows', ['win32'])
     return
   }
   await withTempDir('wsl-prepare-merge', async (dir) => {
@@ -131,9 +138,42 @@ await test('WSL read preparation is one fixed positional-parameter shell call pl
   })
 })
 
+await test('WSL delegation adds Linux credential roots below the derived home and keeps mapped roots', async () => {
+  if (process.platform !== 'win32') {
+    skipCheck('WSL delegation adds Linux credential roots below the derived home and keeps mapped roots', 'POSIX host: delegation needs Windows drive roots; this check needs Windows', ['win32'])
+    return
+  }
+  await withTempDir('wsl-home-roots', async (dir) => {
+    const digests = stagePackage(dir)
+    const windowsWorker = path.join(dir, 'runtime', 'win32-x64', 'dsh-ops-worker.exe')
+    const payload = path.join(dir, 'runtime', 'linux-x64', 'dsh-ops-worker')
+    const payloadLinux = mountedPath(payload)
+    const roots = expectedDriveRoots(payload, ...denyRoots)
+    const envelope = workerEnvelope('file', { tool: 'glob', args: { path: `${unc}\\home\\u\\project\\*.txt` },
+      root: `${unc}\\home\\u\\project`, deny_roots: denyRoots, deny_credential_names: true })
+    const subprocess = fakeSubprocess({
+      prepare: () => ({ stdout: preparedOutput(roots, payloadLinux, digests['linux-x64']) }),
+      worker: { stdout: JSON.stringify({ status: 'completed', pageComplete: true, items: ['/home/u/project/a.txt'] }) },
+    })
+    const attempt = await tryWslRead(subprocess, windowsWorker, envelope, 'C:\\', new AbortController().signal, () => true, undefined,
+      { platform: 'win32', packageRoot: dir, env: { DSH_OPS_WSL_READS: '1', SystemRoot: 'C:\\Windows' } })
+    assert.equal(attempt.handled, true, JSON.stringify(attempt))
+    assert.deepEqual(attempt.value.items, [`${unc}\\home\\u\\project\\a.txt`])
+    const delegated = JSON.parse(subprocess.calls[1].stdio.stdin.data)
+    assert.equal(delegated.request.root, '/home/u/project')
+    const deny = delegated.request.deny_roots
+    assert.equal(new Set(deny).size, deny.length, `deny_roots must be deduplicated: ${JSON.stringify(deny)}`)
+    for (const kept of ['/mnt/c/Users/pc/.ssh', '/mnt/d/private/creds']) assert.ok(deny.includes(kept), `mapped root ${kept} must stay`)
+    for (const suffix of linuxSuffixes) assert.ok(deny.includes(`/home/u/${suffix}`), `Linux home credential root /home/u/${suffix} must be delegated`)
+    assert.ok(!deny.includes('/home'), 'the whole Linux home namespace must not be frozen')
+    assert.ok(!deny.includes('/home/u/project'), 'the project root must stay readable')
+    assert.ok(!deny.includes('/home/u'), 'the user home itself is not a credential root')
+  })
+})
+
 await test('a mismatched payload digest still falls back to the Windows worker (#576)', async () => {
   if (process.platform !== 'win32') {
-    console.log('  (POSIX host: the digest fallback check needs real Windows drive roots; this check needs Windows)')
+    skipCheck('a mismatched payload digest still falls back to the Windows worker (#576)', 'POSIX host: the digest fallback check needs real Windows drive roots; this check needs Windows', ['win32'])
     return
   }
   await withTempDir('wsl-prepare-digest', async (dir) => {
@@ -154,7 +194,7 @@ await test('a mismatched payload digest still falls back to the Windows worker (
 
 await test('a failing preparation script still falls back to the Windows worker (#576)', async () => {
   if (process.platform !== 'win32') {
-    console.log('  (POSIX host: the preparation fallback check needs real Windows drive roots; this check needs Windows)')
+    skipCheck('a failing preparation script still falls back to the Windows worker (#576)', 'POSIX host: the preparation fallback check needs real Windows drive roots; this check needs Windows', ['win32'])
     return
   }
   await withTempDir('wsl-prepare-fail', async (dir) => {

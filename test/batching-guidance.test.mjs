@@ -6,7 +6,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { assert, test, report, PACKAGE_ROOT } from './lib/harness.mjs'
+import { assert, test, report, withTempDir, PACKAGE_ROOT } from './lib/harness.mjs'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import { Context } from '@deepseek-ai/cordis'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
@@ -29,23 +29,34 @@ await test('the shipped guidance is English Markdown with its host-source identi
   assert.equal(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-notice')
   assert.notEqual(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-guidance')
   // A wording or format change is a product change and must bump the revision.
-  assert.equal(BATCHING_GUIDANCE_REVISION, '11')
+  assert.equal(BATCHING_GUIDANCE_REVISION, '12')
+  // The host PTC instructions forbid console; teaching it here would contradict them.
+  assert.doesNotMatch(text, /console\.log/u)
 })
 
 await test('the guidance loader returns exactly the shipped Markdown file', () => {
   assert.equal(loadBatchingGuidance(), fs.readFileSync(GUIDANCE_FILE, 'utf8').trim())
-  // Repeated loads serve the cache instead of reading the file again.
-  assert.equal(loadBatchingGuidance(), loadBatchingGuidance())
 })
 
-await test('an unreadable guidance file degrades to an empty string without throwing', () => {
-  const missing = path.join(PACKAGE_ROOT, 'prompts', 'missing-guidance.md')
+await test('the guidance loader caches per location instead of re-reading the file', () => withTempDir('batching-guidance-cache', dir => {
+  // A rewritten file is the observable difference: comparing two calls on an
+  // unchanged file passes even without a cache, so it proves nothing.
+  const file = path.join(dir, 'guidance.md')
+  fs.writeFileSync(file, 'first version')
+  assert.equal(loadBatchingGuidance(file), 'first version')
+  fs.writeFileSync(file, 'second version')
+  assert.equal(loadBatchingGuidance(file), 'first version', 'the second load must serve the cache, not the rewritten file')
+}))
+
+await test('an unreadable guidance file degrades to an empty string without throwing', () => withTempDir('batching-guidance-missing', dir => {
+  const missing = path.join(dir, 'missing-guidance.md')
   let text
   assert.doesNotThrow(() => { text = loadBatchingGuidance(missing) })
   assert.equal(text, '')
-  // The failure is cached as well, so later deliveries stay silent.
-  assert.equal(loadBatchingGuidance(missing), '')
-})
+  // The failure is cached as well: creating the file later must not resurrect it.
+  fs.writeFileSync(missing, 'now readable')
+  assert.equal(loadBatchingGuidance(missing), '', 'the failed load stays cached after the file appears')
+}))
 
 await test('the ops-ptc row is the one row configured to deliver the guidance', async () => {
   const { parse } = await import('yaml')
@@ -192,7 +203,7 @@ await test('the core rules require JSON-safe completions', () => {
 await test('the shipped lesson measures its declared trimmed size', () => {
   // The trim record in the PR declares this size; a wording edit must bump the
   // revision and this number together. The 84 B delivery prefix is counted separately.
-  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 8844)
+  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 8802)
 })
 
 await test('a loader scope adapts output markers to its declared host contract', () => {

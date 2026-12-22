@@ -1,4 +1,5 @@
 /** Read-only projection of live DSH tool events; never executes or retains tool input/output. */
+import { ConfigError } from '../config-error.js'
 import { FILE_TOOLS, IN_PROCESS_TOOLS, publicToolName } from '../policy.js'
 import { PTC_TOOLS } from '../projections/ptc/contract.js'
 import type { BusinessOutcome, ResultDetails } from './result.js'
@@ -41,15 +42,18 @@ function transportFailed(data: Record<string, unknown>, nested: boolean): boolea
   return record(data.message) && data.message.isError === true
 }
 
-/** Validate retention settings shared by the optional observer and its bundle row. */
+/**
+ * Validate retention settings shared by the optional observer and its bundle row.
+ * @throws ConfigError naming an unknown key or an out-of-range limit.
+ */
 export function resolveActivityConfig(options: unknown = {}): Readonly<ActivityConfig> {
-  if (!record(options)) throw new Error('TUI activity config must be an object')
-  for (const key of Object.keys(options)) if (!Object.hasOwn(ACTIVITY_DEFAULTS, key)) throw new Error('Unknown TUI activity config key: ' + key)
+  if (!record(options)) throw new ConfigError('TUI activity config must be an object')
+  for (const key of Object.keys(options)) if (!Object.hasOwn(ACTIVITY_DEFAULTS, key)) throw new ConfigError('Unknown TUI activity config key: ' + key)
   const config: ActivityConfig = { ...ACTIVITY_DEFAULTS }
   for (const [key, ceiling] of [['maxSessions', 256], ['maxActive', 1024], ['recentLimit', 64]] as const) {
     const value = Object.hasOwn(options, key) ? options[key] : config[key]
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > ceiling) {
-      throw new Error(key + ' must be an integer from 1 to ' + ceiling)
+      throw new ConfigError(key + ' must be an integer from 1 to ' + ceiling)
     }
     config[key] = value
   }

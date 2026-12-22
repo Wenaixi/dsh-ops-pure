@@ -5,7 +5,7 @@ import { NIUBASH_PACKAGE_PATH } from '../lib/cli/niubash-payload.js'
 import { syntheticNiubashTree } from './lib/niubash-distribution-fixture.mjs'
 import { assert, report, skipSuite, test, withTempDir } from './lib/harness.mjs'
 
-if (process.platform !== 'win32') skipSuite('shells-msys-shared-section', 'requires the Windows Niubash runtime branch')
+if (process.platform !== 'win32') skipSuite('shells-msys-shared-section', 'requires the Windows Niubash runtime branch', 'platform')
 
 await test('a CreateFileMapping shared-section failure is EXECUTOR_UNAVAILABLE, never a denial', async () => {
   await withTempDir('niu-section', async root => {

@@ -3,13 +3,11 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import { privateRuntimePath } from '../lib/bash-ipc.js'
-import { pinnedBashExecutable } from '../lib/shells/pinned.js'
 import { bashToolDefinition } from '../lib/shells/tool.js'
-import { assert, report, test, withTempDir } from './lib/harness.mjs'
+import { assert, report, test, withTempDir, bashOrSkip } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 
-const bash = process.platform === 'win32'
-  ? pinnedBashExecutable({ file: process.env.DSH_OPS_TEST_BASH }) : '/bin/bash'
+const bash = process.platform === 'win32' ? bashOrSkip('shells-input') : '/bin/bash'
 
 await test('private MSYS PATH preserves caller tool precedence after required usr/bin (#364)', async () => {
   await withTempDir('shell-path', async root => {

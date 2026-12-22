@@ -26,6 +26,7 @@ import { NIUBASH_MANIFEST_SHA256 } from './niubash-payload.js'
 import { preparedNiubashEntries, retirePreparedNiubash } from '../niubash/prepared-cache.js'
 import { NIUBASH_FACES, NIUBASH_WINUXCMD, niubashFacePath } from '../niubash/faces.js'
 import { pendingRoot, planPendingSweep, sweepPendingScratch } from './pending-scratch.js'
+import { CLI_NAME } from '../cli-name.js'
 
 /** The resource classes this command knows, and the only ones it may print or touch. */
 export type CacheKind = 'pending-scratch' | 'niubash-sibling' | 'ipc-quarantine' | 'audit-tmp' | 'exec-tree'
@@ -316,6 +317,10 @@ export function cacheInventory({ home = dshHome(), roots = [], tmpRoot, now = Da
 /** What one apply run did, with the same rows as the inventory. */
 export interface CacheReclaimResult extends CacheInventory {
   deletedBytes: number
+  /** Staged siblings reused as the target: the tree moved, so no bytes were freed. */
+  reused: number
+  /** Previous siblings restored to the target: the tree moved, so no bytes were freed. */
+  restored: number
   errors: number
 }
 
@@ -377,25 +382,31 @@ export function cacheReclaim({
   if (apply && !allHostsStopped) throw new CacheSafetyError('Stop every OPS host and Bash job, then confirm with --yes --all-hosts-stopped. No cache was changed.')
   const inventory = cacheInventory({ ...options, home, now, roots: options.roots ?? [] })
   const wanted = new Set(kinds)
-  const result: CacheReclaimResult = { ...inventory, deletedBytes: 0, errors: 0 }
+  const result: CacheReclaimResult = { ...inventory, deletedBytes: 0, reused: 0, restored: 0, errors: 0 }
+  // Each sweep below decides one whole batch at a time. Run it once per kind and reuse the
+  // outcome: a second run would find the batch already handled and mark its own row kept.
+  let pendingSweep: ReturnType<typeof sweepPendingScratch> | undefined
+  let niubashDecisions: ReturnType<typeof reclaimNiubashSiblings> | undefined
   for (const item of result.items) {
     if (!wanted.has(item.kind)) continue
     item.action = item.decision === 'unverified' ? 'unverified' : 'kept'
     if (!apply || item.decision !== 'reclaimable') continue
     try {
       if (item.kind === 'pending-scratch') {
-        const sweep = sweepPendingScratch({ home, tmpRoot: inventory.root.temp, now: () => now, log })
+        const sweep = (pendingSweep ??= sweepPendingScratch({ home, tmpRoot: inventory.root.temp, now: () => now, log }))
         const removed = sweep.removed.includes(item.path)
         item.action = removed ? 'deleted' : (sweep.unverified.includes(item.path) ? 'unverified' : 'kept')
         if (removed) result.deletedBytes += item.bytes
       } else if (item.kind === 'niubash-sibling') {
-        const decisions = reclaimNiubashSiblings(niubashTarget(home), { log })
+        const decisions = (niubashDecisions ??= reclaimNiubashSiblings(niubashTarget(home), { log }))
         const decision = decisions.find((candidate) => candidate.path === item.path)
         item.action = decision === undefined ? 'kept'
           : decision.action === 'reused' ? 'reused'
             : decision.action === 'restored' ? 'restored'
               : decision.action === 'removed' ? 'deleted' : 'kept'
-        if (item.action === 'deleted' || item.action === 'reused' || item.action === 'restored') result.deletedBytes += item.bytes
+        if (item.action === 'deleted') result.deletedBytes += item.bytes
+        else if (item.action === 'reused') result.reused += 1
+        else if (item.action === 'restored') result.restored += 1
       } else if (item.kind === 'exec-tree' && item.evidence === 'prepared-cache-namespace') {
         const removed = retirePreparedNiubash(item.path)
         item.action = removed ? 'deleted' : 'kept'
@@ -404,6 +415,11 @@ export function cacheReclaim({
           item.detail = 'could not retire or remove the prepared cache directory'
           result.errors += 1
         }
+      } else if (item.kind === 'ipc-quarantine') {
+        // Quarantined copies belong to the Bash IPC lifecycle: only its own sweep below, under
+        // the lifecycle lock and the lease check, may remove them. Renaming one aside here would
+        // bypass that lock and leave a `.reclaim-*` name the IPC inventory no longer recognizes.
+        continue
       } else {
         const outcome = removeAsAside(item.path, now, item.kind === 'exec-tree')
         item.action = outcome.ok ? 'deleted' : 'kept'
@@ -487,13 +503,13 @@ export function commandCache(action: string, {
     }, null, 2))
     return errors > 0 ? 1 : 0
   }
-  if (items.length === 0) console.log('dsh-ops cache: nothing to report')
+  if (items.length === 0) console.log(`${CLI_NAME} cache: nothing to report`)
   for (const item of items) console.log(formatCacheItem(item))
   console.log('')
   console.log('reclaimable: ' + (report.totals.reclaimableBytes / (1024 * 1024)).toFixed(1) + ' MiB; kept: '
     + (report.totals.keptBytes / (1024 * 1024)).toFixed(1) + ' MiB; unverified: '
     + (report.totals.unverifiedBytes / (1024 * 1024)).toFixed(1) + ' MiB')
-  if (!apply) console.log('Preview only. Reclaim after stopping all OPS hosts: dsh-ops cache reclaim --yes --all-hosts-stopped')
+  if (!apply) console.log(`Preview only. Reclaim after stopping all OPS hosts: ${CLI_NAME} cache reclaim --yes --all-hosts-stopped`)
   else console.log('reclaimed: ' + (deletedBytes / (1024 * 1024)).toFixed(1) + ' MiB; failed entries: ' + errors)
   return errors > 0 ? 1 : 0
 }

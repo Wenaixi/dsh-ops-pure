@@ -41,7 +41,7 @@ export function useRuntime(api: RuntimeRemote): RuntimeState {
   useEffect(() => {
     mounted.current = true
     void refresh()
-    return () => { mounted.current = false; cancellation.current?.abort() }
+    return () => { mounted.current = false; cancellation.current?.abort(); epoch.current += 1 }
     // The remote identity is the mount boundary: a replaced service restarts the read.
   }, [api])
 
@@ -56,14 +56,15 @@ export function useRuntime(api: RuntimeRemote): RuntimeState {
   }
 
   async function preview(action: RuntimeAction): Promise<void> {
+    const current = ++epoch.current
     setBusy(true); setMessage(''); setResult(undefined); setPlan(undefined)
     try {
       const response = await api.plan(action)
-      if (!mounted.current) return
+      if (!mounted.current || current !== epoch.current) return
       if (response.ok) setPlan(response.value)
       else setMessage(response.error.message)
-    } catch (error) { if (mounted.current) setMessage(errorText(error)) }
-    finally { if (mounted.current) setBusy(false) }
+    } catch (error) { if (mounted.current && current === epoch.current) setMessage(errorText(error)) }
+    finally { if (mounted.current && current === epoch.current) setBusy(false) }
   }
 
   async function execute(): Promise<void> {
@@ -87,6 +88,10 @@ export function useRuntime(api: RuntimeRemote): RuntimeState {
     snapshot, at, busy, message, plan, result,
     refresh: () => refresh(), preview, execute,
     cancel: () => cancellation.current?.abort(),
-    dismiss: () => setPlan(undefined),
+    dismiss: () => {
+      epoch.current += 1
+      setPlan(undefined)
+      if (cancellation.current === undefined) setBusy(false)
+    },
   }
 }

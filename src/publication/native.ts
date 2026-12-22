@@ -56,6 +56,17 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
     const entries = new Map<Agent, Entry>()
     let stopped = false, mutating = false
     const ownership = await ownScopes(ctx, 'native-files', () => reconcile(), gate.allows)
+    // The row above is already in the family table. If this fiber entered
+    // UNLOADING during that await, every later registration throws
+    // INACTIVE_EFFECT and no disposer would ever reach the row (or the entries
+    // attached before it): bind the whole lifecycle first and dispose on failure.
+    try {
+      ctx.effect(() => () => {
+        stopped = true
+        for (const agent of [...entries.keys()]) detach(agent)
+        ownership.dispose()
+      }, `dsh-ops: ${mode} native lifecycle`)
+    } catch (error) { ownership.dispose(); throw error }
     const clear = (entry: Entry): void => {
       entry.owned.clear()
       for (const dispose of entry.disposers.splice(0)) {
@@ -183,11 +194,6 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
         text: context => renderGuidance(context.agent ?? context.scope as Agent, executionToolStep(context)),
       }), `dsh-ops: ${mode} tooling guidance`)
     }
-    ctx.effect(() => () => {
-      stopped = true
-      for (const agent of [...entries.keys()]) detach(agent)
-      ownership.dispose()
-    }, `dsh-ops: ${mode} native lifecycle`)
     await Promise.all([...entries.values()].map(entry => entry.ready))
     ownership.refresh()
   })

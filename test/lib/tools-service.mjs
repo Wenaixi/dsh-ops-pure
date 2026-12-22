@@ -20,7 +20,36 @@
  */
 import { projectToolSchema } from '@deepseek-ai/dsh-tools'
 import { toolConditionalDefinitions, toolDefinitions, toolExecutable, toolLookup } from '../../lib/adapter/dsh/tools-compat.js'
+import { CAPABILITIES } from '../../lib/capabilities/registry.js'
+import { publicToolName } from '../../lib/policy.js'
 import { registryDefinitions } from './host.mjs'
+
+/**
+ * Public names this package owns, derived from the capability registry plus the
+ * tools it publishes outside that catalogue.
+ *
+ * Tool names carry no distinguishing prefix any more, so a fixture that means
+ * "the OPS tools in this scope" cannot filter on spelling: a host tool or the
+ * PTC transport (`run_code`) would otherwise slip in, and a prefix filter would
+ * now match nothing at all. The registry is the authority for the catalogue
+ * tools; `status` (the integration diagnosis) and the PTC directory pair
+ * (`discover_tool`, `tool_info`) are published by rows of their own, so they are
+ * named here once instead of being re-guessed in every fixture.
+ */
+const UNCATALOGUED_TOOL_NAMES = Object.freeze(['status', 'discover_tool', 'tool_info'])
+export const OWNED_TOOL_NAMES = Object.freeze(new Set([
+  ...CAPABILITIES.map(entry => publicToolName(entry.rawName)),
+  ...UNCATALOGUED_TOOL_NAMES.map(publicToolName),
+]))
+
+/**
+ * Whether one name belongs to a tool this package owns.
+ * @param {string} name - the tool name.
+ * @returns {boolean} true when the capability registry declares it.
+ */
+export function isOwnedToolName(name) {
+  return OWNED_TOOL_NAMES.has(name)
+}
 
 /**
  * Whether this host admits model steps through a registry `ToolStep` (0.3)

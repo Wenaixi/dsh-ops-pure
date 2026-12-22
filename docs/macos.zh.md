@@ -41,17 +41,15 @@ macOS 12 当作完整支持；该回退是独立后续项，不属于本次变�
 ## Shell
 
 Bash 是主包的 **Windows-only 可选 npm 载荷**；PowerShell 由宿主管理。macOS 不落地任何载荷，也没有
-postinstall 下载器。macOS 的 `ops_bash` 默认开启，按显式 `bashPath`、PATH、Homebrew/系统位置解析：
+postinstall 下载器。macOS 的 `bash` 默认开启，按显式 `bashPath`、PATH、Homebrew/系统位置解析：
 
 - Apple Silicon Homebrew：`/opt/homebrew/bin/bash`
 - Intel Homebrew：`/usr/local/bin/bash`
 - 系统 Bash：`/bin/bash`
 
 ```yaml
-- id: dsh-ops-mode-standard
-  name: dsh-ops/mode-standard
-  config:
-    bashPath: /opt/homebrew/bin/bash   # Intel Homebrew: /usr/local/bin/bash
+standard:
+  bashPath: /opt/homebrew/bin/bash   # Intel Homebrew: /usr/local/bin/bash
 ```
 
 没有 Homebrew Bash 时 `/bin/bash` 可用。受限调用仍然要求 DSH 的宿主隔离；隔离不可用是执行器失败，

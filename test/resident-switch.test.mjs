@@ -16,7 +16,7 @@ import { resolveShells } from '../lib/shells.js'
 import { bootHost, shutdown, scopedToolNames } from './lib/host.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
-import { definitionsOf } from './lib/tools-service.mjs'
+import { definitionsOf, isOwnedToolName } from './lib/tools-service.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 
 await test('resident settings exist only on enhanced presets, default on, and have no global gate', () => {
@@ -48,7 +48,7 @@ await test('resident settings exist only on enhanced presets, default on, and ha
 
 requireWorker('resident-switch')
 // The shell slot is resolved by the host, not by the resident/dynamic switches.
-// `ops_bash` is a Windows-only publication: a posix session runs the host bash, so
+// `bash` is a Windows-only publication: a posix session runs the host bash, so
 // the resolver finding /bin/bash must never be read as "the tool is published".
 // On Windows the throwaway DSH_HOME may still carry no pinned shell, so combine the
 // platform gate with that same resolver instead of assuming a payload.
@@ -130,8 +130,8 @@ for (const mode of ['ptc']) for (const residentTools of [true, false]) for (cons
       if (dynamicTools) {
         const requested = residentTools ? ['stat'] : ['stat', 'result']
         const selected = await executeCall(ctx, { agent, toolSet: agent.prepared.toolSet, name: 'run_code',
-          arguments: { description: 'Load progressive OPS APIs', code: `const selected = await tools.ops_load_sdk({tools:${JSON.stringify(requested)}});
-            const blocked = await tools.ops_load_sdk({tools:['inspect_local_file']}); return {selected,blocked}` },
+          arguments: { description: 'Load progressive OPS APIs', code: `const selected = await tools.load_sdk({tools:${JSON.stringify(requested)}});
+            const blocked = await tools.load_sdk({tools:['inspect_local_file']}); return {selected,blocked}` },
           callId: 'resident-' + ++sequence, signal: new AbortController().signal })
         assert.equal(selected.isError, false, JSON.stringify(selected))
         assert.equal(selected.value.result.selected.status, 'completed', JSON.stringify(selected))
@@ -155,9 +155,9 @@ await test('ops-ptc: the typed directory ignores residentTools and publishes onl
       // The directory surface is the set of catalog APIs a scope can reach: exactly
       // the two discovery entries, because the resident file tools belong to the ptc
       // row and this row's resident switch has no surface to add. The plugin-level
-      // `ops_status` diagnosis is mounted for every built-in mode and is not a catalog
+      // `status` diagnosis is mounted for every built-in mode and is not a catalog
       // entry, so it is asserted on its own rather than folded into that count.
-      const visibleOps = names(ctx, agent).filter(name => name.startsWith('ops_')).sort()
+      const visibleOps = names(ctx, agent).filter(isOwnedToolName).sort()
       assert.equal(visibleOps.includes(publicToolName('status')), true,
         'resident=' + residentTools + ': the plugin-level diagnosis stays mounted')
       assert.deepEqual(visibleOps.filter(name => name !== publicToolName('status')).sort(),
@@ -203,7 +203,7 @@ await test('a row with batchingGuidance off publishes no notice at all', () => w
     await waitFor(() => names(ctx, agent).includes(publicToolName('stat')))
     // The same program earns a plan notice on a row that enabled the switch.
     const result = await executeCall(ctx, { agent, toolSet: agent.prepared.toolSet, name: 'run_code',
-      arguments: { description: 'Thin fixture', code: 'const r = await tools.ops_stat({ path: "a" })\nreturn r.status' },
+      arguments: { description: 'Thin fixture', code: 'const r = await tools.stat({ path: "a" })\nreturn r.status' },
       callId: 'batching-off-' + ++sequence, signal: new AbortController().signal })
     assert.equal(result.isError, false, JSON.stringify(result))
     assert.equal((result.additionalContexts ?? []).length, 0, 'switch off: no listener, therefore no notice')
@@ -256,7 +256,7 @@ await test('ptc batchingGuidance teaches once on the first pre-step as user-role
     // A thin program queues a notice for the next pre-step; the tool result itself
     // stays untouched, so nothing marks the guidance as plugin context.
     const run = await executeCall(ctx, { agent, toolSet: agent.prepared.toolSet, name: 'run_code',
-      arguments: { description: 'Thin fixture', code: 'const r = await tools.ops_stat({ path: "a" })\nreturn r.status' },
+      arguments: { description: 'Thin fixture', code: 'const r = await tools.stat({ path: "a" })\nreturn r.status' },
       callId: 'batching-teach-1', signal: new AbortController().signal })
     assert.equal(run.isError, false, JSON.stringify(run))
     assert.equal((run.additionalContexts ?? []).length, 0, 'guidance never rides the tool result')
@@ -276,9 +276,9 @@ await test('a loader-less ptc row teaches only what it publishes', () => withTem
     const taught = guidanceOf(await drivePreStep(agent, 1))
     assert.equal(taught.length, 1, JSON.stringify(taught))
     const text = textsOf(taught)
-    assert.equal(text.includes('ops_load_sdk'), false, 'the unreachable loader is gone')
+    assert.equal(text.includes('load_sdk'), false, 'the unreachable loader is gone')
     assert.match(text, /call what is published/, 'the direct-call step replaces it')
-    assert.match(text, /ops_stat/, 'the published API is listed instead')
+    assert.match(text, /stat/, 'the published API is listed instead')
     // The only file API this scope publishes is the resident reader, so the lesson must
     // state its contract: directories are rejected, concrete paths are required.
     assert.match(text, /rejects directories/, 'the inspect path requirement is taught')
@@ -299,18 +299,18 @@ await test('a read-only loader-less lesson and notice keep the mutating API out'
     const first = await drivePreStep(agent, 1)
     const step3 = step3Of(textsOf(guidanceOf(first)))
     assert.ok(step3.length > 0, 'the direct-call section is present')
-    assert.equal(step3.includes('ops_edit_file'), false, 'the read-only surface drops the mutating API')
-    assert.match(step3, /ops_inspect_local_file/, 'the resident reader stays listed')
+    assert.equal(step3.includes('edit_file'), false, 'the read-only surface drops the mutating API')
+    assert.match(step3, /inspect_local_file/, 'the resident reader stays listed')
     assert.match(step3, /rejects directories/, 'the exact-path note stays with the reader')
     commitGuidance(ctx, agent, guidanceOf(first))
     // The same surface narrows the bypass notice: no write API, the reader stays named.
     const result = await executeCall(ctx, { agent, toolSet: agent.prepared.toolSet, name: 'run_code',
-      arguments: { description: 'shape fixture', code: 'const r = await tools.ops_bash({ description: "list", command: "ls -la" })\nreturn r.stdout.text' },
+      arguments: { description: 'shape fixture', code: 'const r = await tools.bash({ description: "list", command: "ls -la" })\nreturn r.stdout.text' },
       callId: 'readonly-lesson-' + ++sequence, signal: new AbortController().signal })
     assert.equal((result.additionalContexts ?? []).length, 0, 'the notice never rides the tool result')
     const notice = textsOf(guidanceOf(await drivePreStep(agent, 1)))
-    assert.equal(notice.includes('ops_edit_file'), false, 'the notice keeps the mutating API out')
-    assert.match(notice, /ops_inspect_local_file/, 'the resident reader stays named')
+    assert.equal(notice.includes('edit_file'), false, 'the notice keeps the mutating API out')
+    assert.match(notice, /inspect_local_file/, 'the resident reader stays named')
   } finally { await shutdown(ctx) }
 }))
 
@@ -323,7 +323,7 @@ await test('a writable loader-less lesson lists what its row always loads', () =
     // is what keeps the narrowing keyed on the policy instead of always on.
     const taught = guidanceOf(await drivePreStep(agent, 1))
     assert.equal(taught.length, 1, JSON.stringify(taught))
-    assert.match(step3Of(textsOf(taught)), /ops_edit_file/, 'a writable scope teaches what its row always loads')
+    assert.match(step3Of(textsOf(taught)), /edit_file/, 'a writable scope teaches what its row always loads')
   } finally { await shutdown(ctx) }
 }))
 
@@ -334,7 +334,7 @@ await test('ptc without batchingGuidance teaches nothing on the first turn', () 
     await waitFor(() => names(ctx, agent).includes(publicToolName('stat')))
     assert.equal(guidanceOf(await drivePreStep(agent, 1)).length, 0)
     const run = await executeCall(ctx, { agent, toolSet: agent.prepared.toolSet, name: 'run_code',
-      arguments: { description: 'Thin fixture', code: 'const r = await tools.ops_stat({ path: "a" })\nreturn r.status' },
+      arguments: { description: 'Thin fixture', code: 'const r = await tools.stat({ path: "a" })\nreturn r.status' },
       callId: 'batching-off-teach', signal: new AbortController().signal })
     assert.equal(run.isError, false, JSON.stringify(run))
     assert.equal((run.additionalContexts ?? []).length, 0, 'switch off: no listener, therefore no lesson and no notice')
@@ -352,22 +352,22 @@ await test('the root run_code trigger answers on the next pre-step', () => withT
       arguments: { description: 'shape fixture', code }, callId: 'shape-' + ++sequence, signal: new AbortController().signal })
     const nextText = async () => textsOf(guidanceOf(await drivePreStep(agent, 1)))
     // A compliant program earns nothing, which is what keeps the notice meaningful.
-    const good = await run('// plan: stat one path; stat another\nconst [a, b] = await Promise.all([tools.ops_stat({ path: "a" }), tools.ops_stat({ path: "b" })])\nreturn { a, b }')
+    const good = await run('// plan: stat one path; stat another\nconst [a, b] = await Promise.all([tools.stat({ path: "a" }), tools.stat({ path: "b" })])\nreturn { a, b }')
     assert.equal(good.isError, false, JSON.stringify(good))
     assert.equal((good.additionalContexts ?? []).length, 0, 'the result itself carries no guidance')
     assert.equal(await nextText(), '', 'a compliant program earns no notice')
     // No plan line: the plan category speaks, and it says only that the comment is missing.
-    const thin = await run('const r = await tools.ops_stat({ path: "a" })\nreturn r.status')
+    const thin = await run('const r = await tools.stat({ path: "a" })\nreturn r.status')
     assert.equal(thin.isError, false, JSON.stringify(thin))
     const planNotice = await nextText()
     assert.match(planNotice, /did not open with a plan line/, 'the plan notice rides the next pre-step')
     assert.doesNotMatch(planNotice, /Promise\.all/, 'the plan notice stays about the comment')
     // A shell listing is a bypass; resident file APIs are reachable without loading,
     // so the notice still names them even though this pool could not load them.
-    const bypass = await run('const r = await tools.ops_bash({ description: "list", command: "ls -la" })\nreturn r.stdout.text')
+    const bypass = await run('const r = await tools.bash({ description: "list", command: "ls -la" })\nreturn r.stdout.text')
     const bypassNotice = await nextText()
-    assert.match(bypassNotice, /ops_inspect_local_file/, 'the notice names the resident file API')
-    assert.doesNotMatch(bypassNotice, /ops_bash/, 'the shell it just accused is not offered as the fix')
+    assert.match(bypassNotice, /inspect_local_file/, 'the notice names the resident file API')
+    assert.doesNotMatch(bypassNotice, /bash/, 'the shell it just accused is not offered as the fix')
     // The trigger queues text and never rewrites the tool result itself.
     assert.equal(thin.value.result, 'completed', JSON.stringify(thin.value))
   } finally { await shutdown(ctx) }
@@ -382,12 +382,12 @@ await test('a read-only agent is never told to edit files through the notice', (
     // The policy is resolved per delivery, so a read-only session narrows the surface.
     agent.session.mode = 'read-only'
     const result = await executeCall(ctx, { agent, toolSet: agent.prepared.toolSet, name: 'run_code',
-      arguments: { description: 'shape fixture', code: 'const r = await tools.ops_bash({ description: "list", command: "ls -la" })\nreturn r.stdout.text' },
+      arguments: { description: 'shape fixture', code: 'const r = await tools.bash({ description: "list", command: "ls -la" })\nreturn r.stdout.text' },
       callId: 'readonly-' + ++sequence, signal: new AbortController().signal })
     assert.equal((result.additionalContexts ?? []).length, 0)
     const text = textsOf(guidanceOf(await drivePreStep(agent, 1)))
-    assert.doesNotMatch(text, /ops_edit_file/, 'a read-only agent is not taught to mutate')
-    assert.match(text, /ops_inspect_local_file/, 'the reachable file API stays named')
+    assert.doesNotMatch(text, /edit_file/, 'a read-only agent is not taught to mutate')
+    assert.match(text, /inspect_local_file/, 'the reachable file API stays named')
   } finally { await shutdown(ctx) }
 }))
 

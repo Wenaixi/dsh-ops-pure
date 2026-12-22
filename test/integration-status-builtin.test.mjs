@@ -38,8 +38,8 @@ await test('a built-in preset session sees and executes its own status tool', ()
     const agent = { id: 'builtin', session: { id: 'builtin', mode: 'read-only', header: { cwd, agentPreset: 'minimal' } } }
     await ctx.plugin({ inject: ['tools'], apply(inner) { agent.ctx = createScope(inner, agent).ctx } })
     await ctx.serial('agent/created', { agent })
-    assert.notEqual(ctx.get('tools').get('ops_status', agent), undefined, 'the built-in row publishes the status tool to this agent')
-    const result = await dispatch(ctx, { agent, name: 'ops_status', arguments: {}, callId: 'builtin', signal: new AbortController().signal })
+    assert.notEqual(ctx.get('tools').get('status', agent), undefined, 'the built-in row publishes the status tool to this agent')
+    const result = await dispatch(ctx, { agent, name: 'status', arguments: {}, callId: 'builtin', signal: new AbortController().signal })
     assert.equal(result.isError, false, 'the status tool answers, it does not refuse')
     assert.equal(result.value.state, 'ready', 'the diagnosis recognises the built-in mode as selected and sound')
     assert.equal(result.value.preset, 'minimal', 'the built-in preset identity is reported, not an external row')
@@ -53,7 +53,7 @@ await test('a session of another built-in mode is not admitted by this gate', ()
     const agent = { id: 'other', session: { id: 'other', mode: 'read-only', header: { cwd, agentPreset: 'standard' } } }
     await ctx.plugin({ inject: ['tools'], apply(inner) { agent.ctx = createScope(inner, agent).ctx } })
     await ctx.serial('agent/created', { agent })
-    assert.equal(scopedToolNames(ctx, agent).includes('ops_status'), false, 'another mode\'s session gets no status tool from this row')
+    assert.equal(scopedToolNames(ctx, agent).includes('status'), false, 'another mode\'s session gets no status tool from this row')
   } finally { await shutdown(ctx) }
 }))
 
@@ -64,8 +64,8 @@ await test('the mode row alone admits a plain built-in session and keeps answeri
     const agent = { id: 'again', session: { id: 'again', mode: 'read-only', header: { cwd, agentPreset: 'minimal' } } }
     await ctx.plugin({ inject: ['tools'], apply(inner) { agent.ctx = createScope(inner, agent).ctx } })
     await ctx.serial('agent/created', { agent })
-    assert.notEqual(ctx.get('tools').get('ops_status', agent), undefined, 'the mode row owns the plain built-in session')
-    const answer = await dispatch(ctx, { agent, name: 'ops_status', arguments: {}, callId: 'again', signal: new AbortController().signal })
+    assert.notEqual(ctx.get('tools').get('status', agent), undefined, 'the mode row owns the plain built-in session')
+    const answer = await dispatch(ctx, { agent, name: 'status', arguments: {}, callId: 'again', signal: new AbortController().signal })
     assert.equal(answer.isError, false)
   } finally { await shutdown(ctx) }
 }))

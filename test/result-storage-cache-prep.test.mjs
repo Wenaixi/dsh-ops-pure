@@ -16,7 +16,7 @@ import { invoke as ptcCall } from '../lib/ptc/worker.js'
 import { resultStorage } from '../lib/kernel/result-storage.js'
 import { mountResultLifecycle, expireResultSession } from '../lib/kernel/result-lifecycle.js'
 requireWorker('result-storage-cache-prep')
-if (process.platform !== 'win32') skipSuite('result-storage-cache-prep', 'Windows cache preparation is Windows-specific')
+if (process.platform !== 'win32') skipSuite('result-storage-cache-prep', 'Windows cache preparation is Windows-specific', 'platform')
 class CacheSandbox extends LocalSandboxProvider {
   prepares = 0; confines = 0
   async confine(...args) { this.confines++; return super.confine(...args) }

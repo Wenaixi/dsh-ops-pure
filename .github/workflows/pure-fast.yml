@@ -139,8 +139,6 @@ jobs:
       - name: Pack pure variants (scoped + bare)
         shell: bash
         run: |
-          npm pack --ignore-scripts --pack-destination dist-release
-          node scripts/pack-variant.mjs dsh-ops-pure
           VARIANT_TGZ=$(node scripts/pack-variant.mjs dsh-ops-pure | tail -1)
           cp "$VARIANT_TGZ" dist-release/
           ls -la dist-release/

@@ -4,7 +4,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { DEFAULT_DISK_CONFIG, resolveDiskConfig } from '../lib/disk/ownership.js'
 import { DISK_STATUS_SCHEMA, diskStatus, renderDiskStatus } from '../lib/disk/status.js'
-import { measureFamily, measureTree } from '../lib/disk/measure.js'
+import { insideRoot, measureFamily, measureTree } from '../lib/disk/measure.js'
+import { CLI_NAME } from '../lib/cli-name.js'
 import { PACKAGE_ROOT, assert, report, test, withTempDir } from './lib/harness.mjs'
 
 const CLI = path.join(PACKAGE_ROOT, 'bin', 'dsh-ops.mjs')
@@ -246,7 +247,7 @@ await test('the CLI prints the same report as JSON and as a human table, deletin
 
     const human = run(['status'])
     assert.equal(human.status, 0, human.stderr)
-    assert.match(human.stdout, /^dsh-ops disk status - read-only report; nothing was created or deleted$/mu)
+    assert.match(human.stdout, new RegExp(`^${CLI_NAME} disk status - read-only report; nothing was created or deleted$`, 'mu'))
     assert.ok(human.stdout.includes('host-subprocess-local'))
     assert.ok(human.stdout.includes('never-touch'))
     assert.ok(human.stdout.includes('report-only'))
@@ -270,6 +271,16 @@ await test('the CLI prints the same report as JSON and as a human table, deletin
     assert.deepEqual([snapshot(fixture.home), snapshot(fixture.tmp), snapshot(fixture.workspace)], before,
       'no CLI invocation changed or created a file under the measured roots')
   })
+})
+
+await test('insideRoot checks whole segments, so a "..foo" child stays inside', () => {
+  const root = path.join(path.sep, 'tmp', 'root')
+  assert.equal(insideRoot(root, root), true)
+  assert.equal(insideRoot(path.join(root, 'sub'), root), true)
+  assert.equal(insideRoot(path.join(root, '..foo'), root), true, 'a leading ".." in a name is not a parent segment')
+  assert.equal(insideRoot(path.join(root, '..', 'x'), root), false)
+  assert.equal(insideRoot(path.join(root, '..'), root), false)
+  assert.equal(insideRoot(path.join(path.sep, 'elsewhere'), root), false)
 })
 
 report('disk-status')

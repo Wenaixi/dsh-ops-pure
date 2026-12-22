@@ -300,7 +300,8 @@ await test('the bypass notice names only the APIs its scope publishes', () => {
   // A scope that publishes nothing points at the official tools only.
   const none = noticeText('bypass', { loader: false, resident: [], loadable: [] })
   assert.match(none, /official tools/)
-  assert.equal(/ops_[a-z_]+/.test(none), false, 'no OPS name survives an empty surface')
+  assert.equal(['inspect_local_file', 'glob', 'grep', 'stat', 'read_files', 'edit_file', 'batch'].some(name => none.includes(name)), false,
+    'no OPS name survives an empty surface')
 })
 
 await test('a narrow pool is not told to load an API it cannot reach', () => {

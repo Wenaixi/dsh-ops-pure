@@ -12,17 +12,17 @@ import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import { createScope, scopeOf, scopeParentOf } from '@deepseek-ai/dsh-scope'
 import { evaluate, isJsExpr } from '@deepseek-ai/cordis-plugin-loader'
 import { bootHost, shutdown } from './lib/host.mjs'
-import { assert, test, report, waitFor, withTempDir, PACKAGE_ROOT } from './lib/harness.mjs'
-import { resolveWorker } from '../lib/ptc/runtime.js'
+import { assert, test, report, waitFor, withTempDir, PACKAGE_ROOT, workerOrSkip } from './lib/harness.mjs'
 import { schemaNamesOf } from './lib/tools-service.mjs'
-import { modeSectionName, publicToolName } from '../lib/policy.js'
+import { BASH_TOOL, modeSectionName, publicToolName } from '../lib/policy.js'
 
 const { parse } = YAML
-resolveWorker({})
+workerOrSkip('bundle-startup')
 // The shipped data-only bundle uses the public serialized Loader expression for platform defaults.
 const rows = parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'), 'utf8'))[0].insert
 const enabled = row => !(isJsExpr(row.disabled) ? evaluate({ process }, row.disabled.__jsExpr) : row.disabled)
-assert.deepEqual(rows.map(row => [row.id, row.name]), [['dsh-ops', 'dsh-ops']])
+const packageName = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8')).name
+assert.deepEqual(rows.map(row => [row.id, row.name]), [[packageName, packageName]])
 
 /** Mount the shipped enabled rows, each under its own component name. */
 async function mountBundle(ctx) {
@@ -78,34 +78,34 @@ for (const mode of ['read-only', 'workspace-write', 'danger-full-access']) {
         // A Standard-preset agent receives the resident native file tools, their
         // discovery entry, and no replaced official file tools.
         const standard = await mintAgent(ctx, presets, { id: `${mode}-standard`, mode, root, preset: 'standard', presentation: 'native' })
-        await waitFor(() => names(standard).includes('ops_inspect_local_file') && names(standard).includes('ops_discover_tools'), { what: `${mode} standard publication` })
-        for (const resident of ['ops_inspect_local_file', 'ops_glob', 'ops_grep']) assert.ok(names(standard).includes(resident), `${resident}: ${names(standard).join(', ')}`)
+        await waitFor(() => names(standard).includes(publicToolName('inspect_local_file')) && names(standard).includes(publicToolName('discover_tools')), { what: `${mode} standard publication` })
+        for (const resident of [publicToolName('inspect_local_file'), publicToolName('glob'), publicToolName('grep')]) assert.ok(names(standard).includes(resident), `${resident}: ${names(standard).join(', ')}`)
         const standardNames = await admitted(standard)
         assert.ok(['read', 'glob', 'grep'].every(name => !standardNames.includes(name)), 'admitted replacements exclude official schemas')
-        for (const name of ['ops_inspect_local_file', 'ops_glob', 'ops_grep']) assert.ok(standardNames.includes(name))
+        for (const name of [publicToolName('inspect_local_file'), publicToolName('glob'), publicToolName('grep')]) assert.ok(standardNames.includes(name))
         const absent = await executeCall(ctx, { agent: standard, name: 'read', arguments: { path: path.join(root, 'absent') } })
         assert.equal(absent.isError, true); assert.equal(absent.error.info.code, 'UNKNOWN_TOOL')
         assert.ok(names(standard).includes('write'), 'defaults must not mask standard-preset mutation tools')
-        assert.equal(names(standard).includes('ops_bash'), process.platform === 'win32', 'POSIX keeps the host bash; Windows replaces pwsh')
+        assert.equal(names(standard).includes(BASH_TOOL), process.platform === 'win32', 'POSIX keeps the host bash; Windows replaces pwsh')
         const standardPrompt = await assembled(standard)
-        assert.ok(standardPrompt.sections.some(section => section.name === modeSectionName('mode-standard') && String(section.text).includes('ops_inspect_local_file')), 'standard routing section names the resident surface')
-        assert.equal(standardNames.includes('ops_read_files'), false)
-        assert.equal(standardNames.includes('ops_result'), false)
-        const selected = await executeCall(ctx, { name: 'ops_discover_tools', arguments: { query: 'select:ops_read_files' }, agent: standard })
-        assert.deepEqual(selected.value.activated, ['ops_read_files'])
+        assert.ok(standardPrompt.sections.some(section => section.name === modeSectionName('mode-standard') && String(section.text).includes(publicToolName('inspect_local_file'))), 'standard routing section names the resident surface')
+        assert.equal(standardNames.includes(publicToolName('read_files')), false)
+        assert.equal(standardNames.includes(publicToolName('result')), false)
+        const selected = await executeCall(ctx, { name: publicToolName('discover_tools'), arguments: { query: 'select:' + publicToolName('read_files') }, agent: standard })
+        assert.deepEqual(selected.value.activated, [publicToolName('read_files')])
         await ctx.serial('session/event', standard.session, { type: 'step/end' })
-        const result = await executeCall(ctx, { name: 'ops_read_files', arguments: { files: [{ path: path.join(root, 'absent') }] }, agent: standard })
+        const result = await executeCall(ctx, { name: publicToolName('read_files'), arguments: { files: [{ path: path.join(root, 'absent') }] }, agent: standard })
         assert.equal(result.value.data.items[0].error.code, 'NOT_FOUND', JSON.stringify(result))
-        const pager = await executeCall(ctx, { name: 'ops_discover_tools', arguments: { query: 'select:ops_result' }, agent: standard })
-        assert.deepEqual(pager.value.activated, ['ops_result'])
-        assert.equal((await admitted(standard)).includes('ops_result'), false, 'selection cannot expand the current model step')
+        const pager = await executeCall(ctx, { name: publicToolName('discover_tools'), arguments: { query: 'select:' + publicToolName('result') }, agent: standard })
+        assert.deepEqual(pager.value.activated, [publicToolName('result')])
+        assert.equal((await admitted(standard)).includes(publicToolName('result')), false, 'selection cannot expand the current model step')
         await ctx.serial('session/event', standard.session, { type: 'step/end' })
-        assert.equal((await admitted(standard)).includes('ops_result'), true, 'owned pager becomes callable on the next step, including read-only mode')
+        assert.equal((await admitted(standard)).includes(publicToolName('result')), true, 'owned pager becomes callable on the next step, including read-only mode')
         console.log(`    startup ${mode}/standard: ${standardPrompt.tools.length} wire tools; resident OPS replaces read/glob/grep`)
 
         // A Cordis-preset agent is served by its own row, with its own section.
         const cordis = await mintAgent(ctx, presets, { id: `${mode}-cordis`, mode, root, preset: 'cordis', presentation: 'native' })
-        await waitFor(() => names(cordis).includes('ops_inspect_local_file'), { what: `${mode} cordis publication` })
+        await waitFor(() => names(cordis).includes(publicToolName('inspect_local_file')), { what: `${mode} cordis publication` })
         assert.equal((await admitted(cordis)).includes('read'), false)
         const cordisPrompt = await assembled(cordis)
         assert.ok(cordisPrompt.sections.some(section => section.name === modeSectionName('mode-cordis') && String(section.text).length > 0), 'cordis routing section')
@@ -113,8 +113,8 @@ for (const mode of ['read-only', 'workspace-write', 'danger-full-access']) {
         // The Minimal preset keeps its official tools and receives only the
         // discovery entry. It publishes no routing section.
         const minimal = await mintAgent(ctx, presets, { id: `${mode}-minimal`, mode, root, preset: 'minimal', presentation: 'native' })
-        await waitFor(() => names(minimal).includes('ops_discover_tools'), { what: `${mode} minimal discovery entry` })
-        for (const resident of ['ops_inspect_local_file', 'ops_read_files', 'ops_glob', 'ops_grep']) assert.equal((await admitted(minimal)).includes(resident), false, `${mode}: minimal publishes no ${resident}`)
+        await waitFor(() => names(minimal).includes(publicToolName('discover_tools')), { what: `${mode} minimal discovery entry` })
+        for (const resident of [publicToolName('inspect_local_file'), publicToolName('read_files'), publicToolName('glob'), publicToolName('grep')]) assert.equal((await admitted(minimal)).includes(resident), false, `${mode}: minimal publishes no ${resident}`)
         for (const official of ['read', 'glob', 'grep']) assert.ok(names(minimal).includes(official), `${mode}: minimal keeps ${official}`)
         const minimalPrompt = await assembled(minimal)
         assert.equal(minimalPrompt.sections.some(section => section.name.startsWith('dsh-ops:repository-tooling:mode-') && String(section.text).trim() !== ''), false, 'minimal publishes no routing text')
@@ -122,7 +122,7 @@ for (const mode of ['read-only', 'workspace-write', 'danger-full-access']) {
         // A PTC-preset agent publishes the scoped SDK surface and no native
         // routing text; official file tools stay visible (the PTC row replaces none).
         const ptc = await mintAgent(ctx, presets, { id: `${mode}-ptc`, mode, root, preset: 'ptc', presentation: 'ptc' })
-        await waitFor(() => names(ptc).includes('ops_load_sdk'), { what: `${mode} PTC publication` })
+        await waitFor(() => names(ptc).includes(publicToolName('load_sdk')), { what: `${mode} PTC publication` })
         // The legacy PTC row leaves the official file tools registered (its step
         // excludes them behind the program entry). The registry's PTC root builds
         // its SDK from every registration in the scope, so keeping the official
@@ -134,18 +134,18 @@ for (const mode of ['read-only', 'workspace-write', 'danger-full-access']) {
           assert.equal(names(ptc).includes('read'), true, 'the PTC row replaces no official file tool')
         } else {
           assert.equal(names(ptc).includes('read'), false, 'official file tools stay out of the PTC program surface')
-          assert.equal(names(ptc).includes('ops_inspect_local_file'), true, 'the PTC row publishes its reader as a program binding')
+          assert.equal(names(ptc).includes(publicToolName('inspect_local_file')), true, 'the PTC row publishes its reader as a program binding')
           // The registered view lists the reader; the step admission is what the
           // model may call as a native entry. Asserting the second half keeps the
           // contract falsifiable: a reader wrongly admitted as a native entry
           // fails here even though its registration is correct.
-          assert.equal((await admitted(ptc)).includes('ops_inspect_local_file'), false, 'a PTC binding is not a native entry')
+          assert.equal((await admitted(ptc)).includes(publicToolName('inspect_local_file')), false, 'a PTC binding is not a native entry')
           assert.ok((await names(minimal)).includes('read'), 'the official tool stays registered for native rows')
         }
         const ptcPrompt = await assembled(ptc)
         assert.deepEqual(ptcPrompt.tools.map(tool => tool.name), ['run_code'])
         assert.ok(ptcPrompt.sections.some(section => section.name === modeSectionName('mode-ptc') && String(section.text).length > 0), 'PTC routing section')
-        assert.equal((await admitted(ptc)).includes('ops_discover_tools'), false)
+        assert.equal((await admitted(ptc)).includes(publicToolName('discover_tools')), false)
       } finally { await shutdown(ctx) }
     })
   })
@@ -170,11 +170,11 @@ await test('a missing optional Bash leaves the native file surface available', a
       await presetScope.plugin({ inject: ['tools'], apply(inner) { agent.ctx = createScope(inner, agent, { parent: scopeOf(presetScope) }).ctx } })
       await ctx.serial('agent/created', { agent, source: 'startup' })
       const names = () => schemaNamesOf(ctx.get('tools'), agent)
-      await waitFor(() => names().includes('ops_inspect_local_file'), { what: 'native file publication without optional Bash' })
-      assert.equal(names().includes('ops_bash'), false)
-      await executeCall(ctx, { name: 'ops_discover_tools', arguments: { query: 'select:ops_read_files' }, agent })
+      await waitFor(() => names().includes(publicToolName('inspect_local_file')), { what: 'native file publication without optional Bash' })
+      assert.equal(names().includes(BASH_TOOL), false)
+      await executeCall(ctx, { name: publicToolName('discover_tools'), arguments: { query: 'select:' + publicToolName('read_files') }, agent })
       await ctx.serial('session/event', agent.session, { type: 'step/end' })
-      const result = await executeCall(ctx, { name: 'ops_read_files', arguments: { files: [{ path: path.join(root, 'absent') }] }, agent })
+      const result = await executeCall(ctx, { name: publicToolName('read_files'), arguments: { files: [{ path: path.join(root, 'absent') }] }, agent })
       assert.equal(result.value.data.items[0].status, 'error', JSON.stringify(result))
       assert.equal(result.value.data.items[0].error.code, 'NOT_FOUND')
     } finally { await shutdown(ctx) }

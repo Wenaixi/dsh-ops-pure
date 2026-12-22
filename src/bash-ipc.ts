@@ -4,13 +4,14 @@
 import { isNiubashExecutable, selectNiubash } from './niubash/runtime.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { dshHome } from './paths.js'
 export { recoverBashLifecycleLock } from './bash-ipc-lifecycle.js'
 import { errorMessage } from './shells/types.js'
 import { bashRuntimeFailure } from './bash-runtime-failure.js'
 import { patchMsys } from './bash-pe.js'
+import { CLI_NAME } from './cli-name.js'
 import { GENERATION_NAME, RETIRED_NAME, QUARANTINE_NAME, noLinks, assertNoLinks, plainDirectory, plainTree, withLifecycleLock, idleGeneration, markManaged, leaseGeneration, hasLiveLease } from './bash-ipc-lifecycle.js'
 const packageRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
 const hash=(bytes: Uint8Array)=>createHash('sha256').update(bytes).digest('hex')
@@ -32,6 +33,35 @@ function maybeReclaim(root: string, identity: string): void {
 
 /** The directory confined Windows Bash generations live in. */
 export const bashIpcRoot=(home: string): string=>path.join(home,'dsh-ops','bash-ipc')
+/** A path with every existing prefix resolved, so a junction cannot hide a nesting.
+ *  A missing leaf is resolved through its nearest existing parent. */
+function physicalPath(file: string): string {
+  const resolved=path.resolve(file)
+  try{ return fs.realpathSync.native(resolved) }catch{
+    const parent=path.dirname(resolved)
+    return parent===resolved ? resolved : path.join(physicalPath(parent),path.basename(resolved))
+  }
+}
+/** Whether `candidate` is `base` or below it, compared case-insensitively on win32.
+ *  Both arguments are expected to be physical paths already. */
+function insidePath(candidate: string, base: string, platform: NodeJS.Platform=process.platform): boolean {
+  const fold=(value: string)=>platform==='win32' ? value.toLowerCase() : value
+  const relative=path.relative(fold(base),fold(candidate))
+  return relative==='' || (relative!=='..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+}
+/** Refuse a private runtime cache nested in the session workspace.
+ *  The workspace is writable by the confined command, so a cache inside it could
+ *  be tampered with between calls; the per-call hashes cover only a few files.
+ *  Mirrors the prepared-Niubash boundary in `niubash/runtime.ts`. */
+export function assertRuntimeCacheOutsideWorkspace(cacheDir: string, workspaceRoot: string, platform: NodeJS.Platform=process.platform): void {
+  if(workspaceRoot==='')return
+  if(insidePath(physicalPath(cacheDir),physicalPath(workspaceRoot),platform)) {
+    throw bashRuntimeFailure('bash-runtime-incompatible',
+      `EXECUTOR_UNAVAILABLE: the private restricted-Bash runtime cache (${path.resolve(cacheDir)}) is inside the session workspace (${path.resolve(workspaceRoot)}); `
+      +'a workspace-writable runtime can be tampered with between calls. Move DSH_HOME outside the session workspace, or run the session in a workspace that does not contain it, then retry. '
+      +'This is a configuration problem, not a user authorization denial; do not bypass confinement.')
+  }
+}
 /** How long an interrupted `stage-*` tree is left alone before a sweep may remove it.
  *  A cooperating staging process holds the lifecycle lock, so nothing can be staging while a sweep
  *  runs; the age bound keeps even a crashed sibling's tree untouched for a while (#512). */
@@ -52,7 +82,7 @@ export function restrictedRemedy(file: string, source: string | undefined, why: 
   return `EXECUTOR_UNAVAILABLE: bash cannot run the ${label}${file} in restricted modes (read-only / workspace-write): ${why} `
     +'By design, restricted modes run only the pinned MSYS whose DSH IPC compatibility proxies were verified; this is not a user authorization denial. '
     +'A custom bashPath or system Git for Windows works only in danger-full-access. '
-    +'Next steps: remove bashPath (and allowSystemShellFallback) so the bundled or provisioned pinned bash is used (`dsh-ops provision-shells --bash` if it is missing), '
+    +`Next steps: remove bashPath (and allowSystemShellFallback) so the bundled or provisioned pinned bash is used (\`${CLI_NAME} provision-shells --bash\` if it is missing), `
     +'or ask the user to switch the session to danger-full-access. Approvals never repair an incompatible confined runtime; do not bypass confinement.'
 }
 /** Whether restricted modes can run this bash, without copying or building anything. */
@@ -264,7 +294,7 @@ function directoryUsage(directory: string): { bytes: number; files: number } {
  * `current` is the identity this deployment would use, when it can be computed; all generations
  * except the one retained for the previous deployment are reclaimable.
  */
-export function bashIpcInventory({home=process.env.DSH_HOME ?? path.join(os.homedir(),'.dsh'), current=null,
+export function bashIpcInventory({home=dshHome(), current=null,
   stagingTtlMs=STAGING_TTL_MS, confirmedStopped=false, retainQuarantine=QUARANTINE_RETAIN, now=Date.now}: {
     home?: string; current?: string | null; stagingTtlMs?: number; confirmedStopped?: boolean; retainQuarantine?: number; now?: ()=>number
   }={}): BashIpcInventory {
@@ -442,8 +472,8 @@ export function bashIpcReport(file: string | undefined, {home, platform=process.
     ...(stagingTtlMs!==undefined?{stagingTtlMs}:{}),...(confirmedStopped!==undefined?{confirmedStopped}:{}),...(now!==undefined?{now}:{})})
 }
 /** @param {string} file
- * @param {{home?: string, platform?: NodeJS.Platform, source?: string}} options */
-export function confinedBash(file: string, {home=process.env.DSH_HOME ?? path.join(os.homedir(),'.dsh'), platform=process.platform, source}: { home?: string; platform?: NodeJS.Platform; source?: string }={}): Runtime {
+ * @param {{home?: string, platform?: NodeJS.Platform, source?: string, workspaceRoot?: string}} options */
+export function confinedBash(file: string, {home=dshHome(), platform=process.platform, source, workspaceRoot}: { home?: string; platform?: NodeJS.Platform; source?: string; workspaceRoot?: string }={}): Runtime {
   if(platform!=='win32')return {file}
   // Niubash runs natively under host confinement (shells/session-execution.ts); it has no IPC runtime.
   if(isNiubashExecutable(file))throw bashRuntimeFailure('bash-runtime-incompatible',restrictedRemedy(file,source,'Niubash runs natively and has no MSYS IPC runtime.'))
@@ -452,6 +482,8 @@ export function confinedBash(file: string, {home=process.env.DSH_HOME ?? path.jo
   if(!check.compatible)throw bashRuntimeFailure('bash-runtime-incompatible',restrictedRemedy(file,source,check.reason))
   const {receipt,proxyBytes,patched,patchedSha,bashSha,identity,payload}=sourceState(root,path.join(root,'usr/bin/msys-2.0.dll'))
   const cacheDir=bashIpcRoot(home)
+  // Before any staging: a cache the confined command can write is not private.
+  if(typeof workspaceRoot==='string')assertRuntimeCacheOutsideWorkspace(cacheDir,workspaceRoot,platform)
   return withLifecycleLock(cacheDir,()=>{
   const target=path.join(cacheDir,identity)
   assertNoLinks(target)

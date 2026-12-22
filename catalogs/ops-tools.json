@@ -1,14 +1,14 @@
 {
   "version": 1,
   "tools": [
-    { "id": "inspect", "name": "Inspect workspace files", "description": "Inspect bounded text, hex, metadata or lexical matches.", "executor": "inspect_local_file" },
+    { "id": "inspect", "name": "Inspect workspace files", "description": "Read bounded text or hex views of a workspace file.", "executor": "inspect_local_file" },
     { "id": "search", "name": "Search workspace", "description": "Search files by glob or regular expression with bounded results.", "executor": "grep" },
     { "id": "list", "name": "List workspace files", "description": "Find paths using a bounded glob pattern.", "executor": "glob" },
     { "id": "read", "name": "Read files", "description": "Read one or more workspace files as bounded text.", "executor": "read_files" },
     { "id": "write", "name": "Write workspace file", "description": "Write UTF-8 content to a workspace file.", "executor": "write_file" },
     { "id": "edit", "name": "Edit workspace file", "description": "Apply a literal text edit to a workspace file.", "executor": "edit_file" },
     { "id": "replace", "name": "Replace text", "description": "Replace literal text across workspace files.", "executor": "replace" },
-    { "id": "diff", "name": "Diff files", "description": "Compare two texts or files and return a bounded diff.", "executor": "diff" },
+    { "id": "diff", "name": "Diff files", "description": "Compare one workspace file with proposed content and return a bounded diff.", "executor": "diff" },
     { "id": "stat", "name": "Inspect file metadata", "description": "Read file type, size, and timestamps.", "executor": "stat" },
     { "id": "copy", "name": "Copy file", "description": "Copy one workspace file to another path.", "executor": "copy" },
     { "id": "move", "name": "Move file", "description": "Move or rename a workspace file.", "executor": "move" },

@@ -20,7 +20,7 @@ Runtime is FastCtx 0.2.6; only plugin publication/presentation changes.
 Default reduces plugin schema bytes by 28.2% versus 0.2.3. Background contributes
 2,264 bytes only when enabled; duplicate ops_run (751 bytes) is no longer published.
 The host tool declarations remain additive and are not included in this table.
-Restricted sessions have no ops_bash or background command tools.
+Restricted sessions have no bash or background command tools.
 
 Prompt sections are component-owned and independently removed: file 498 bytes,
 shell 492 bytes, background 269 bytes. These sum when multiple components are on;
@@ -32,7 +32,7 @@ No raw server instructions or old host-shell policy segment is published.
 
 The unchanged baseline is dee3c57 before description compression: nine FastCtx
 schemas 18,889 bytes; four file schemas 12,807. File descriptions remain 6,724 bytes
-(47.5% reduction). ops_grep: 3,766 → 2,019; inspect: 4,375 → 1,968. These are plugin
+(47.5% reduction). grep: 3,766 → 2,019; inspect: 4,375 → 1,968. These are plugin
 old/new comparisons, NOT official-host versus plugin comparisons.
 
 These figures were produced with `scripts/measure-schemas.mjs`, which shipped with

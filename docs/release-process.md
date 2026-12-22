@@ -4,11 +4,13 @@
 
 > 指纹口径：外部产物的字节以 `SHA256SUMS` 为准——the bytes of every external artifact are authoritative in `SHA256SUMS`; the Release body (notes) never defines a checksum, and a run summary is only a copy of that manifest. 因此本流程保证：`SHA256SUMS` 一旦发布就是该版本字节的权威记录，之后的发布只能补齐缺失资产，不能替换它（见下节）。凡公布的指纹都必须写明对象（哪一个文件的指纹），不得只手抄数值。
 
-## 当前状态（2026-11-07 复核）
+## 当前状态（pure 发行线）
 
-`Release` 是 **active**，并且已经端到端发布过：`v0.5.0` 于 2026-11-06 由 CI 发布（run `42154208390`，03:38Z），同日又因 tag 被移动而重发一次（run `42190984366`，09:15Z）。
+在本仓（`Wenaixi/dsh-ops-pure`）里，`Release` 只做构建、门禁与打包：`release.yml` 的 `publish` 作业带 `github.repository != 'Wenaixi/dsh-ops-pure'` 条件，在本仓会被跳过，因此本仓没有由它发布的 GitHub Release。pure 线的发布由 `pure-publish.yml`（`Pure publish`）完成，见下节「Pure 发行线」。
 
-> 历史记录：`v0.5.0` 的 tag 曾在一天内被 force-move 四次（`dda1d955` → `1a9e0e22` → `b5cd8c4e` → `904b4faa`），其中一次是在 `main` 的 5 条 validate 腿全红的 commit 上打的 tag；已发布的资产随后被 `--clobber` 覆盖。**这正是本流程现在禁止的两件事**，见下节。
+下面 `v0.5.0` 的记录是上游 `T-Auto/dsh-ops` 的历史，不属于本发行线：`v0.5.0` 于 2026-11-06 由上游 CI 发布（run `42154208390`，03:38Z），同日又因 tag 被移动而重发一次（run `42190984366`，09:15Z）。
+
+> 上游历史记录：`v0.5.0` 的 tag 曾在一天内被 force-move 四次（`dda1d955` → `1a9e0e22` → `b5cd8c4e` → `904b4faa`），其中一次是在 `main` 的 5 条 validate 腿全红的 commit 上打的 tag；已发布的资产随后被 `--clobber` 覆盖。**这正是本流程现在禁止的两件事**，见下节。
 
 ## 三条不可违反的纪律
 
@@ -58,13 +60,33 @@
 1. 确认要发布的 commit 在 `main` 上且 `CI required` 绿。
 2. `npm version` 更新 `package.json` 版本并合并（走 PR）；在同一条版本分支提交 `docs/release-notes/v<version>.md`，正文按 v0.5.2–v0.5.5 的双语模板写。
 3. Actions → Release → **Run workflow**，ref 选 `main`：dry run，确认四个 `native-*` 工件 + `release-dist` 产出、`publish` skipped、`SHA256SUMS` 与 `dist-release` 一致。
-4. `git tag v<package.json 版本>` → `git push origin v<version>`。
+4. `git tag v<package.json 版本>` → `git push origin v<version>`（`origin` 指上游发行线；pure 线的 tag 推 `fork`，见「Pure 发行线」）。
 5. 发布中断时：重新 dispatch 同一个 tag（同 commit），只补缺失资产；**不要**移动 tag。
 
 ## npm 发布：不在本工作流内（要改需 admin）
 
 - GitHub Release 与 npm registry 是两个渠道；`docs/PROVENANCE.md` 记录「GitHub 发布不会自动发布 npm」。
 - 这条工作流不引用任何 secret。若将来要让 CI 发布 npm，需要 admin 添加 `NPM_TOKEN`，并新增一个 `needs: gate`、显式读取该 secret 的 job；这一半**没有实现**，属人为占位。
+- pure 变体例外：`pure-publish.yml` 确实会在 tag 上发布 npm（两个包名），见下一节「Pure 发行线」。
+
+## Pure 发行线（`pure-publish.yml`）
+
+pure 变体（`@wenaixi/dsh-ops-pure` / `dsh-ops-pure`）由 `.github/workflows/pure-publish.yml`（workflow 名 `Pure publish`）发行，与上面的 `Release` 并存，并**共用 `v*` tag 命名空间**：同一个 tag 会同时触发两条流水线，排查发布事故时必须两条 run 一起看。
+
+| 触发 | 行为 |
+| --- | --- |
+| `push` tag `v*` | 构建四个目标的原生运行时 → 门禁 → 打包 → 发布两个 npm 包 → 创建/补齐 GitHub Release |
+| `workflow_dispatch`（分支，如 `main`） | 同样的构建、门禁与打包并上传 `release-dist`；`publish` 因 `github.ref_type != 'tag'` 被跳过 |
+| `workflow_dispatch`（已存在的 tag） | 与 tag push 相同；`publish` 幂等补齐：npm 已有同版本则跳过，Release 只补缺失资产 |
+
+- **发布产物**：两个 npm 包 `@wenaixi/dsh-ops-pure`（scoped）与 `dsh-ops-pure`（bare，同源同内容，只差包名），以及该 tag 的 GitHub Release（tarball + `SHA256SUMS`）。
+- **tag 推送到 `fork`，不是 `origin`**：本仓 `origin` 是上游 `T-Auto/dsh-ops`，`fork` 才是 pure 发行线 `https://github.com/Wenaixi/dsh-ops-pure`（`git remote -v` 可核对）。pure 线的打 tag 与推送是 `git tag v<version>` → `git push fork v<version>`；推到 `origin` 会把 pure 的 tag 落到上游仓库，而不是这条发行线。注意 CI 里的 `origin` 是运行该 workflow 的仓库（pure），与本地 worktree 的远端命名无关，上表的 tag 不可移动检查因此在 CI 里仍然正确。
+- **门禁**：tag 不可移动、tag 必须与 `package.json` 版本一致、tagged commit 的 `CI required` 必须为绿（与 `Release` 的同名步骤），并跑 `verify-gate.mjs --skip-install` 与 `check-release.mjs`。
+- **发布前字节预检与只追加**：`publish` 在任何 `npm publish` 或 GitHub Release 写入前运行 `node scripts/publish-release-guard.mjs`，校验 `dist-release/SHA256SUMS`、清单所列产物、已发布同版本 npm tarball 与已有 Release 资产。已发布字节或已有资产与本次构建不一致时直接失败，不覆盖、不使用 `--clobber`；新 Release 只附带本次 tarball 与 `SHA256SUMS`，已有 Release 只补传校验一致的缺失资产。
+- **Release 正文来源**：`pure-publish.yml` 用 `node scripts/release-notes.mjs <version>` 提取 `docs/CHANGELOG.md` 的 `[<version>]` 段落，不读取 `docs/release-notes/`。
+- **已知限制**：npm 发布与 GitHub Release 不是跨渠道原子操作：`publish` 先发两个 npm 包、最后才创建或补齐 GitHub Release，中途失败会留下「npm 已发、Release 缺失」的半发布状态（`v0.1.0` 即此状态）。对同一 tag 重新运行可跳过已发且字节一致的 npm 包并补齐缺失的 Release 资产；发布前预检失败时不会进入任何写入步骤。先后顺序的拓扑决策与失败收尾见 #25、#26，CI required 闸门由 #27 补齐。
+
+本节记录的触发条件必须与 `pure-publish.yml` 的 `on:` 段一致；`test/docs-facts.test.mjs` 在两者漂移时会让测试变红。
 
 ## 规则集与 merge queue（admin 一次性动作）
 
@@ -72,9 +94,9 @@
 
 ```bash
 # 只读：打印 desired vs live 指纹
-node scripts/apply-ruleset.mjs
+GH_REPO=Wenaixi/dsh-ops-pure node scripts/apply-ruleset.mjs
 # 写入：ruleset + required check + merge queue 同一次提交
-GH_ADMIN_TOKEN=… node scripts/apply-ruleset.mjs --apply
+GH_REPO=Wenaixi/dsh-ops-pure GH_ADMIN_TOKEN=… node scripts/apply-ruleset.mjs --apply
 ```
 
 脚本幂等、可审计，且 token 只从环境读取（不落仓库、不进 Actions secrets）。仓库里

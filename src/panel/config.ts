@@ -1,5 +1,7 @@
 /** Capture configuration and safe workspace-relative storage paths. */
+import fs from 'node:fs'
 import path from 'node:path'
+import { canonicalAnchor, inside } from '../authority-paths.js'
 import { dshHome } from '../paths.js'
 import { object } from './types.js'
 import type { PanelConfig, PanelPaths } from './types.js'
@@ -56,10 +58,29 @@ export function safeSessionId(value: unknown): string | undefined {
   return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value) ? value : undefined
 }
 
-/** Whether `child` is `parent` or lies below it, on resolved paths. */
-function within(child: string, parent: string): boolean {
-  const relative = path.relative(parent, child)
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+/**
+ * Whether the capture directory below `root` can be created and written without
+ * leaving the workspace.
+ *
+ * Every later `mkdir`, `appendFile`, `writeFile` and `rename` follows links, so
+ * one linked segment would redirect the whole capture outside the workspace.
+ * Each segment is therefore inspected with `lstat` (a Windows junction reports
+ * as a symlink too), and the deepest directory that already exists is compared
+ * through `realpath` as a second line of defence against links below `root`.
+ * @param {string} root - the resolved session working directory.
+ * @returns {boolean} true when writing below `root` stays inside it.
+ */
+function captureDirInsideWorkspace(root: string): boolean {
+  let existing = root
+  for (const segment of PANEL_DIR.split(path.sep)) {
+    const next = path.join(existing, segment)
+    let info: fs.Stats
+    try { info = fs.lstatSync(next) } catch { break }
+    // A link, or anything that is not a directory, cannot be a safe capture root.
+    if (info.isSymbolicLink() || !info.isDirectory()) return false
+    existing = next
+  }
+  try { return inside(fs.realpathSync.native(root), fs.realpathSync.native(existing)) } catch { return false }
 }
 
 /**
@@ -71,8 +92,12 @@ export function panelPaths(cwd: unknown, sessionId: unknown, options: { env?: No
   if (typeof cwd !== 'string' || cwd === '' || !path.isAbsolute(cwd) || id === undefined) return undefined
   const root = path.resolve(cwd)
   // The capture directory belongs to the workspace, never to the harness home
-  // (§五 "不写 ~/.dsh"), even when a session happens to run inside it.
-  if (within(root, dshHome(options.env))) return undefined
+  // (§五 "不写 ~/.dsh"), even when a session happens to run inside it. Both
+  // sides are canonicalized: a link that merely spells a path outside the home
+  // must not pass for a workspace.
+  if (inside(canonicalAnchor(dshHome(options.env)), canonicalAnchor(root))) return undefined
+  // A linked `.dsh-ops` would make every capture write land wherever it points.
+  if (!captureDirInsideWorkspace(root)) return undefined
   const dir = path.join(root, PANEL_DIR)
   return Object.freeze({
     dir, data: path.join(dir, `${id}.json`), wal: path.join(dir, `${id}.ndjson`),

@@ -35,7 +35,7 @@ const BG_SECTION = `${TOOLING_SECTION}:background`
 let worker
 try { worker = resolveWorker({}) } catch (error) {
   if (process.env.DSH_OPS_REQUIRE_RUNTIME === '1') throw error
-  skipSuite('mount', error.message.split('\n')[0])
+  skipSuite('mount', error.message.split('\n')[0], 'runtime')
 }
 console.log(`  worker: ${worker}`)
 await discoveryMountChecks()
@@ -138,16 +138,16 @@ await test('PTC batch/result mount only in pure PTC scopes and withdraw on prese
     const pure = await agent(ctx, 'ptc-only')
     let lift
     await pure.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { lift = selectExecutor(inner, 'ptc') } })
-    await visible(ctx, pure, ['ops_batch', 'ops_result'])
-    for (const name of ['ops_batch', 'ops_result']) {
+    await visible(ctx, pure, ['batch', 'result'])
+    for (const name of ['batch', 'result']) {
       assert.equal(registryNames(ctx).includes(name), false)
       const step = await prepareStep(ctx, native)
       try { assert.equal(Boolean(executableOf(ctx.get('tools'), name, native, step.toolSet)), false) } finally { step.dispose() }
     }
-    const stale = lookupOf(ctx.get('tools'), 'ops_result', pure)
+    const stale = lookupOf(ctx.get('tools'), 'result', pure)
     lift(); selectExecutor(pure.ctx, 'native')
     const restored = await prepareStep(ctx, pure)
-    try { assert.equal(Boolean(executableOf(ctx.get('tools'), 'ops_result', pure, restored.toolSet)), false) } finally { restored.dispose() }
+    try { assert.equal(Boolean(executableOf(ctx.get('tools'), 'result', pure, restored.toolSet)), false) } finally { restored.dispose() }
     assert.equal((await stale.execute({ action: 'page', id: 'unused' }, { agent: pure, signal: new AbortController().signal })).error.code, 'PUBLICATION_IDENTITY_MISMATCH')
     await component.dispose()
     assert.equal((await sections(ctx, pure)).has('tools:ptc-only'), false)
@@ -304,7 +304,7 @@ await test('advise preserves host tools; explicit deny works without ops command
       assert.equal((await preExecute(ctx, name)).kind, 'deny')
       assert.ok(registryNames(ctx).includes(name))
     }
-    for (const name of ['ops_glob', 'read', 'edit']) assert.deepEqual(await preExecute(ctx, name), { kind: 'allow' })
+    for (const name of ['glob', 'read', 'edit']) assert.deepEqual(await preExecute(ctx, name), { kind: 'allow' })
     await denial.dispose()
     assert.ok(scopedToolNames(ctx, denied).includes('bash'))
     assert.deepEqual(await preExecute(ctx, 'bash'), { kind: 'allow' })

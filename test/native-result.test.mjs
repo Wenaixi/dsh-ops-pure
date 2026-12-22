@@ -76,13 +76,13 @@ async function ptcPut(ctx, owner, items) {
   const step = await prepareStep(ctx, owner)
   try {
     const result = await executeCall(ctx, { name: 'run_code', callId: 'ptc-put-' + ++serial,
-      arguments: { description: 'Store owned rows', code: `return await tools.ops_result(${JSON.stringify({ action: 'put', items })});` },
+      arguments: { description: 'Store owned rows', code: `return await tools.result(${JSON.stringify({ action: 'put', items })});` },
       agent: owner, toolSet: step.toolSet })
     assert.equal(result.isError, false, JSON.stringify(result))
     const stored = result.value.result
     assert.equal(stored.status, 'completed', JSON.stringify(stored))
     const lifecycle = await executeCall(ctx, { name: 'run_code', callId: 'ptc-page-' + ++serial,
-      arguments: { description: 'Page and release owned rows', code: `const page = await tools.ops_result({action:'page',id:${JSON.stringify(stored.data.id)}}); const release = await tools.ops_result({action:'release',id:${JSON.stringify(stored.data.id)}}); return {page,release};` },
+      arguments: { description: 'Page and release owned rows', code: `const page = await tools.result({action:'page',id:${JSON.stringify(stored.data.id)}}); const release = await tools.result({action:'release',id:${JSON.stringify(stored.data.id)}}); return {page,release};` },
       agent: owner, toolSet: step.toolSet })
     assert.equal(lifecycle.isError, false, JSON.stringify(lifecycle))
     assert.deepEqual(lifecycle.value.result.page.data.items, items)
@@ -90,7 +90,7 @@ async function ptcPut(ctx, owner, items) {
     return stored
   } finally { step.dispose() }
 }
-const execute = (ctx, owner, args) => call(ctx, owner, 'ops_result', args)
+const execute = (ctx, owner, args) => call(ctx, owner, 'result', args)
 async function page(ctx, agent, args) {
   const result = await execute(ctx, agent, args)
   assert.equal(result.isError, false, JSON.stringify(result))
@@ -140,7 +140,7 @@ await test('Native discovery without PTC spill pages reconstruct one large escap
     const { ctx } = await setup(root)
     try {
       const owner = await agent(ctx, cwd)
-      const read = await call(ctx, owner, 'ops_inspect_local_file', { path: 'large.txt', limit: 1 })
+      const read = await call(ctx, owner, 'inspect_local_file', { path: 'large.txt', limit: 1 })
       assert.equal(read.isError, false, JSON.stringify(read)); assert.ok(read.value.data.reference, JSON.stringify(read.value))
       assert.equal(read.value.data.complete, false); assert.equal(path.toNamespacedPath(read.value.data.referenceRoot), path.toNamespacedPath(fs.realpathSync.native(cwd)))
       const rendered = read.content.map(block => block.text ?? '').join('\n')
@@ -191,11 +191,11 @@ await test('Native pager denies hidden producers, other sessions, narrower autho
       const grepId = stored.id.replace('/result/', '/grep/')
       assert.equal((await page(ctx, owner, { action: 'page', id: grepId })).value.data.complete, true)
       const restricted = await owner.ctx.plugin(discovery, { binaryPath: WORKER, required: true, enabled: false, allowedTools: ['result'], alwaysLoaded: ['result'] })
-      await waitAdmission(async () => (await admittedDefinition(ctx, 'ops_result', owner)) && !(await admittedDefinition(ctx, 'ops_grep', owner)))
+      await waitAdmission(async () => (await admittedDefinition(ctx, 'result', owner)) && !(await admittedDefinition(ctx, 'grep', owner)))
       assert.equal((await page(ctx, owner, { action: 'page', id: grepId })).value.error.code, 'POLICY_DENIED')
       await restricted.dispose()
-      await waitAdmission(async () => (await admittedDefinition(ctx, 'ops_result', owner)) && (await admittedDefinition(ctx, 'ops_grep', owner)))
-      const retained = (await admittedDefinition(ctx, 'ops_result', owner))
+      await waitAdmission(async () => (await admittedDefinition(ctx, 'result', owner)) && (await admittedDefinition(ctx, 'grep', owner)))
+      const retained = (await admittedDefinition(ctx, 'result', owner))
       await file.fiber.dispose()
       assert.equal((await retained.execute({ action: 'page', id: grepId }, { agent: owner, signal: new AbortController().signal })).error.code, 'PUBLICATION_IDENTITY_MISMATCH')
     } finally { await shutdown(ctx) }
@@ -210,21 +210,21 @@ await test('Native children of PTC parents share one result schema with Native p
       inventory(ctx)
       const component = await ctx.plugin(ptc, { binaryPath: WORKER, required: true, alwaysLoaded: ['result'] })
       const parent = await agent(ctx, root, 'ptc'), child = await agent(ctx, root, 'native', parent)
-      const resultFor = scope => admittedDefinition(ctx, 'ops_result', scope)
+      const resultFor = scope => admittedDefinition(ctx, 'result', scope)
       await waitAdmission(async () => (await resultFor(parent))?.parameters.properties.action.enum.includes('put')
         && (await resultFor(child))?.parameters.properties.action.enum.includes('put'), { timeoutMs: 5000, what: 'Native/PTC result projections' })
-      assert.equal((await admitted(ctx, child)).some(tool => tool.name === 'ops_batch'), false)
+      assert.equal((await admitted(ctx, child)).some(tool => tool.name === 'batch'), false)
       const stored = await put(ctx, child, root, [{ child: true }])
       assert.deepEqual((await page(ctx, child, { action: 'page', id: stored.id })).value.data.items, [{ child: true }])
       assert.equal((await page(ctx, child, { action: 'put', items: [] })).value.error.code, 'PUBLICATION_DENIED')
       const nativeDefinition = (await resultFor(child))
       await file.fiber.dispose()
-      await waitAdmission(async () => !(await admitted(ctx, child)).some(tool => tool.name === 'ops_result'), { timeoutMs: 5000, what: 'file pager withdrawal' })
+      await waitAdmission(async () => !(await admitted(ctx, child)).some(tool => tool.name === 'result'), { timeoutMs: 5000, what: 'file pager withdrawal' })
       assert.equal((await nativeDefinition.execute({ action: 'page', id: stored.id }, { agent: child, signal: new AbortController().signal })).error.code, 'PUBLICATION_IDENTITY_MISMATCH')
       await waitAdmission(async () => (await resultFor(parent))?.parameters.properties.action.enum.includes('put'), { timeoutMs: 5000, what: 'PTC remains available' })
       const ptcStored = await ptcPut(ctx, parent, [{ ptc: true }])
       assert.equal(ptcStored.status, 'completed', JSON.stringify(ptcStored))
-      await component.dispose(); assert.equal((await admitted(ctx, parent)).some(tool => tool.name === 'ops_result'), false)
+      await component.dispose(); assert.equal((await admitted(ctx, parent)).some(tool => tool.name === 'result'), false)
       assert.equal(Object.hasOwn(ctx.get('tools'), 'register'), false)
     } finally { await shutdown(ctx) }
   })
@@ -243,7 +243,7 @@ await test('agent-scoped file rows isolate sibling pagers and yield only their e
       inventory(ctx)
       const component = await ctx.plugin(ptc, { binaryPath: WORKER, required: true, alwaysLoaded: ['result'] })
       const parent = await agent(ctx, root, 'ptc'), left = await agent(ctx, root, 'native', parent), right = await agent(ctx, root, 'native', parent)
-      const current = value => admittedDefinition(ctx, 'ops_result', value)
+      const current = value => admittedDefinition(ctx, 'result', value)
       const mount = value => mountNativeCatalogue(value.ctx, { binaryPath: WORKER, required: true })
       const leftFile = await mount(left)
       await waitAdmission(async () => (await current(left))?.parameters.properties.action.enum.includes('put'), { timeoutMs: 5000, what: 'left scoped Native pager' })
@@ -261,7 +261,7 @@ await test('agent-scoped file rows isolate sibling pagers and yield only their e
       const late = await agent(ctx, root, 'ptc')
       await waitAdmission(async () => (await current(late))?.parameters.properties.action.enum.includes('put'), { timeoutMs: 5000, what: 'PTC before file mount' })
       const lateFile = await mount(late)
-      await waitAdmission(async () => !(await admittedDefinition(ctx, 'ops_grep', late)) && (await current(late))?.parameters.properties.action.enum.includes('put'), { timeoutMs: 5000, what: 'file mounted after PTC' })
+      await waitAdmission(async () => !(await admittedDefinition(ctx, 'grep', late)) && (await current(late))?.parameters.properties.action.enum.includes('put'), { timeoutMs: 5000, what: 'file mounted after PTC' })
       await component.dispose()
       for (const value of [left, late]) { value.liftPresentation(); await value.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { value.liftPresentation = selectExecutor(inner, 'native') } }) }
       await waitAdmission(async () => (await current(left))?.parameters.properties.action.enum.includes('put') && (await current(late))?.parameters.properties.action.enum.includes('put'), { timeoutMs: 5000, what: 'Native peer resumes on PTC unload' })
@@ -295,7 +295,7 @@ await test('put rejects Native nested calls, forged parent and stale admission b
         parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] },
         execute: async (_args, exec) => {
           const pipeline = pipelineAt()
-          const prepared = await pipeline.prepare({ name: 'ops_result', callId: 'nested-put', arguments: { action: 'put', items: [{ unsafe: true }] },
+          const prepared = await pipeline.prepare({ name: 'result', callId: 'nested-put', arguments: { action: 'put', items: [{ unsafe: true }] },
             agent: owner, toolSet: exec.toolSet, toolStep: exec.toolStep, parent: registry ? { token: exec.token, host: exec.host } : exec.token,
             rootCallId: exec.rootCallId, signal: exec.signal })
           const outcome = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared
@@ -307,14 +307,14 @@ await test('put rejects Native nested calls, forged parent and stale admission b
       assert.equal(result.isError, false, JSON.stringify(result))
       assert.equal(result.value.rejected, 'UNKNOWN_TOOL', 'Native executor rejects transport sub-dispatch before IO')
       const pipeline = pipelineAt()
-      const prepared = await pipeline.prepare({ name: 'ops_result', callId: 'forged', arguments: { action: 'put', items: [] },
+      const prepared = await pipeline.prepare({ name: 'result', callId: 'forged', arguments: { action: 'put', items: [] },
         agent: owner, toolSet: step.toolSet, toolStep: step.toolSet, parent: Symbol('forged'), signal: new AbortController().signal })
       const outcome = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared
       const forged = await pipeline.complete(prepared.exec, outcome)
       assert.equal(forged.isError, true)
       assert.equal(forged.error.info.code, 'UNKNOWN_TOOL')
       step.dispose()
-      const stale = await executeCall(ctx, { agent: owner, toolSet: step.toolSet, name: 'ops_result', callId: 'stale', arguments: { action: 'put', items: [] } })
+      const stale = await executeCall(ctx, { agent: owner, toolSet: step.toolSet, name: 'result', callId: 'stale', arguments: { action: 'put', items: [] } })
       assert.equal(stale.isError, true)
       assert.equal(stale.error.info.code, 'UNKNOWN_TOOL')
       assert.equal(fs.existsSync(path.join(root, '.dsh-ops')), false)
@@ -406,8 +406,8 @@ await test('Native page rendering preserves source/capture facts, complete chunk
 await test('Native stored-reference output names the deferred pager selection route', async () => {
   const { renderNative } = await import('../lib/projections/native/render.js')
   const text = renderNative('grep', {}, { status: 'completed', items: [], reference: { refId: 'ref://s/grep/id' }, referenceRoot: '/work' })
-  assert.match(text, /Page via ops_result/)
-  assert.match(text, /discover with query \"select:ops_result\"/)
+  assert.match(text, /Page via result/)
+  assert.match(text, /discover with query \"select:result\"/)
   assert.match(text, /source capture\/coverage/)
 })
 report('native-result')

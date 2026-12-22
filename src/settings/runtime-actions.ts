@@ -224,6 +224,9 @@ export class RuntimeActions {
   async dispose(): Promise<void> {
     this.lifetime.abort(new Error('Shell settings component unloaded'))
     this.plans.clear()
-    await Promise.allSettled([...this.active])
+    // The wizard's run is not in `active` (it is not a runtime action), so it is
+    // awaited through its own lifetime: an unload must not leave a model call
+    // spending quota or writing a catalog after the component is gone.
+    await Promise.allSettled([...this.active, this.options.wizard?.dispose() ?? Promise.resolve()])
   }
 }

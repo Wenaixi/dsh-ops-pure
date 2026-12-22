@@ -21,7 +21,7 @@ conventions a pull request is reviewed against. 中文版：[贡献指南.md](�
 ## What dsh-ops is (and is not)
 
 - **Minimal and low-intrusion.** dsh-ops only adds extra, easy-to-use tools to DSH — even bash is
-  provided as its own `ops_bash`. Changes to DSH's original behaviour are limited to *optionally*
+  provided as its own `bash`. Changes to DSH's original behaviour are limited to *optionally*
   hiding duplicated official tools, so the plugin stays compatible with other plugins.
 - **Integration code lives apart from the core.** When dsh-ops cooperates with another DSH plugin,
   that integration layer gets its own area and stays fully decoupled from the core logic.
@@ -44,9 +44,9 @@ conventions a pull request is reviewed against. 中文版：[贡献指南.md](�
 
 | Component | Requirement |
 | --- | --- |
-| Node.js | `^22.19` or `>=24` (`package.json#engines`; CI uses 24) |
+| Node.js | `^24.22.3 \|\| >=26.13.1` (`package.json#engines`; CI uses 24.22.3) |
 | Rust | `1.97.1` (the toolchain CI pins); needed to build the native worker |
-| Target host | DSH `0.2.2-rc.1` (0.5 series; older hosts are unsupported) |
+| Target host | DSH 0.3.x (the supported range is `engines.dsh` in `package.json`; the development baseline is its `devDependencies`) |
 | Linux only | the `acl` package for the POSIX ACL checks |
 
 ```console
@@ -212,8 +212,9 @@ schemas live in `src/capabilities/`. Keep new capability metadata there; adapter
 and rendering. `src/kernel/` defines the 0.4 `Outcome<T>`, coverage/search/reference types and
 error-to-retry policies. Their later adapter migrations will change wire results; this foundation
 preserves existing output. `node test/run.mjs capabilities kernel-errors kernel-types` checks the
-catalogue, retry rules and positive/negative TypeScript contracts. Node declarations are pinned to
-`@types/node@22.20.5` (published 2026-10-01) to type the supported Node 22 API without runtime code.
+catalogue, retry rules and positive/negative TypeScript contracts. Node declarations follow the
+`@types/node` 24.x line, matching the major version of the `engines.node` floor, to type the
+supported Node 24/26 API without runtime code.
 
 ## Code and documentation conventions
 
@@ -224,8 +225,7 @@ catalogue, retry rules and positive/negative TypeScript contracts. Node declarat
 - **File size:** keep new files under about 500 lines. If a file grows past that, split it into
   modules and group related modules in a folder, following the existing `src/components/*` and
   `test/lib/` layout.
-- **Tool names** always come from `publicToolName()` in `src/policy.ts`; never hand-write the `ops_`
-  prefix.
+- **Tool names** always come from `publicToolName()` in `src/policy.ts`; never hand-write a tool name.
 - **Config validation** lives in `src/config.ts`; an unknown key is an error that names the key.
   Defaults in `cordis.patch.yml` must match the defaults in code.
 - **Parsing and probing** happen synchronously in `apply`; `required: true` must refuse activation
@@ -247,7 +247,7 @@ catalogue, retry rules and positive/negative TypeScript contracts. Node declarat
 
 - The host half **must not import `@deepseek-ai/*` values at load time**; use `ctx.inject([...])`
   / `ctx.get()` for host services.
-- **Never rewrite the shared tool registry.** Publish `ops_*` tools only through this plugin's own
+- **Never rewrite the shared tool registry.** Publish this plugin's tools only through this plugin's own
   `ctx.tools.register`.
 - Prompt sections read tools through `ctx.get('tools')`, not `ctx.tools`.
 - Do not remove tool contracts (argument semantics, defaults, path base, paging completeness,
@@ -269,19 +269,21 @@ The credential fence, trusted path anchors and permission helpers are strict Typ
 `src/index.ts` types the component entry against the public Cordis `Context` and `Agent` contracts. Raw configuration remains `unknown` until validation; callbacks and tool-denial decisions retain their public host signatures. Runtime imports remain `.js`, and host dependencies remain type-only at module load. `node test/run.mjs kernel-types mount bundle-startup progressive-loop` checks the type boundary, scoped startup/disposal and next-step publication.
 
 The settings integration tests use exact development-only host settings, profile boot and config
-editor packages at `0.2.2-rc.1`, with matching Cordis loader/group/include, CosmoKit and Schemastery
-patch versions. They exercise the real profile writer and component reload instead of substituting
-an in-memory save. These packages are not production dependencies or host runtime imports.
+editor packages from the 0.3 line pinned in `package.json` (`devDependencies` is the development
+baseline; `engines.dsh` is the supported range), with matching Cordis loader/group/include, CosmoKit
+and Schemastery patch versions. They exercise the real profile writer and component reload instead of
+substituting an in-memory save. These packages are not production dependencies or host runtime
+imports.
 
 Browser settings are strict TSX. The build uses the existing TypeScript compiler to produce the
-host's lazy `./client` factory, with React supplied by the host. Exact development-only React 18.3.1,
-React type packages, jsdom 26.1.0 and the pinned `0.2.2-rc.1` client contracts support compilation,
-DOM interactions and the real host slot lifecycle tests. No browser bundler or production dependency
-is added. `settings-ui`, `settings-client`, `settings-host` and `settings-runtime` suites cover the
-form-to-profile and reviewed-action boundaries.
+host's lazy `./client` factory, with React supplied by the host. Exact development-only React 19.3.1
+(the `^19.3.1` peer line), React type packages, jsdom 26.1.0 and the pinned 0.3-line client contracts
+support compilation, DOM interactions and the real host slot lifecycle tests. No browser bundler or
+production dependency is added. `settings-ui`, `settings-client`, `settings-host` and
+`settings-runtime` suites cover the form-to-profile and reviewed-action boundaries.
 
-The browser-page regression also uses development-only `@deepseek-ai/dsh-client-modules`
-`0.2.2-rc.1` to assert actual client registry activation, teardown and
+The browser-page regression also uses development-only `@deepseek-ai/dsh-client-modules` from the
+same 0.3-line tree to assert actual client registry activation, teardown and
 restart against temporary installed profiles. `settings-client` covers exact composition,
 backups and atomic rollback; it never migrates a developer profile.
 

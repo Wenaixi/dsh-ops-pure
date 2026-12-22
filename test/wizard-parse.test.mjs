@@ -25,7 +25,7 @@ await test('every refusal is named, and the accepted entries still survive', () 
   const answer = JSON.stringify({ tools: [
     { id: 'ok', name: 'Fine', description: 'A fine entry.', kind: 'host', target: 'webctl_tools' },
     { id: 'Bad Id', name: 'Upper', description: 'x', kind: 'host', target: 'webctl_tools' },
-    { id: 'opslike', name: 'Reserved', description: 'x', kind: 'host', target: 'ops_bash' },
+    { id: 'opslike', name: 'Reserved', description: 'x', kind: 'host', target: 'bash' },
     { id: 'nodash', name: 'Too long target', description: 'x', kind: 'host', target: 'not_a_tool?' },
     { id: 'twoline', name: 'Two\nlines', description: 'x', kind: 'host', target: 'webctl_tools' },
     { id: 'dupe', name: 'First', description: 'x', kind: 'host', target: 'webctl_tools' },

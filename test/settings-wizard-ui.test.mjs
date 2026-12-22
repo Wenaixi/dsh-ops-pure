@@ -7,17 +7,18 @@ const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', 
 for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'MouseEvent']) globalThis[name] = dom.window[name]
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator })
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
-const { createElement: h, act } = await import('react')
+const { createElement: h, act, StrictMode } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const t = (key, params) => String(en[key]).replace(/\{(\w+)\}/g, (_, name) => String(params?.[name] ?? `{${name}}`))
 const ok = value => ({ ok: true, value })
 const catalog = { status: 'completed', target: 'ops-tools.user.json', selected: 'prov\u0000model-a',
   models: [{ key: 'prov\u0000model-a', provider: 'prov', model: 'model-a', label: 'prov · Model A' },
            { key: 'prov\u0000model-b', provider: 'prov', model: 'model-b', label: 'prov · model-b' }] }
-async function mount(api) {
+async function mount(api, strict = false) {
   const container = document.createElement('div'); document.body.append(container)
   const root = createRoot(container)
-  await act(async () => { root.render(h(WizardCard, { api, t })) })
+  const card = h(WizardCard, { api, t })
+  await act(async () => { root.render(strict ? h(StrictMode, null, card) : card) })
   return { container, close: async () => { await act(async () => root.unmount()); container.remove() } }
 }
 const flush = () => act(async () => { await Promise.resolve() })
@@ -94,6 +95,60 @@ await test('a second click while the first run is pending does not spend the quo
   assert.equal(busy?.disabled, true, 'the button reports the pending run and cannot be pressed again')
   await act(async () => { release(); await Promise.resolve() })
   assert.match(card.container.querySelector('[role=status]').textContent, /ops-tools\.user\.json/u)
+  await card.close()
+})
+
+await test('a StrictMode effect replay still resets busy when a run settles', async () => {
+  // StrictMode runs setup -> cleanup -> setup on mount. The cleanup marks the card
+  // unmounted, so the second setup has to claim it again; otherwise the finally block
+  // never clears busy and the run button stays disabled for the life of the page.
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const api = {
+    wizardModels: async () => ok(catalog),
+    wizardRun: async () => { await gate; return ok({ status: 'written', message: 'wrote 1 entry', file: 'ops-tools.user.json', kept: 1 }) },
+    wizardRemember: async () => ok(catalog),
+  }
+  const card = await mount(api, true)
+  await flush()
+  const run = [...card.container.querySelectorAll('button')].find(node => node.textContent === t('wizardRun'))
+  assert.ok(run, 'the run button is not already busy')
+  await act(async () => { run.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  await act(async () => { release(); await Promise.resolve() })
+  await flush()
+  const settled = [...card.container.querySelectorAll('button')].find(node => node.textContent === t('wizardRun'))
+  assert.ok(settled, 'the button leaves the busy state after the run settles')
+  assert.equal(settled.disabled, false)
+  await card.close()
+})
+
+await test('a re-read model list drops a choice the dropdown no longer offers', async () => {
+  let reads = 0
+  const runs = []
+  const api = {
+    // The post-run read only offers the first route; the second has vanished.
+    wizardModels: async () => {
+      reads += 1
+      return ok(reads === 1 ? catalog : { status: 'completed', target: 'ops-tools.user.json',
+        models: [catalog.models[0]], selected: catalog.models[0].key })
+    },
+    wizardRun: async choice => { runs.push(choice); return ok({ status: 'unchanged', message: 'the catalog already matches this answer' }) },
+  }
+  const card = await mount(api)
+  await flush()
+  const select = () => card.container.querySelector('select')
+  const run = () => [...card.container.querySelectorAll('button')].find(node => node.textContent === t('wizardRun'))
+  await act(async () => { select().value = 'prov\u0000model-b'; select().dispatchEvent(new dom.window.Event('change', { bubbles: true })) })
+  await act(async () => { run().dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+  assert.equal(reads, 2, 'the card re-read the host after the run')
+  assert.equal(select().value, 'prov\u0000model-a', 'the vanished route is no longer offered')
+  // A select whose option disappeared still displays the first entry, so the real
+  // defect was a button that looked usable and did nothing. Clicking must run the
+  // route the dropdown now shows.
+  await act(async () => { run().dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.deepEqual(runs, [{ provider: 'prov', model: 'model-b' }, { provider: 'prov', model: 'model-a' }],
+    'the second click runs the fallback route instead of silently returning')
   await card.close()
 })
 

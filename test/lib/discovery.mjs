@@ -61,7 +61,7 @@ export async function discoveryMountChecks() {
       assert.deepEqual(first.tools.map(tool => tool.name), [DISCOVER])
       assert.equal(registryHasOwnRegister(ctx), false)
       assert.deepEqual(schemasOf(ctx.get('tools')), [])
-      const found = await call(ctx, agent, 'discover_tools', { query: 'select:ops_stat' })
+      const found = await call(ctx, agent, 'discover_tools', { query: 'select:stat' })
       assert.equal(found.isError, false)
       assert.deepEqual(found.value.activated, [publicToolName('stat')])
       assert.equal((await admittedNames(ctx, agent)).includes(publicToolName('stat')), false)
@@ -83,7 +83,7 @@ export async function discoveryMountChecks() {
       const parent = await mint(ctx, 'discovery-parent', dir)
       const sibling = await mint(ctx, 'discovery-sibling', dir)
       const child = await mint(ctx, 'discovery-child', dir, parent)
-      await call(ctx, parent, 'discover_tools', { query: 'select:ops_stat' })
+      await call(ctx, parent, 'discover_tools', { query: 'select:stat' })
       await nextStep(ctx, parent)
       for (const other of [sibling, child]) {
         assert.equal((await admittedNames(ctx, other)).includes(publicToolName('stat')), false)
@@ -92,7 +92,7 @@ export async function discoveryMountChecks() {
       const cached = ctx.get('tools').get(publicToolName('stat'), parent)
       const foreign = await cached.execute({ path: 'any' }, { agent: child, signal: new AbortController().signal })
       assert.equal(foreign.status, 'rejected')
-      await call(ctx, child, 'discover_tools', { query: 'select:ops_diff' })
+      await call(ctx, child, 'discover_tools', { query: 'select:diff' })
       await nextStep(ctx, child)
       assert.equal((await admittedNames(ctx, parent)).includes(publicToolName('diff')), false)
       assert.equal((await admittedNames(ctx, child)).includes(publicToolName('diff')), true)
@@ -102,7 +102,7 @@ export async function discoveryMountChecks() {
     const { ctx } = await boot({ allowedTools: ['stat', 'diff', 'copy'], maxResults: 1 })
     try {
       const agent = await mint(ctx, 'discovery-pool', dir)
-      for (const query of ['select:ops_read_pdf', 'select:ops_remove', 'nonsense']) {
+      for (const query of ['select:read_pdf', 'select:remove', 'nonsense']) {
         const result = await call(ctx, agent, 'discover_tools', { query })
         assert.deepEqual(result.value.activated, [])
       }
@@ -129,9 +129,9 @@ export async function discoveryMountChecks() {
     try {
       const readOnly = await mint(ctx, 'discovery-read-only', dir, undefined, 'read-only')
       const writer = await mint(ctx, 'discovery-writer', dir)
-      assert.deepEqual((await call(ctx, readOnly, 'discover_tools', { query: 'select:ops_write_file' })).value.activated, [])
-      await call(ctx, readOnly, 'discover_tools', { query: 'select:ops_stat' })
-      await call(ctx, writer, 'discover_tools', { query: 'select:ops_write_file' })
+      assert.deepEqual((await call(ctx, readOnly, 'discover_tools', { query: 'select:write_file' })).value.activated, [])
+      await call(ctx, readOnly, 'discover_tools', { query: 'select:stat' })
+      await call(ctx, writer, 'discover_tools', { query: 'select:write_file' })
       await nextStep(ctx, writer)
       const stale = ctx.get('tools').get(publicToolName('write_file'), writer)
       assert.ok(stale)
@@ -151,9 +151,9 @@ export async function discoveryMountChecks() {
     const { ctx } = await boot()
     try {
       const agent = await mint(ctx, 'discovery-disposed', dir)
-      await call(ctx, agent, 'discover_tools', { query: 'select:ops_stat' })
+      await call(ctx, agent, 'discover_tools', { query: 'select:stat' })
       await nextStep(ctx, agent)
-      await call(ctx, agent, 'discover_tools', { query: 'select:ops_diff' })
+      await call(ctx, agent, 'discover_tools', { query: 'select:diff' })
       await ctx.serial('agent/disposed', { agent })
       assert.deepEqual((await admittedNames(ctx, agent)), [])
     } finally { await shutdown(ctx) }
@@ -167,7 +167,7 @@ export async function discoveryMountChecks() {
       const code = await mint(ctx, 'discovery-coexist-ptc', dir)
       const lift = selectExecutor(code.ctx, 'ptc')
       await waitFor(async () => (await admittedNames(ctx, code)).includes(publicToolName('load_sdk')) && scopedToolNames(ctx, native).includes(DISCOVER))
-      await call(ctx, native, 'discover_tools', { query: 'select:ops_stat' })
+      await call(ctx, native, 'discover_tools', { query: 'select:stat' })
       await nextStep(ctx, native)
       await waitFor(async () => (await admittedNames(ctx, code)).includes(publicToolName('load_sdk')))
       const stable = ctx.get('tools').get(DISCOVER, native)
@@ -196,7 +196,7 @@ export async function discoveryMountChecks() {
     const { ctx } = await boot()
     try {
       const agent = await mint(ctx, 'discovery-mode', dir)
-      await call(ctx, agent, 'discover_tools', { query: 'select:ops_stat' })
+      await call(ctx, agent, 'discover_tools', { query: 'select:stat' })
       await nextStep(ctx, agent)
       ctx.provide('ptcRuntime', { language: 'typescript' })
       const cached = lookupOf(ctx.get('tools'), publicToolName('stat'), agent)

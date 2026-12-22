@@ -33,7 +33,7 @@ function sdk(root) {
       return value
     }]
   }))
-  tools.ops_load_sdk = async ({ tools: names }) => ({ status: 'completed', data: { tools: names } })
+  tools.load_sdk = async ({ tools: names }) => ({ status: 'completed', data: { tools: names } })
   return tools
 }
 const OUTPUT_MODES = ['inspect', 'return', 'console']
@@ -103,7 +103,7 @@ await test('all five shipped plan blocks execute in every output mode', async ()
       const loaded = await execute(mode, 'load glob/read_files/stat', tools)
       assert.deepEqual(loaded.value, { loaded: ['glob', 'read_files', 'stat'], headLines: 1 })
       const failedLoad = await execute(mode, 'load glob/read_files/stat', {
-        ...tools, ops_load_sdk: async () => ({ status: 'error', error: { code: 'LOAD_FAILED' } }),
+        ...tools, load_sdk: async () => ({ status: 'error', error: { code: 'LOAD_FAILED' } }),
       })
       assert.equal(failedLoad.value.loaded, null)
       assert.equal(failedLoad.value.headLines, 1)
@@ -115,7 +115,7 @@ await test('all five shipped plan blocks execute in every output mode', async ()
       assert.equal(listing.value.manifestLines, 1)
       const failedListing = await execute(mode, 'top-level directory list', {
         ...tools,
-        ops_read_files: async () => ({ status: 'error', error: { code: 'READ_FAILED' } }),
+        read_files: async () => ({ status: 'error', error: { code: 'READ_FAILED' } }),
       })
       assert.equal(failedListing.value.manifestLines, null)
 
@@ -127,7 +127,7 @@ await test('all five shipped plan blocks execute in every output mode', async ()
       assert.equal(search.value.reads[0].status, 'completed')
       assert.equal(search.value.reads[0].lines, 2)
       const failedSearch = await execute(mode, 'find the batching sites', { ...tools,
-        ops_grep: args => tools.ops_grep({ ...args, pattern: '[' }) })
+        grep: args => tools.grep({ ...args, pattern: '[' }) })
       assert.equal(failedSearch.value.search.status, 'error')
       assert.equal(typeof failedSearch.value.search.error.code, 'string')
       assert.deepEqual(failedSearch.value.reads, [], 'search failure does not fan out reads')
@@ -137,7 +137,7 @@ await test('all five shipped plan blocks execute in every output mode', async ()
       assert.equal(edit.value.changed, 1)
       assert.match(fs.readFileSync(path.join(root, 'src', 'policy.ts'), 'utf8'), /VERSION = 2/)
       const failedEdit = await execute(mode, 'read the revision', {
-        ...tools, ops_stat: async () => ({ status: 'error', error: { code: 'STAT_FAILED' } }),
+        ...tools, stat: async () => ({ status: 'error', error: { code: 'STAT_FAILED' } }),
       })
       assert.equal(failedEdit.value.status, 'error')
       assert.equal(failedEdit.value.error.code, 'STAT_FAILED')
@@ -162,12 +162,12 @@ await test('each search mode and multi-file failure validates against its genera
     fs.writeFileSync(path.join(root, 'two.ts'), 'needle\n')
     const tools = sdk(root)
     for (const outputMode of ['paths', 'details']) {
-      const result = await tools.ops_glob({ pattern: ['*.ts'], outputMode })
+      const result = await tools.glob({ pattern: ['*.ts'], outputMode })
       assert.equal(result.status, 'completed')
       for (const item of result.data.items) assert.equal(typeof (outputMode === 'paths' ? item : item.path), 'string')
     }
     for (const outputMode of ['content', 'files_with_matches', 'count', 'summary', 'definitions']) {
-      const result = await tools.ops_grep({ pattern: 'needle', outputMode })
+      const result = await tools.grep({ pattern: 'needle', outputMode })
       assert.equal(result.status, 'completed', outputMode)
       if (outputMode === 'summary') { assert.deepEqual(result.data.items, []); assert.equal(result.data.matches, 3) }
       else for (const item of result.data.items) {
@@ -177,7 +177,7 @@ await test('each search mode and multi-file failure validates against its genera
         if (outputMode === 'definitions') assert.equal(typeof item.kind, 'string')
       }
     }
-    const read = await tools.ops_read_files({ files: [{ path: 'one.ts', limit: 1 }, { path: 'two.ts' }, { path: 'missing' }] })
+    const read = await tools.read_files({ files: [{ path: 'one.ts', limit: 1 }, { path: 'two.ts' }, { path: 'missing' }] })
     assert.equal(read.status, 'error'); assert.equal(read.data.items[0].complete, false)
     assert.equal(read.data.items[0].nextOffset, 2); assert.equal(read.data.items[1].complete, true)
     assert.equal(typeof read.data.items[2].error.code, 'string')
@@ -192,7 +192,7 @@ await test('the host-rendered SDK retains typed modes and excludes unrelated sea
   const text = renderToolsSdk(schemas)
   assert.match(text, /paths \(default\): string\[\]/)
   assert.match(text, /files_with_matches: \{path\}\[\]/)
-  for (const tool of schemas.filter(tool => ['ops_glob', 'ops_grep'].includes(tool.name))) {
+  for (const tool of schemas.filter(tool => ['glob', 'grep'].includes(tool.name))) {
     for (const branch of tool.output.oneOf) {
       for (const key of ['revision', 'bytes', 'lineCount', 'dryRun']) assert.equal(key in branch.properties.data.properties, false)
       assert.notDeepEqual(branch.properties.data.properties.items.items, {})

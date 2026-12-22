@@ -68,11 +68,11 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
       # The gate, not `npm run verify`: it runs the same suites with `DSH_OPS_REQUIRE_RUNTIME=1`
-      # on POSIX (a runtime-absence skip is a failure, not a pass), refuses any skip outside this
-      # platform's known set, fails when a suite file on disk was never collected, checks the
-      # staged and packed runtime closure, and refuses to run when the runner is not `--target`.
-      # It builds the plugin before its CLI, then builds/tests the worker and Windows IPC proxies
-      # using the pinned Bash payload installed by npm ci (or DSH_OPS_TEST_BASH).
+      # on every platform (a runtime-absence skip is a failure, not a pass), refuses any skip
+      # outside this platform's registered allowed set, fails when a suite file on disk was never
+      # collected, checks the staged and packed runtime closure, and refuses to run when the
+      # runner is not `--target`. It builds the plugin before its CLI, then builds/tests the
+      # worker and Windows IPC proxies using the pinned Bash fixture (or DSH_OPS_TEST_BASH).
       # Build success is not behaviour.
       - name: Functional gate (skips, suite inventory, packed artifact)
         shell: bash
@@ -93,10 +93,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path 'C:\dsh-ops-unc' | Out-Null
           $env:DSH_OPS_UNC_TEST_ROOT = '\\localhost\C$\dsh-ops-unc'
           cargo test --locked --manifest-path native/Cargo.toml -p ops-search unc_directory -- --ignored --nocapture
-      - name: Check shell payload platform filtering
+      - name: Assert payloads travel in the runtime tree, not optional dependencies
         if: runner.os != 'Windows'
         shell: bash
-        run: node -e "const fs=require('fs');for(const n of ['bash','pwsh'])if(fs.existsSync('node_modules/@dsh-ops/'+n+'-win32-x64'))throw Error('Windows shell installed on POSIX')"
+        run: |
+          node -e "const p=require('./package.json'); if (p.optionalDependencies !== undefined) { console.error('optionalDependencies must stay absent: shell payloads travel in the runtime tree'); process.exit(1) }"
       - uses: actions/upload-artifact@v7
         with:
           name: native-${{ matrix.target }}
@@ -132,28 +133,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # The plugin still declares Node ^22.19 || >=24, so keep its lower-bound lane.
-  node-floor:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      DSH_OPS_SUITE_TIMEOUT_MS: '300000'
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # The provenance regression verifies exact blobs from the pinned 0.3.1 commit.
-          fetch-depth: 0
-      - uses: ./.github/actions/setup
-        with:
-          node-version: '22.19'
-      - name: Install locked dependencies
-        run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
-      - name: Functional gate (skips, suite inventory, packed artifact)
-        shell: bash
-        run: node scripts/verify-gate.mjs --skip-install
+  # The plugin's own Node floor (^24.22.3 || >=26.13.1) coincides with the DSH
+  # alpha.2 floor, so one lower-bound lane is enough: alpha2-node-floor below.
+  # A separate lane at the retired Node 22 floor would claim support the engines range no longer gives.
 
-  # DSH 0.2.3-alpha.2 requires Node ^24.22.3 || >=26.13.1. Keep this as a distinct
-  # blocking lane so the legacy Node floor remains covered independently.
+  # DSH 0.2.3-alpha.2 requires Node ^24.22.3 || >=26.13.1, the same lower bound
+  # package.json now declares. Keep this as the blocking lower-bound lane.
   alpha2-node-floor:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -239,7 +224,7 @@ jobs:
   ci-required:
     name: CI required
     if: always()
-    needs: [validate, tools-trial, node-floor, alpha2-node-floor, workflow-lint, source-size, rust-lint]
+    needs: [validate, tools-trial, alpha2-node-floor, workflow-lint, source-size, rust-lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

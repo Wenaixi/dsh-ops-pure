@@ -70,15 +70,15 @@ not force presentation, replace the registry, or create a REPL. It recognizes th
 host's public prompt assembly (`tools:ptc-only` section plus the reserved-only wire
 schema), not private `modeFor`, run_code existence alone or a guessed session key.
 This PTC row publishes its independent SDK only in PTC-only scopes. Ordinary `ptc` keeps `inspect` and the
-loader resident; `ops-ptc` publishes only the JSON directory `ops_discover_tool` and `ops_tool_info`, and a
+loader resident; `ops-ptc` publishes only the JSON directory `discover_tool` and `tool_info`, and a
 selected entry mounts on the next model step. It adds no bindings or extra prompt in Native scopes.
-普通 `ptc` 初始常驻 inspect 与 loader；`ops-ptc` 首轮只发布 JSON 目录，选择在下一模型步骤挂载。 The file row independently supplies Native ops_result page/release; see [result budgets](result-budgets.md#native-and-ptc-reference-pages). 文件组件独立提供 Native 引用分页/释放，详见[结果预算](结果预算.md#native-与-ptc-引用分页)。
+普通 `ptc` 初始常驻 inspect 与 loader；`ops-ptc` 首轮只发布 JSON 目录，选择在下一模型步骤挂载。 The file row independently supplies Native result page/release; see [result budgets](result-budgets.md#native-and-ptc-reference-pages). 文件组件独立提供 Native 引用分页/释放，详见[结果预算](结果预算.md#native-与-ptc-引用分页)。
 The host generates SDK declarations from the same tool schemas; no duplicate guide
 or dynamic plan IDs are added to the system prefix.
 
 ### Native file-tool contract
 
-The migrated `ops_glob`, `ops_grep`, `ops_inspect_local_file` and `ops_replace`
+The migrated `glob`, `grep`, `inspect_local_file` and `replace`
 capabilities use one `path` resolved against the current DSH session cwd. `.`
 means that cwd. Reads are permitted wherever the OS permits them, matching DSH
 fs-sandbox. Replacement is denied in read-only; workspace-write fences writes to
@@ -87,8 +87,8 @@ These fixed trusted operations run through the host subprocess with native
 no-follow path checks, not an arbitrary-code confinement runner. Shell and PTC
 code continue to require OS confinement.
 
-`ops_glob.pattern` and `ops_grep.glob` are arrays of include/exclude patterns;
-`!` entries exclude matches. `ops_grep.pattern` and `ops_replace.pattern` are
+`glob.pattern` and `grep.glob` are arrays of include/exclude patterns;
+`!` entries exclude matches. `grep.pattern` and `replace.pattern` are
 single strings. Directory traversal skips symlink/junction/reparse entries,
 hidden entries, `.git`, `.dsh-ops`, `node_modules`, `target` and `.venv` without
 turning skipped children into a whole-operation failure. Root access failures
@@ -121,7 +121,7 @@ another writer has since re-created is left alone.
 
 What this means for a directory: a published write leaves nothing behind, and a
 request refused *after* the lock leaves nothing behind either — including
-`ops_replace`, which locks every file its `glob` selects before it counts a match,
+`replace`, which locks every file its `glob` selects before it counts a match,
 so a fenced directory-wide replace no longer leaves a sidecar beside each
 candidate. A writer killed between locking and release (`SIGKILL`, power loss)
 cannot run a cleanup path, so it can leave a zero-byte sidecar; it is not a stuck
@@ -131,32 +131,32 @@ reuse; `native/crates/ops-files/src/file_update_lock.rs` is the protocol and its
 unit tests.
 
 Because the name is derived from the target's basename rather than its bytes, the
-walker's hidden-component rule keeps it out of `ops_glob`, `ops_grep` and a
-directory-wide `ops_replace`, and `ops_batch` resolves its operations from the
+walker's hidden-component rule keeps it out of `glob`, `grep` and a
+directory-wide `replace`, and `batch` resolves its operations from the
 request rather than from a walk — the artifact is never a result, never a
 replacement target and never a batch item.
 
-### `ops_glob` details and ordering
+### `glob` details and ordering
 
 `outputMode: "details"` reports `bytes` (the on-disk size) and `modified`, a real
 modification time in **milliseconds since the Unix epoch** — the same quantity
-and unit `ops_stat` reports as `modifiedMs`, and `null` when the filesystem
+and unit `stat` reports as `modifiedMs`, and `null` when the filesystem
 cannot report one. `sort: "modified"` orders newest first and is stable, so equal
 timestamps (a coarse clock, a preserved copy, two writes inside one second) keep
 the walk's path order; `sort: "path"` and an omitted `sort` keep that order. The
 timestamp is read without following links, and a link, junction or reparse entry
-is refused before it can become a candidate, so no `ops_glob` item is a link;
-`ops_stat` reports the opened file's time for a path reached through one.
+is refused before it can become a candidate, so no `glob` item is a link;
+`stat` reports the opened file's time for a path reached through one.
 
 The native schemas deliberately do not expose `root`, `workspace`, `cwd`, or
-`file_path` aliases. `ops_bash` requires `description`, uses the host foreground/background/promoted result contract, and exposes `run_in_background` when host jobs are available. See the bilingual shell contract in [component-reference.md](component-reference.md) / [组件参考.md](组件参考.md).
+`file_path` aliases. `bash` requires `description`, uses the host foreground/background/promoted result contract, and exposes `run_in_background` when host jobs are available. See the bilingual shell contract in [component-reference.md](component-reference.md) / [组件参考.md](组件参考.md).
 
 Their important fields are (paths resolve relative to the DSH session cwd):
 
-- `ops_glob`: required `pattern: string[]`, optional `path`, `sort`
+- `glob`: required `pattern: string[]`, optional `path`, `sort`
   (`path` | `modified`) and `outputMode: "details"` (on-disk `bytes`,
   epoch-millisecond `modified`); at least one positive glob is required.
-- `ops_grep`: required regex `pattern`, optional `path` and array `glob` filter.
+- `grep`: required regex `pattern`, optional `path` and array `glob` filter.
   Use `summary` for aggregate file/match totals, `count` for per-file counts,
   `content` for matching text (default), or `definitions` for only the lines
   where the matched identifier is declared (lexical classification, no
@@ -167,20 +167,20 @@ Their important fields are (paths resolve relative to the DSH session cwd):
   incomplete scan; `truncated`/`failed` scans are not exhaustive. Totals exclude
   non-UTF-8 and oversized files (`skippedFiles`); read errors increment `failed`.
   Bounds and traversal filters still apply; this is not a persistent scan cursor.
-- `ops_inspect_local_file`: one optional `path` (session cwd by default; a directory
+- `inspect_local_file`: one optional `path` (session cwd by default; a directory
   is rejected), `offset` (1-based line or 16-byte hex row, default 1; legacy 0
   also reads the first unit), `limit`
   (1-10000, default 200), `encoding: "utf-8"`, `view: "text" | "hex"`.
   No multiple-file, PDF, arbitrary-encoding or `pages` interface is exposed.
-- `ops_replace`: required literal `pattern` and `replacement`, optional `path`,
+- `replace`: required literal `pattern` and `replacement`, optional `path`,
   `glob`, `maxReplacements` (1-100000, default 100) and `dryRun`.
 
-File tools, `ops_batch` and `ops_result` return failures as values, not thrown
+File tools, `batch` and `result` return failures as values, not thrown
 exceptions: check `status` and `error.code`/`error.nextAction`. A `try/catch`
 alone misses these failures. For example:
 
 ```ts
-const result = await tools.ops_grep({ path: "src", pattern: "TODO", outputMode: "summary" });
+const result = await tools.grep({ path: "src", pattern: "TODO", outputMode: "summary" });
 if (result.status === "completed") {
   console.log({ files: result.data.files, matches: result.data.matches });
 } else if (result.status === "partial") {
@@ -205,13 +205,13 @@ cut. See [usage](usage.md#native-file-results) / [使用指南](使用指南.md#
 
 ## Plan and execution semantics
 
-`ops_batch({ action: "plan", operations })` performs preflight, persists a
+`batch({ action: "plan", operations })` performs preflight, persists a
 no-effect manifest and returns a `detailsRef`/job id. It does **not** convert into
 an executable `run` request. Execute that exact planned manifest with:
 
 ```ts
 if (plan.status === "completed") {
-  const execution = await tools.ops_batch({ action: "resume", id: plan.data.id });
+  const execution = await tools.batch({ action: "resume", id: plan.data.id });
   console.log(execution); // inspect its status before reading execution.data
 }
 ```
@@ -222,10 +222,10 @@ if (plan.status === "completed") {
 protection set instead of silently replacing the plan with new input.
 
 
-### `ops_batch`
+### `batch`
 
 ```ts
-const result = await tools.ops_batch({
+const result = await tools.batch({
   action: "run", // plan journals without effects; resume accepts only id
   protect: ["project/main"],
   operations: [
@@ -262,19 +262,19 @@ rename: it works across filesystems but needs temporary space and additional I/O
 operation rows. Reading a reference does not authorize anything: all filesystem
 preflight and current DSH policy checks run again.
 
-### `ops_result`
+### `result`
 
 ```ts
 // Small data is better processed directly in JavaScript.
-const stored = await tools.ops_result({ action: "put", items: operationRows });
+const stored = await tools.result({ action: "put", items: operationRows });
 if (stored.status !== "completed") return stored;
-const batch = await tools.ops_batch({ action: "run", operationsRef: stored.data.id });
+const batch = await tools.batch({ action: "run", operationsRef: stored.data.id });
 if (batch.data?.detailsRef) {
-  const page = await tools.ops_result({ action: "page", id: batch.data.detailsRef,
+  const page = await tools.result({ action: "page", id: batch.data.detailsRef,
     offset: 0, limit: 64, maxBytes: 16384, fields: ["operation", "state", "error"] });
   console.log(page); // partial pages include an explicit continuation
 }
-const released = await tools.ops_result({ action: "release", id: stored.data.id });
+const released = await tools.result({ action: "release", id: stored.data.id });
 console.log({ batch, released });
 ```
 

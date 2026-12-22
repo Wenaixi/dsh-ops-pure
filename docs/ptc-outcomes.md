@@ -21,8 +21,8 @@ an automatic retry cursor. `unknown` means effects require read-only inspection.
 Do not access `error` on `partial`, or treat every non-error status as complete.
 
 ```ts
-// After ops_read_files has been activated for this agent:
-const result = await tools.ops_read_files({
+// After read_files has been activated for this agent:
+const result = await tools.read_files({
   files: [{ path: "src/a.ts", offset: 1, limit: 20 }]
 });
 if (result.status === "completed") {
@@ -67,7 +67,7 @@ ships this file. It is build output and must not be edited by hand. TypeScript
 consumers can use the type-only package export:
 
 ```ts
-import type { OpsSdk, Outcome, StorageReference } from "dsh-ops/ptc-sdk";
+import type { OpsSdk, Outcome, StorageReference } from "@wenaixi/dsh-ops-pure/ptc-sdk";
 ```
 
 `OpsSdk` describes the complete supported API, not the bindings currently loaded

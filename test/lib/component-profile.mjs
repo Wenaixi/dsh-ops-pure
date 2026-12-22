@@ -5,10 +5,14 @@ import { pathToFileURL } from 'node:url'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { readProfilePatches, mountRootInclude, reconcileProfilePatches, loadProfileDirectory } from '@deepseek-ai/dsh-app-boot'
 import { bootHost } from './host.mjs'
-import { TEST_HOME, PACKAGE_ROOT, assert } from './harness.mjs'
+import { TEST_HOME, PACKAGE_ROOT, PACKAGE_NAME, assert } from './harness.mjs'
 export function componentProfile(label, bundleText, patches = []) {
   const home = path.join(TEST_HOME, label), dir = path.join(home, 'profiles/fixture')
-  const packageDir = path.join(dir, 'node_modules/dsh-ops'), install = path.join(home, 'installation')
+  // The profile mounts the package by its shipped name and records the checkout
+  // as a `link:` dependency, the shape a development install has. node_modules
+  // keeps one real directory (manifest copy, linked lib, copied presets) so the
+  // bundle patch below stays writable and never touches the checkout.
+  const packageDir = path.join(dir, 'node_modules', ...PACKAGE_NAME.split('/')), install = path.join(home, 'installation')
   fs.mkdirSync(packageDir, { recursive: true }); fs.mkdirSync(install, { recursive: true })
   fs.copyFileSync(path.join(PACKAGE_ROOT, 'package.json'), path.join(packageDir, 'package.json'))
   fs.symlinkSync(path.join(PACKAGE_ROOT, 'lib'), path.join(packageDir, 'lib'), process.platform === 'win32' ? 'junction' : 'dir')
@@ -17,11 +21,13 @@ export function componentProfile(label, bundleText, patches = []) {
   fs.cpSync(path.join(PACKAGE_ROOT, 'presets'), path.join(packageDir, 'presets'), { recursive: true })
   const bundlePath = path.join(packageDir, 'cordis.patch.yml')
   fs.writeFileSync(bundlePath, bundleText)
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'fixture-profile', private: true, dsh: { profile: { bundles: ['dsh-ops'] } } }))
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'fixture-profile', private: true,
+    dependencies: { [PACKAGE_NAME]: 'link:' + PACKAGE_ROOT },
+    dsh: { profile: { bundles: [PACKAGE_NAME] } } }))
   const patchPath = path.join(dir, 'cordis.patch.yml'), baseFile = path.join(dir, 'cordis.yml')
   fs.writeFileSync(patchPath, JSON.stringify(patches)); fs.writeFileSync(baseFile, '[]\n')
   const installAnchor = path.join(install, 'package.json'); fs.writeFileSync(installAnchor, '{"name":"fixture-installation"}')
-  const profile = { name: 'fixture', home, dir, patchPath, installAnchor, cwd: dir, overlayPaths: [], startedBundles: ['dsh-ops'], telemetryDisabledEnv: undefined }
+  const profile = { name: 'fixture', home, dir, patchPath, installAnchor, cwd: dir, overlayPaths: [], startedBundles: [PACKAGE_NAME], telemetryDisabledEnv: undefined }
   return { profile, bundlePath, baseFile, async boot(platform = process.platform) {
     const { ctx } = await bootHost()
     // A public Context value lets the real Loader evaluate the platform expression
@@ -34,7 +40,7 @@ export function componentProfile(label, bundleText, patches = []) {
     assert.deepEqual(loaded.skippedBundles, [])
     await mountRootInclude(ctx, baseFile, readProfilePatches('dsh', profile))
     await ctx.loader.await()
-    return { ctx, entries: () => [...ctx.loader.entries()].filter(entry => entry.options.id === 'dsh-ops' || entry.options.id.startsWith('dsh-ops-')),
+    return { ctx, entries: () => [...ctx.loader.entries()].filter(entry => entry.options.id === PACKAGE_NAME || entry.options.id.startsWith('dsh-ops-')),
       async refresh() { await reconcileProfilePatches(ctx, readProfilePatches('dsh', profile), 'dsh'); await ctx.loader.await() } }
   } }
 }

@@ -20,6 +20,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import { CLI_NAME } from '../cli-name.js'
 import type { ShellKind } from './pins.js'
 import {
   PLATFORM_PACKAGES,
@@ -212,6 +213,28 @@ export function bundledShell({ kind, bundleRoot, platform, arch }: BundleProbe) 
 }
 
 /**
+ * Order two version-directory names: numeric segments compare as numbers, so
+ * `7.6.10` outranks `7.6.6`; a non-numeric segment falls back to a locale
+ * comparison. A shorter name that is a prefix of a longer one is older.
+ * @param {string} left - one version directory name.
+ * @param {string} right - another version directory name.
+ * @returns {number} negative when left is older, positive when newer, 0 when equal.
+ */
+export function compareVersionNames(left: string, right: string): number {
+  const a = left.split('.'), b = right.split('.')
+  const numeric = (part: string): number | undefined => (/^\d+$/u.test(part) ? Number(part) : undefined)
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const x = a[index], y = b[index]
+    if (x === undefined) return -1
+    if (y === undefined) return 1
+    const nx = numeric(x), ny = numeric(y)
+    const order = nx !== undefined && ny !== undefined ? nx - ny : x.localeCompare(y)
+    if (order !== 0) return order
+  }
+  return 0
+}
+
+/**
  * The provisioned copy of one shell, out of the plugin-managed store.
  *
  * Layout: `<DSH_HOME>/dsh-ops/shells/<kind>/<version>/<executableRelativePath>`
@@ -219,10 +242,10 @@ export function bundledShell({ kind, bundleRoot, platform, arch }: BundleProbe) 
  * release into. Every version directory that actually holds the executable is a
  * candidate, and the greatest version name wins.
  *
- * That comparison IS the whole rule, deliberately: `cordis.patch.yml`'s L3
- * expression implements the identical one, because a bundle patch is plain YAML
- * and cannot import this module, and the ladder's PowerShell rung and the host's
- * `pwsh-sandbox` row must keep pointing at the same file. The store holds one
+ * "Greatest" compares version names segment by segment as numbers (`7.6.10` is
+ * newer than `7.6.6`), falling back to a locale comparison for a non-numeric
+ * segment. A plain string sort is wrong here: it ranks `7.6.6` above `7.6.10`
+ * and would select an old leftover after an upgrade. The store holds one
  * version per shell in normal use; a leftover version directory is what the
  * comparison is there for.
  *
@@ -245,8 +268,7 @@ export function provisionedShell({ kind, env, platform = process.platform, arch 
     versions = fs.readdirSync(store, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
-      .sort()
-      .reverse()
+      .sort((left, right) => compareVersionNames(right, left))
   } catch {
     return undefined
   }
@@ -375,7 +397,7 @@ export function executableNames(kind: ShellKind, platform: string) {
  * because it is one decision — the spawn wording only adds the sentence's
  * closing period.
  */
-export const GENERIC_BASH_REMEDY = 'run `dsh-ops provision-shells --bash` to install the pinned upstream copy'
+export const GENERIC_BASH_REMEDY = `run \`${CLI_NAME} provision-shells --bash\` to install the pinned upstream copy`
 
 /**
  * The remedy for a POSIX host that has no bash at all.
@@ -435,11 +457,11 @@ export const POSIX_BASH_WELL_KNOWN = Object.freeze([
 export function bashRemedy(cause: BundledCause | undefined) {
   if (cause === 'not-installed') {
     return 'the registry this profile installed from may not carry that platform package, '
-      + 'so run `dsh-ops provision-shells --bash` to fetch the pinned copy from upstream releases instead'
+      + `so run \`${CLI_NAME} provision-shells --bash\` to fetch the pinned copy from upstream releases instead`
   }
   if (cause === 'incomplete-tree') {
     return "reinstalling the profile's dependencies repairs that, or run "
-      + '`dsh-ops provision-shells --bash` to fetch the pinned copy from upstream releases instead'
+      + `\`${CLI_NAME} provision-shells --bash\` to fetch the pinned copy from upstream releases instead`
   }
   return GENERIC_BASH_REMEDY
 }

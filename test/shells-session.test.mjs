@@ -3,7 +3,7 @@ import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
  * The session bash layer on a real host, with the machine's own bash: what #235
  * and #237 look like at the boundary the caller sees.
  *
- * Nothing here is a fake. `mountSessionBash` publishes `ops_bash` into a real
+ * Nothing here is a fake. `mountSessionBash` publishes `bash` into a real
  * scoped registry, the host's own subprocess service spawns a real bash, and the
  * request travels through `ctx.get('tools').execute` -- the path that once
  * reported "returned invalid output" because a folded argument refusal failed
@@ -46,7 +46,7 @@ await test('Bash follows live cwd without changing the header and exposes its ba
       }))
       const { agent, scope } = await publishOpsBash(ctx, 'bash-live-cwd', root)
       try {
-        const tools = ctx.get('tools'), tool = tools.get('ops_bash', agent)
+        const tools = ctx.get('tools'), tool = tools.get('bash', agent)
         const exec = { agent, signal: signal() }
         const args = { command: 'cat probe.txt', description: 'Read the live directory marker' }
         const value = await tool.execute(args, exec)
@@ -67,7 +67,7 @@ await test('Bash follows live cwd without changing the header and exposes its ba
 })
 
 /**
- * Publish `ops_bash` into one real agent scope, the way the component row does.
+ * Publish `bash` into one real agent scope, the way the component row does.
  * @param {object} ctx - the booted host context.
  * @param {string} id - the session id.
  * @param {string} workspace - the session workspace.
@@ -81,8 +81,8 @@ async function publishOpsBash(ctx, id, workspace) {
   await ctx.plugin(inner => inner.provide('sandboxPolicy', { resolve: () => ({ mode: 'danger-full-access', workspaceRoot: workspace }) }))
   await ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { mountSessionBash(inner, { publishBashTool: true }, { bash }) } })
   await ctx.serial('agent/created', { agent, source: 'startup' })
-  await waitFor(() => ctx.get('tools').get('ops_bash', agent) !== undefined, { what: 'ops_bash publication to the session' })
-  const tool = ctx.get('tools').get('ops_bash', agent)
+  await waitFor(() => ctx.get('tools').get('bash', agent) !== undefined, { what: 'bash publication to the session' })
+  const tool = ctx.get('tools').get('bash', agent)
   assert.deepEqual(tool.parameters.required, ['description'], 'the real session publishes the host projection, not the legacy helper')
   return { agent, scope, tool }
 }
@@ -160,7 +160,7 @@ await test('a wrong argument reaches the caller as itself, not as invalid output
           // Through the real registry the caller reads the refusal itself; the pre-fix path ended
           // in "returned invalid output" and the argument was never named.
           const result = await executeCall(ctx, {
-            name: 'ops_bash', callId: 'shells-session-args-' + call++, agent, signal: signal(), arguments: input,
+            name: 'bash', callId: 'shells-session-args-' + call++, agent, signal: signal(), arguments: input,
           })
           assert.equal(result.isError, false, JSON.stringify(result))
           assert.equal(result.value.status, 'failed')
@@ -187,7 +187,7 @@ await test('a vanished session workspace is named as the missing directory (#180
         assert.ok(value.error.includes(workspace), value.error)
         assert.doesNotMatch(value.error, /bash executable|provision-shells/)
         const result = await executeCall(ctx, {
-          name: 'ops_bash', callId: 'shells-session-gone', agent, signal: signal(), arguments: input,
+          name: 'bash', callId: 'shells-session-gone', agent, signal: signal(), arguments: input,
         })
         assert.equal(result.isError, false, JSON.stringify(result))
         assert.equal(result.value.status, 'failed')
@@ -247,7 +247,7 @@ await test('host jobs mount and teardown update the scoped background schema', a
     await withTempDir('shells-session-jobs', async workspace => {
       const { agent, scope } = await publishOpsBash(ctx, 'shells-session-jobs', workspace)
       try {
-        const current = () => ctx.get('tools').get('ops_bash', agent)
+        const current = () => ctx.get('tools').get('bash', agent)
         assert.equal(current().parameters.properties.run_in_background, undefined)
         let registry
         const jobs = await ctx.plugin(inner => { registry = new TrackedJobs(inner) })
@@ -277,12 +277,12 @@ await test('real background and promoted jobs expose their description in the ho
         await ctx.plugin(inner => inner.provide('agents', { get: id => id === agent.id ? agent : undefined }))
         await ctx.plugin(LocalJobs, {})
         await ctx.plugin(inner => { jobs = inner.get('jobs'); jobs.attachController('shells-session-labels') })
-        await waitFor(() => ctx.get('tools').get('ops_bash', agent)?.parameters.properties.run_in_background !== undefined,
+        await waitFor(() => ctx.get('tools').get('bash', agent)?.parameters.properties.run_in_background !== undefined,
           { what: 'real host jobs publication' })
         for (const background of [true, false]) {
           const description = background ? '后台 "测试" task' : 'Wait for a promoted test task'
           const result = await executeCall(ctx, {
-            name: 'ops_bash', callId: `shells-session-label-${background}`, agent, signal: signal(),
+            name: 'bash', callId: `shells-session-label-${background}`, agent, signal: signal(),
             arguments: { command: 'printf LABEL_READY; sleep 30', description,
               ...(background ? { run_in_background: true } : { timeoutMs: 500 }) },
           })
@@ -291,7 +291,7 @@ await test('real background and promoted jobs expose their description in the ho
           assert.equal(result.value.label, description)
           const job = jobs.list(agent.id).find(job => job.id === result.value.jobId)
           assert.equal(job.label, description)
-          const tool = ctx.get('tools').get('ops_bash', agent)
+          const tool = ctx.get('tools').get('bash', agent)
           assert.ok(tool.output.render({}, result.value)[0].text.includes(JSON.stringify(description)))
           jobs.kill(job.id, agent.id, 'label test completed')
           const settled = await jobs.wait(job.id, 10000, agent.id)

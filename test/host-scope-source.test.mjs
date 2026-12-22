@@ -88,9 +88,13 @@ await test('without a host copy the adapter still loads the bare resolution', ()
 await test('an installed profile resolves the host copy over a hoisted one (#752)', () =>
   withTempDir('host-scope-installed', async root => {
     // The plugin lives in the profile tree, where a bundle can hoist its own copy.
-    const installed = path.join(root, 'profiles', 'web', 'node_modules', 'dsh-ops', 'lib', 'adapter', 'dsh', 'host.js')
+    const tree = path.join(root, 'profiles', 'web', 'node_modules', 'dsh-ops', 'lib')
+    const installed = path.join(tree, 'adapter', 'dsh', 'host.js')
     fs.mkdirSync(path.dirname(installed), { recursive: true })
     fs.copyFileSync(adapter, installed)
+    // A real install ships the whole lib tree; the adapter imports the package-wide
+    // paths module, so the fixture must carry it too or it fails on a missing sibling.
+    fs.copyFileSync(path.join(PACKAGE_ROOT, 'lib', 'paths.js'), path.join(tree, 'paths.js'))
     scopeCopy(path.join(root, 'profiles', 'web'), 'hoisted')
     // The running host entry resolves the copy the host process itself uses.
     scopeCopy(path.join(root, 'host'), 'host-copy')

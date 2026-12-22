@@ -2,6 +2,7 @@
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { mountSessionBash } from '../lib/session-shells.js'
+import { BASH_TOOL } from '../lib/policy.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { assert, report, test, withTempDir } from './lib/harness.mjs'
 
@@ -41,12 +42,12 @@ await test('PTC hands Bash to every earlier and later preset without duplicate r
   const { ctx, tools, mint, select, warnings } = await setup(cwd)
   try {
     const owner = await mint('switching', 'ptc')
-    assert.ok(tools.get('ops_bash', owner), 'PTC starts with a published Bash')
+    assert.ok(tools.get(BASH_TOOL, owner), 'PTC starts with a published Bash')
     for (const mode of ['cordis', 'ptc', 'standard', 'ptc', 'minimal', 'cordis', 'standard', 'ptc']) {
       await select(owner, mode)
-      assert.ok(tools.get('ops_bash', owner), `Bash must be published after selecting ${mode}: ${warnings.join('; ')}`)
+      assert.ok(tools.get(BASH_TOOL, owner), `Bash must be published after selecting ${mode}: ${warnings.join('; ')}`)
       const assembly = await ctx.systemPrompt.assemble({ scope: owner, agent: owner })
-      assert.ok(assembly.tools.some(tool => tool.name === 'ops_bash'), `the provider snapshot includes Bash for ${mode}`)
+      assert.ok(assembly.tools.some(tool => tool.name === BASH_TOOL), `the provider snapshot includes Bash for ${mode}`)
     }
     assert.equal(warnings.some(line => /publication failed|restoration failed/.test(line)), false, warnings.join('\n'))
   } finally { await shutdown(ctx) }
@@ -56,9 +57,9 @@ await test('handoff retires old callbacks and old-owner disposal cannot remove t
   const { ctx, tools, mint, select, fibers } = await setup(cwd)
   try {
     const owner = await mint('retiring', 'ptc')
-    const old = tools.get('ops_bash', owner)
+    const old = tools.get(BASH_TOOL, owner)
     await select(owner, 'standard')
-    const current = tools.get('ops_bash', owner)
+    const current = tools.get(BASH_TOOL, owner)
     assert.ok(current); assert.notEqual(current, old)
     const subprocess = ctx.get('subprocess'), spawn = subprocess.spawn.bind(subprocess)
     let spawns = 0
@@ -68,20 +69,20 @@ await test('handoff retires old callbacks and old-owner disposal cannot remove t
     assert.equal(spawns, 0, 'a stale callback cannot launch any process')
     assert.equal(denied.stdout.text, '')
     await fibers.get('ptc').dispose(); await settle()
-    assert.equal(tools.get('ops_bash', owner), current, 'retired publisher cleanup preserves its successor')
+    assert.equal(tools.get(BASH_TOOL, owner), current, 'retired publisher cleanup preserves its successor')
     await select(owner, 'unlisted')
-    assert.equal(tools.get('ops_bash', owner), undefined, 'an ineligible preset receives no Bash')
+    assert.equal(tools.get(BASH_TOOL, owner), undefined, 'an ineligible preset receives no Bash')
     await select(owner, 'standard')
-    assert.ok(tools.get('ops_bash', owner), 'returning to an eligible preset restores Bash')
+    assert.ok(tools.get(BASH_TOOL, owner), 'returning to an eligible preset restores Bash')
   } finally { await shutdown(ctx) }
 }))
 
 await test('returning to the original preset does not revive its retained Bash callback', () => withTempDir('bash-preset-roundtrip', async cwd => {
   const { ctx, tools, mint, select } = await setup(cwd)
   try {
-    const owner = await mint('roundtrip', 'ptc'), old = tools.get('ops_bash', owner)
+    const owner = await mint('roundtrip', 'ptc'), old = tools.get(BASH_TOOL, owner)
     await select(owner, 'standard'); await select(owner, 'ptc')
-    assert.notEqual(tools.get('ops_bash', owner), old)
+    assert.notEqual(tools.get(BASH_TOOL, owner), old)
     const subprocess = ctx.get('subprocess'), spawn = subprocess.spawn.bind(subprocess)
     let spawns = 0
     subprocess.spawn = (...args) => { ++spawns; return spawn(...args) }
@@ -95,10 +96,10 @@ await test('a preset that does not own Bash never attempts a restriction it cann
   const { ctx, tools, mint, select, warnings } = await setup(cwd)
   try {
     const owner = await mint('boundary', 'ptc')
-    assert.ok(tools.get('ops_bash', owner))
+    assert.ok(tools.get(BASH_TOOL, owner))
     warnings.length = 0
     await select(owner, 'standard')
-    assert.ok(tools.get('ops_bash', owner), 'the eligible preset still publishes Bash')
+    assert.ok(tools.get(BASH_TOOL, owner), 'the eligible preset still publishes Bash')
     const boundary = warnings.filter(line => line.includes('inherited bash restriction failed'))
     assert.deepEqual(boundary, [], 'a scope-local Bash is not a global tool to mask')
   } finally { await shutdown(ctx) }
@@ -108,13 +109,13 @@ await test('handoff never withdraws an unrelated same-name provider', () => with
   const { ctx, tools, mint, select } = await setup(cwd)
   try {
     const owner = await mint('foreign', 'unlisted')
-    const foreign = { name: 'ops_bash', description: 'Independent provider fixture', parameters: { type: 'object', properties: {} },
+    const foreign = { name: BASH_TOOL, description: 'Independent provider fixture', parameters: { type: 'object', properties: {} },
       output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({ foreign: true }) }
     let release
     await owner.ctx.plugin({ inject: ['tools'], apply(inner) { release = inner.tools.register(foreign) } })
-    const visible = tools.get('ops_bash', owner)
+    const visible = tools.get(BASH_TOOL, owner)
     await select(owner, 'standard')
-    assert.equal(tools.get('ops_bash', owner), visible, 'a foreign registration is never retired for OPS')
+    assert.equal(tools.get(BASH_TOOL, owner), visible, 'a foreign registration is never retired for OPS')
     release()
   } finally { await shutdown(ctx) }
 }))

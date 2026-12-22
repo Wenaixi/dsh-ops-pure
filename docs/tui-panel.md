@@ -4,11 +4,11 @@
 
 ## Enable
 
-Set `tui.enabled: true` in the existing `dsh-ops` row and restart dsh-TUI. The sidebar defaults to off and stays silent. Remove any retired `dsh-ops/tui` profile entry.
+Set `tui.enabled: true` in the existing `@wenaixi/dsh-ops-pure` row (`dsh-ops-pure` when the bare package is installed; the card title shows only the short name `dsh-ops`) and restart dsh-TUI. The sidebar defaults to off and stays silent. Remove any retired `dsh-ops/tui` profile entry.
 
 ```yaml
-id: dsh-ops
-name: dsh-ops
+id: '@wenaixi/dsh-ops-pure'
+name: '@wenaixi/dsh-ops-pure'
 config:
   tui:
     enabled: true
@@ -32,7 +32,7 @@ The OPS tab does not open itself or change focus. No TUI/React runtime dependenc
 
 This is not history replay or persistent accounting. Closing/reopening the tab preserves observation; unloading clears it. No command, argument, pattern, replacement, path, result body or error text is retained. Session changes select a different snapshot. No extra model/worker calls, job-output reads, polling, prompt sections or token-savings estimates are added. There are no destructive actions or send-to-chat controls.
 
-Shell prose and spilled/truncated content cannot reliably establish business status and remain business-unconfirmed, never success. Native file tools and Native `ops_result` attach a bounded `opsOutcome` object to the host's replayable presentation metadata (status, error code and effect state, safe counters and booleans; never paths, items or messages), because their model text is not JSON. PTC children are classified from a single JSON text of at most 64 KiB. Model prose is never parsed into an outcome.
+Shell prose and spilled/truncated content cannot reliably establish business status and remain business-unconfirmed, never success. Native file tools and Native `result` attach a bounded `opsOutcome` object to the host's replayable presentation metadata (status, error code and effect state, safe counters and booleans; never paths, items or messages), because their model text is not JSON. PTC children are classified from a single JSON text of at most 64 KiB. Model prose is never parsed into an outcome.
 
 ## Read-only filters and local pages
 
@@ -47,7 +47,7 @@ With the OPS panel focused:
 
 Esc and left/right panel-switch arrows remain the host's; chat typing and modified shortcuts are not intercepted. The footer shows the filter, current page/page count and filtered retained-row count. Header statistics stay cumulative and unfiltered. The anomaly filter shows **only the selected session's retained anomalies**, not the all-session notification ledger. Acknowledging notifications does not remove rows.
 
-Pages use only the bounded in-memory active/recent rows. They never execute tools, read session history, fetch `ops_result` pages or expand omitted result bodies. Long diagnostics continue on following pages with their tool name. Live settlements and retention eviction can move rows between pages; this is a live view, not a stable archive. Resize clamps the selected page; session changes and panel remount reset the local filter/page. Very short panels may only fit the summary: enlarge the panel to browse details.
+Pages use only the bounded in-memory active/recent rows. They never execute tools, read session history, fetch `result` pages or expand omitted result bodies. Long diagnostics continue on following pages with their tool name. Live settlements and retention eviction can move rows between pages; this is a live view, not a stable archive. Resize clamps the selected page; session changes and panel remount reset the local filter/page. Very short panels may only fit the summary: enlarge the panel to browse details.
 
 ## Aggregate anomaly alerts
 
@@ -82,7 +82,7 @@ The optional host suite resolves React/Cordis/rendering dependencies from the sa
 
 No real dsh-TUI profile or interactive host result has been verified for this change. Unit tests use synthetic service and session events; the optional `tui-host` suite was skipped unless run with `DSH_OPS_TUI_ROOT` and is not a substitute for this checklist. On a real host, record the dsh-TUI build/revision, profile and test date, then verify and capture the result for each item:
 
-- Use the actual target dsh-TUI build and profile, with the existing `dsh-ops` row and `tui.enabled: true`; confirm the supported `tuiPanels` API-v1 service and exported-subcomponent admission behavior.
+- Use the actual target dsh-TUI build and profile, with the existing `@wenaixi/dsh-ops-pure` row and `tui.enabled: true`; confirm the supported `tuiPanels` API-v1 service and exported-subcomponent admission behavior.
 - Start OPS before the host service is available: observe one waiting diagnostic. Bring the service up: confirm the OPS tab registers exactly once, the waiting state is replaced by registered status, and repeated service notifications do not duplicate the panel or log.
 - Withdraw the service and restore it: confirm the panel and observer are released while absent and exactly one panel is registered after recovery. Unload/reload the OPS row and confirm no stale panel, badge, event observer or duplicate registration remains.
 - In the real focused panel, verify `f`, `n`/PageDown, `p`/PageUp and `a`; confirm Esc, left/right host navigation, chat typing and modified shortcuts remain host behavior. Exercise an alert and acknowledge it; check the badge/count is right and the panel never steals focus or opens itself.

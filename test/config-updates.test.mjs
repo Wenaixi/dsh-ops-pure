@@ -7,6 +7,7 @@
  */
 import { updatedConfig, mountConfigUpdates, CONFIG_UPDATE_VERSION } from '../lib/config-updates.js'
 import { LEGACY_FASTCTX_KEYS, resolveConfig } from '../lib/config.js'
+import { BASH_TOOL } from '../lib/policy.js'
 import { assert, report, test, tick, waitFor } from './lib/harness.mjs'
 
 /**
@@ -233,7 +234,7 @@ await test('real component mount migrates before publication and preserves manua
     const agent = { id: 'migrated-agent', session: { header: { cwd: process.cwd() } } }
     await ctx.plugin({ inject: ['tools'], apply(inner) { agent.ctx = createScope(inner, agent).ctx } })
     await ctx.serial('agent/created', { agent, source: 'startup' })
-    await waitFor(() => scopedToolNames(ctx, agent).includes('ops_bash'), { timeoutMs: 5000 })
+    await waitFor(() => scopedToolNames(ctx, agent).includes(BASH_TOOL), { timeoutMs: 5000 })
     // A later ordinary profile edit still follows the host's normal update path.
     await entry.update({ config: { ...entry.options.config, allowSystemShellFallback: true } })
     await waitFor(() => effective.length === 2, { timeoutMs: 5000 })

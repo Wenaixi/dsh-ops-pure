@@ -15,7 +15,7 @@ lets the four answers blur together.
 `test/ptc-cost-accounts.test.mjs` boots one isolated group through
 `bootEntryGroup`, proves the routing with `enterPtc`, then walks one scripted
 scenario — teaching, a thin program that earns a plan notice, a compliant
-`ops_load_sdk` load of `glob`/`grep`/`read_files`, and a same-config repeat —
+`load_sdk` load of `glob`/`grep`/`read_files`, and a same-config repeat —
 and reports each account as raw UTF-8 bytes with an item-name list.
 
 ## The four accounts
@@ -73,7 +73,7 @@ name+description+parameters JSON.
 
 On this baseline the shipped row does **not** remove those official bindings
 from the PTC SDK — `read`, `glob`, `grep`, `write` and `edit` stay declared
-next to `ops_inspect_local_file` and `ops_load_sdk` (the PTC hiding fix is the
+next to `inspect_local_file` and `load_sdk` (the PTC hiding fix is the
 open PR #961; the #978 contrast numbers were taken at its head, not here). The
 suite pins this baseline on purpose: when #961 lands, its assertion turns red
 and the accounts must be re-measured and re-documented. Without the official

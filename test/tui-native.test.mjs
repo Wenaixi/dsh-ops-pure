@@ -14,14 +14,17 @@ import { createActivityStore } from '../lib/tui/activity.js'
 if (!process.env.DSH_OPS_TUI_ROOT || !process.env.DSH_OPS_TUI_WORKER) {
   const reason = 'set DSH_OPS_TUI_ROOT and DSH_OPS_TUI_WORKER (an explicitly source-built native worker)'
   if (process.env.DSH_OPS_REQUIRE_NATIVE_TUI === '1') throw new Error(reason)
-  skipSuite('native TUI', reason)
+  skipSuite('native TUI', reason, 'external')
 }
 const worker = resolve(process.env.DSH_OPS_TUI_WORKER)
 assert.ok(existsSync(worker), 'Explicit worker must exist; no download or build during tests.')
 const version = spawnSync(worker, ['--version'], { encoding: 'utf8', timeout: 10000 })
 assert.equal(version.status, 0, version.stderr)
-const packageVersion = JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8')).version
-assert.equal(version.stdout.trim(), 'dsh-ops-worker ' + packageVersion)
+// The native worker has its own release line: native/Cargo.toml carries the
+// crate version, which does not follow the npm package version in package.json.
+const nativeVersion = readFileSync(join(PACKAGE_ROOT, 'native', 'Cargo.toml'), 'utf8').match(/^version\s*=\s*"([^"]+)"/mu)?.[1]
+assert.ok(nativeVersion, 'native/Cargo.toml must declare [package].version')
+assert.equal(version.stdout.trim(), 'dsh-ops-worker ' + nativeVersion)
 const { Context, Loader, React, Terminal, hostRow, TuiPanelRuntime, armAdmissionLoader,
   panelStore, PanelHost, ui, runtimeModule, unregister, createInputRuntime } = await import('./lib/tui-host.mjs')
 const [Agents, Sessions, Projections, Prompt, Tools, Loop] = await Promise.all([
@@ -103,35 +106,35 @@ try {
   app = await ui.render(tree(), { stdout: new Output(), stdin: new Input(), stderr: new Writable({ write(_chunk, _encoding, done) { done() } }), patchConsole: false, exitOnCtrlC: false })
 
   await test('real worker file result passes through the real loop and committed events into the panel', async () => {
-    const value = await run(agent, 'ops_inspect_local_file', { path: 'PRIVATE_FILE.txt', limit: 1 })
+    const value = await run(agent, 'inspect_local_file', { path: 'PRIVATE_FILE.txt', limit: 1 })
     assert.equal(value.status, 'completed'); assert.equal(value.complete, false)
     const snapshot = observed.snapshot(agent.id)
     assert.equal(snapshot.total, 1); assert.equal(snapshot.business.completed, 1)
     assert.equal(snapshot.recent[0].complete, false)
-    await waitFor(() => screen().includes('Returned 1') && screen().includes('ops_inspect_local_file'), { what: 'real file result frame' })
+    await waitFor(() => screen().includes('Returned 1') && screen().includes('inspect_local_file'), { what: 'real file result frame' })
     for (const secret of ['PRIVATE_BODY', 'PRIVATE_FILE', workspace]) assert.equal(screen().includes(secret), false)
   })
   await test('read-only refusal remains a business rejection, not a transport error or mutation', async () => {
     const before = readFileSync(join(workspace, 'PRIVATE_FILE.txt'), 'utf8')
-    const value = await run(agent, 'ops_replace', { path: 'PRIVATE_FILE.txt', pattern: 'PRIVATE_BODY', replacement: 'CHANGED' }, 'read-only')
+    const value = await run(agent, 'replace', { path: 'PRIVATE_FILE.txt', pattern: 'PRIVATE_BODY', replacement: 'CHANGED' }, 'read-only')
     assert.equal(value.error.code, 'POLICY_DENIED'); assert.equal(readFileSync(join(workspace, 'PRIVATE_FILE.txt'), 'utf8'), before)
     const snapshot = observed.snapshot(agent.id)
     assert.equal(snapshot.returned, 2); assert.equal(snapshot.errors, 0); assert.equal(snapshot.business.rejected, 1)
     await waitFor(() => screen().includes('POLICY_DENIED'), { what: 'refusal code in actual panel' })
   })
   await test('real native business errors are not upgraded to successful returns', async () => {
-    const value = await run(agent, 'ops_inspect_local_file', { path: 'PRIVATE_MISSING.txt' })
+    const value = await run(agent, 'inspect_local_file', { path: 'PRIVATE_MISSING.txt' })
     assert.equal(value.status, 'error')
     assert.equal(observed.snapshot(agent.id).business.error, 1)
     await waitFor(() => screen().includes(value.error.code), { what: 'real worker error frame' })
     assert.equal(screen().includes('PRIVATE_MISSING'), false)
   })
   await test('real bounded file pages and dry-run replacement remain observations, not additional work', async () => {
-    const page = await run(agent, 'ops_glob', { pattern: ['*.txt'], limit: 1 })
+    const page = await run(agent, 'glob', { pattern: ['*.txt'], limit: 1 })
     assert.equal(page.status, 'completed'); assert.equal(page.complete, false)
     assert.equal(observed.snapshot(agent.id).recent[0].complete, false)
     const before = readFileSync(join(workspace, 'PRIVATE_FILE.txt'), 'utf8')
-    const value = await run(agent, 'ops_replace', { path: 'PRIVATE_FILE.txt', pattern: 'PRIVATE_BODY', replacement: 'CHANGED', dryRun: true })
+    const value = await run(agent, 'replace', { path: 'PRIVATE_FILE.txt', pattern: 'PRIVATE_BODY', replacement: 'CHANGED', dryRun: true })
     assert.equal(value.status, 'completed'); assert.equal(value.dryRun, true)
     assert.equal(readFileSync(join(workspace, 'PRIVATE_FILE.txt'), 'utf8'), before)
     assert.equal(observed.snapshot(agent.id).recent[0].outcome, 'planned')
@@ -145,7 +148,7 @@ try {
     sessionId = agent.id; app.rerender(tree())
     await waitFor(() => screen().includes('Returned ' + returned), { what: 'native session restored' })
     showPanel = false; app.rerender(tree()); await waitFor(() => !screen().includes('Calls'), { what: 'native panel hidden' })
-    await run(agent, 'ops_glob', { pattern: ['*.txt'], limit: 1 })
+    await run(agent, 'glob', { pattern: ['*.txt'], limit: 1 })
     showPanel = true; app.rerender(tree())
     await waitFor(() => screen().includes('Returned ' + (returned + 1)), { what: 'real call while panel unmounted' })
     const settled = events.length

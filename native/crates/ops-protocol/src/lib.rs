@@ -120,6 +120,83 @@ impl From<serde_json::Error> for Failure {
         Self::new("INVALID_ARGUMENT", e)
     }
 }
+
+/// 归一化 POSIX 路径，消去空段、点段与可回退的上级段。
+fn normalize_linux_path(text: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in text.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    format!("/{}", parts.join("/"))
+}
+
+/// 从已经替换为正斜杠并去掉 `\\?\` 前缀的路径提取 WSL 内的 Linux 路径。
+fn linux_from_wsl_unc(target: &str) -> Option<String> {
+    let lower = target.to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("//wsl.localhost/")
+        .or_else(|| lower.strip_prefix("//wsl$/"))?;
+    let (distro, path) = rest.split_once('/')?;
+    if distro.is_empty() {
+        return None;
+    }
+    Some(normalize_linux_path(path))
+}
+
+/// Linux home 下的凭据位置：只判断 `/home/<user>/<credential>` 与 `/root/<credential>`。
+fn linux_home_credential(linux: &str) -> bool {
+    const SUFFIXES: &[&str] = &[
+        ".ssh",
+        ".aws",
+        ".azure",
+        ".config/gcloud",
+        ".kube",
+        ".docker/config.json",
+        ".netrc",
+        "_netrc",
+        ".git-credentials",
+        ".npmrc",
+        ".pypirc",
+        ".dsh/.credentials.yaml",
+        ".dsh/.credentials.yml",
+        ".gnupg",
+        ".password-store",
+        ".config/gh",
+        ".cargo/credentials",
+        ".cargo/credentials.toml",
+        ".vault-token",
+        ".pgpass",
+        ".local/share/keyrings",
+        ".config/op",
+    ];
+    let lower = linux.to_ascii_lowercase();
+    let relative = if let Some(rest) = lower.strip_prefix("/root/") {
+        rest
+    } else if let Some(rest) = lower.strip_prefix("/home/") {
+        let Some((user, tail)) = rest.split_once('/') else {
+            return false;
+        };
+        if user.is_empty() || user == "." || user == ".." {
+            return false;
+        }
+        tail
+    } else {
+        return false;
+    };
+    SUFFIXES.iter().any(|suffix| {
+        relative == *suffix
+            || relative
+                .strip_prefix(suffix)
+                .is_some_and(|tail| tail.starts_with('/'))
+    })
+}
+
 impl Request {
     /// The workspace root as a path, for rendering a relative display path.
     pub fn root_path(&self) -> std::path::PathBuf {
@@ -128,8 +205,15 @@ impl Request {
     /// Apply the host's credential policy to each actual traversal target.
     pub fn denies_path(&self, path: &std::path::Path) -> bool {
         let normalize = |value: &std::path::Path| {
-            let text = value.to_string_lossy().replace('\\', "/");
-            let text = text.strip_prefix("//?/").unwrap_or(&text).to_owned();
+            let mut text = value.to_string_lossy().replace('\\', "/");
+            if text
+                .get(..8)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("//?/UNC/"))
+            {
+                text = format!("//{}", &text[8..]);
+            } else if text.starts_with("//?/") {
+                text = text[4..].to_owned();
+            }
             if cfg!(windows) || self.windows_paths {
                 text.to_lowercase()
             } else {
@@ -146,8 +230,15 @@ impl Request {
         if !self.deny_credential_names {
             return false;
         }
+        let linux = linux_from_wsl_unc(&target).or_else(|| {
+            (target.starts_with('/') && !target.starts_with("//"))
+                .then(|| normalize_linux_path(&target))
+        });
+        if linux.as_deref().is_some_and(linux_home_credential) {
+            return true;
+        }
         static NAMES: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-        NAMES.get_or_init(|| regex::Regex::new(r"(?i)(^|/)(id_(rsa|dsa|ecdsa|ed25519)(\.|$)|[^/]*credentials[^/]*\.(json|ya?ml|ini)$|service-account[^/]*\.json$|\.env(\.|$))").expect("fixed credential expression")).is_match(&target)
+        NAMES.get_or_init(|| regex::Regex::new(r"(?i)(^|/)(id_(rsa|dsa|ecdsa|ed25519)(\.|$)|[^/]*credentials[^/]*\.(json|ya?ml|ini|toml)$|service-account[^/]*\.json$|\.env(\.|$))").expect("fixed credential expression")).is_match(&target)
     }
     pub fn authorize_path(&self, path: &std::path::Path) -> Result<()> {
         if self.denies_path(path) {
@@ -288,5 +379,76 @@ impl Job {
             ));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Request;
+
+    /// A request with the host's credential-name policy enabled, as the file
+    /// tools send it.
+    fn denying_request() -> Request {
+        serde_json::from_value(serde_json::json!({
+            "root": "C:/workspace",
+            "scope": "credential-names",
+            "tool": "inspect_local_file",
+            "args": {},
+            "deny_credential_names": true
+        }))
+        .expect("a minimal request")
+    }
+
+    /// The host's credential-name list and the worker's expression are one
+    /// policy: `credentials.toml` is a real store (Cargo's), so a traversal must
+    /// refuse it exactly as it refuses the json/yaml forms, while a neighbour
+    /// that only mentions the word stays readable.
+    #[test]
+    fn denies_toml_credential_names_like_the_host() {
+        let request = denying_request();
+        for denied in ["C:/x/credentials.toml", "C:/x/credentials.yaml", "C:/x/app-credentials.json"] {
+            assert!(request.denies_path(std::path::Path::new(denied)), "{denied} must be denied");
+        }
+        assert!(!request.denies_path(std::path::Path::new("C:/x/credentials-notes.md")));
+    }
+
+    /// WSL UNC 与委托 Linux worker 的 POSIX home 形状共用同一凭据后缀策略，
+    /// 不得把普通 UNC 或 home 下的项目路径一起冻结。
+    #[test]
+    fn denies_wsl_unc_and_posix_home_credentials_without_freezing_projects() {
+        let request = denying_request();
+        for denied in [
+            r"\\wsl.localhost\Temp\home\u\.aws\credentials",
+            r"\\wsl$\Temp\home\u\.ssh\config",
+            r"\\wsl.localhost\Temp\home\u\.npmrc",
+            r"\\wsl.localhost\Temp\home\u\.netrc",
+            r"\\wsl.localhost\Temp\home\u\.vault-token",
+            r"\\wsl.localhost\Temp\home\u\.gnupg\private-keys-v1.d\key",
+            r"\\wsl.localhost\Temp\home\u\.config\gh\hosts.yml",
+            r"\\wsl.localhost\Temp\home\u\.cargo\credentials.toml",
+            r"\\wsl.localhost\Temp\root\.ssh\config",
+            r"\\?\UNC\wsl.localhost\Temp\home\u\.aws\credentials",
+            r"\\WSL.LOCALHOST\Temp\HOME\U\.AWS\CREDENTIALS",
+            "/home/u/.aws/credentials",
+            "/home/u/.ssh/config",
+            "/root/.npmrc",
+            "/home/u/.cargo/credentials.toml",
+        ] {
+            assert!(request.denies_path(std::path::Path::new(denied)), "{denied} must be denied");
+        }
+        for allowed in [
+            r"\\server\share\project\plain.txt",
+            r"\\wsl.localhost\Temp\home\u\project\plain.txt",
+            r"\\wsl$\Temp\home\u\project\.github\workflows\ci.yml",
+            r"\\wsl.localhost\Temp\home\u\ssh-notes.txt",
+            r"\\wsl.localhost\Temp\root\project\plain.txt",
+            "/home/u/project/plain.txt",
+            "/root/project/plain.txt",
+        ] {
+            assert!(!request.denies_path(std::path::Path::new(allowed)), "{allowed} must stay readable");
+        }
+        let mut unfenced = denying_request();
+        unfenced.deny_credential_names = false;
+        assert!(!unfenced.denies_path(std::path::Path::new(r"\\wsl.localhost\Temp\home\u\.aws\credentials")));
     }
 }

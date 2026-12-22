@@ -6,7 +6,7 @@ import { NIUBASH_PACKAGE_PATH } from '../lib/cli/niubash-payload.js'
 import { syntheticNiubashTree } from './lib/niubash-distribution-fixture.mjs'
 import { assert, report, skipSuite, TEST_HOME, test, withTempDir } from './lib/harness.mjs'
 
-if (process.platform !== 'win32') skipSuite('shells-niubash-prepared-boundary', 'requires the Windows Niubash runtime branch')
+if (process.platform !== 'win32') skipSuite('shells-niubash-prepared-boundary', 'requires the Windows Niubash runtime branch', 'platform')
 
 await test('full access executes with the prepared root inside the workspace; confined modes refuse it', async () => {
   await withTempDir('niu-boundary', async root => {

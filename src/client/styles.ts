@@ -21,10 +21,11 @@ export const SETTINGS_CSS = `
 .ops-card { border:.5px solid var(--dsw-alias-border-l2); border-radius:var(--dsw-radius-lg); padding:14px; gap:10px; }
 .ops-card .ops-group-head { align-items:flex-start; }
 .ops-group-head > button[role=switch] { flex:none; margin-top:1px; }
-/* The card head is a disclosure: title + description on the left, enable switch on
-   the right; only the text side toggles the body, so the switch stays a switch. */
-.ops-disclosure { flex:1 1 auto; min-width:0; display:flex; align-items:flex-start; gap:8px; margin:0; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
-.ops-disclosure:hover .ops-group-title { color:var(--dsw-alias-label-primary); }
+/* The card head is a disclosure: chevron, title + description, enable switch.
+   The button wraps only the chevron so the heading keeps its own semantics; the
+   title side still owns the free space. */
+.ops-disclosure { flex:none; min-width:0; display:flex; align-items:flex-start; gap:8px; margin:0; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.ops-disclosure:hover { color:var(--dsw-alias-label-primary); }
 .ops-chevron { flex:none; width:12px; height:12px; margin-top:4px; color:var(--dsw-alias-label-tertiary); transition:transform .12s ease; }
 .ops-disclosure:focus-visible { outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:2px; border-radius:var(--dsw-radius-sm); }
 .ops-card .ops-group-title { margin:0; }
@@ -96,4 +97,7 @@ export const SETTINGS_CSS = `
 .ops-result { display:flex; flex-direction:column; gap:4px; font-size:12px; line-height:1.5; color:var(--dsw-alias-label-secondary); }
 .ops-result p { margin:0; }
 @media(max-width:440px) { .ops-facts > div { grid-template-columns:1fr; gap:2px; } }
+/* Expanded/collapsed is a state change, not motion worth keeping: readers who ask
+   the system for less animation still get the chevron in its final position. */
+@media(prefers-reduced-motion: reduce) { .ops-chevron { transition:none; } }
 `

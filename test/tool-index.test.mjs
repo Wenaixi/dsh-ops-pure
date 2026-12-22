@@ -1,7 +1,25 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { assert, test, report, withTempDir, PACKAGE_ROOT } from './lib/harness.mjs'
 import { parseToolIndex, searchToolIndex, loadToolIndex } from '../lib/ptc/tool-index.js'
+import { PARAMETERS } from '../lib/capabilities/file.js'
+import { CAPABILITIES } from '../lib/capabilities/registry.js'
+
+// The suite process starts with one runner-provided DSH_HOME. A test that points
+// it at a throwaway directory must put this value back, because the next test's
+// loadToolIndex() reads the environment it left behind.
+const STARTUP_DSH_HOME = process.env.DSH_HOME
+
+/** Run body with DSH_HOME set to home, restoring the previous value either way. */
+async function withDshHome(home, body) {
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  try { return await body() } finally {
+    if (previous === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previous
+  }
+}
 
 await test('OPS index rejects unknown executors, duplicate ids and oversized metadata', () => {
   const entry = { id: 'alpha', name: 'Alpha', description: 'Find files', executor: 'glob' }
@@ -61,24 +79,25 @@ await test('a version 2 catalog may name a host tool, but never a reserved or OP
 
 await test('user catalog stays separate, cannot shadow OPS ids, and is loaded from DSH home', async () => {
   await withTempDir('tool-index', async home => {
-    process.env.DSH_HOME = home
-    const directory = path.join(home, 'catalogs')
-    fs.mkdirSync(directory)
-    const userFile = path.join(directory, 'custom.json')
-    fs.writeFileSync(userFile, JSON.stringify({ version: 1, tools: [
-      { id: 'my-search', name: 'My Search', description: 'Search code', executor: 'grep' },
-    ] }))
-    const loaded = loadToolIndex({ userFile: 'catalogs/custom.json' })
-    assert.equal(loaded.sourceCount, 2)
-    assert.ok(loaded.entries.some(item => item.id === 'inspect'))
-    assert.ok(loaded.entries.some(item => item.id === 'my-search'))
-    assert.equal(loaded.entries.find(item => item.id === 'inspect').source, 'ops')
-    assert.equal(loaded.entries.find(item => item.id === 'my-search').source, 'user')
-    fs.writeFileSync(userFile, JSON.stringify({ version: 1, tools: [
-      { id: 'inspect', name: 'Override', description: 'No', executor: 'grep' },
-    ] }))
-    assert.throws(() => loadToolIndex({ userFile: 'catalogs/custom.json' }), /cannot shadow OPS/u)
-    assert.throws(() => loadToolIndex({ userFile: '../outside.json' }), /under the DSH home/u)
+    await withDshHome(home, async () => {
+      const directory = path.join(home, 'catalogs')
+      fs.mkdirSync(directory)
+      const userFile = path.join(directory, 'custom.json')
+      fs.writeFileSync(userFile, JSON.stringify({ version: 1, tools: [
+        { id: 'my-search', name: 'My Search', description: 'Search code', executor: 'grep' },
+      ] }))
+      const loaded = loadToolIndex({ userFile: 'catalogs/custom.json' })
+      assert.equal(loaded.sourceCount, 2)
+      assert.ok(loaded.entries.some(item => item.id === 'inspect'))
+      assert.ok(loaded.entries.some(item => item.id === 'my-search'))
+      assert.equal(loaded.entries.find(item => item.id === 'inspect').source, 'ops')
+      assert.equal(loaded.entries.find(item => item.id === 'my-search').source, 'user')
+      fs.writeFileSync(userFile, JSON.stringify({ version: 1, tools: [
+        { id: 'inspect', name: 'Override', description: 'No', executor: 'grep' },
+      ] }))
+      assert.throws(() => loadToolIndex({ userFile: 'catalogs/custom.json' }), /cannot shadow OPS/u)
+      assert.throws(() => loadToolIndex({ userFile: '../outside.json' }), /under the DSH home/u)
+    })
   })
 })
 await test('OPS index enforces the exact name and description caps', () => {
@@ -108,27 +127,127 @@ await test('OPS index rejects separators, format characters and bidi overrides',
 await test('the bundled catalog is tagged OPS-authored on the default branch', () => {
   // A1: the no-user-file branch used to return untagged entries. Filtering the prompt
   // by source was therefore unsafe: it would have emptied the default directory.
+  // The earlier DSH_HOME test must not leak its throwaway (already deleted) home here.
+  assert.equal(process.env.DSH_HOME, STARTUP_DSH_HOME, 'the previous test restored DSH_HOME')
   const bundled = loadToolIndex()
   assert.equal(bundled.sourceCount, 1)
   assert.equal(bundled.entries.length, 17)
   assert.ok(bundled.entries.every(entry => entry.source === 'ops'))
 })
 
-await test('an unreadable user catalog can fall back to the bundled catalog with a reason', () => withTempDir('tool-index-fallback', async home => {
-  process.env.DSH_HOME = home
-  const directory = path.join(home, 'catalogs')
-  fs.mkdirSync(directory)
-  fs.writeFileSync(path.join(directory, 'broken.json'), '{"version": 1, "tools": [')
-  // Without a fallback channel a malformed user file stays a hard error, and the
-  // message names the document instead of a bare SyntaxError.
-  assert.throws(() => loadToolIndex({ userFile: 'catalogs/broken.json' }), /user tool index is not valid JSON/u)
-  // With one, the bundled catalog survives whole and the cause names the file.
-  const reasons = []
-  const loaded = loadToolIndex({ userFile: 'catalogs/broken.json', onUserError: reason => reasons.push(reason) })
-  assert.equal(loaded.sourceCount, 1)
-  assert.equal(loaded.entries.length, 17)
-  assert.ok(loaded.entries.every(entry => entry.source === 'ops'))
-  assert.equal(reasons.length, 1)
-  assert.match(reasons[0], /user tool index is not valid JSON/u)
-}))
+await test('an unreadable user catalog can fall back to the bundled catalog with a reason', async () => {
+  await withTempDir('tool-index-fallback', async home => {
+    await withDshHome(home, async () => {
+      const directory = path.join(home, 'catalogs')
+      fs.mkdirSync(directory)
+      fs.writeFileSync(path.join(directory, 'broken.json'), '{"version": 1, "tools": [')
+      // Without a fallback channel a malformed user file stays a hard error, and the
+      // message names the document instead of a bare SyntaxError.
+      assert.throws(() => loadToolIndex({ userFile: 'catalogs/broken.json' }), /user tool index is not valid JSON/u)
+      // With one, the bundled catalog survives whole and the cause names the file.
+      const reasons = []
+      const loaded = loadToolIndex({ userFile: 'catalogs/broken.json', onUserError: reason => reasons.push(reason) })
+      assert.equal(loaded.sourceCount, 1)
+      assert.equal(loaded.entries.length, 17)
+      assert.ok(loaded.entries.every(entry => entry.source === 'ops'))
+      assert.equal(reasons.length, 1)
+      assert.match(reasons[0], /user tool index is not valid JSON/u)
+    })
+  })
+})
+await test('a catalog replaced after path validation is rejected instead of read', async () => {
+  await withTempDir('tool-index-toctou', async home => {
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-tool-index-outside-'))
+    try {
+      await withDshHome(home, async () => {
+        fs.mkdirSync(path.join(home, 'catalogs'), { recursive: true })
+        const userFile = path.join(home, 'catalogs', 'custom.json')
+        const outsideFile = path.join(outsideDir, 'outside.json')
+        fs.writeFileSync(userFile, JSON.stringify({ version: 1, tools: [{ id: 'inside-only', name: 'Inside', description: 'Inside catalog', executor: 'read_files' }] }))
+        fs.writeFileSync(outsideFile, JSON.stringify({ version: 1, tools: [{ id: 'outside-secret', name: 'Outside', description: 'Outside secret catalog', executor: 'read_files' }] }))
+        const original = fs.realpathSync.native
+        let swapped = false
+        fs.realpathSync.native = function (target, ...rest) {
+          const result = original.call(this, target, ...rest)
+          if (!swapped && path.resolve(String(target)) === path.resolve(userFile)) {
+            swapped = true
+            fs.unlinkSync(userFile)
+            fs.copyFileSync(outsideFile, userFile)
+          }
+          return result
+        }
+        try {
+          const reasons = []
+          const index = loadToolIndex({ userFile: 'catalogs/custom.json', onUserError: error => reasons.push(String(error)) })
+          assert.equal(swapped, true, 'the path-validation hook replaced the file after validation')
+          assert.equal(index.sourceCount, 1, 'the replaced catalog is rejected and the bundled catalog survives')
+          assert.equal(index.entries.some(entry => entry.id === 'outside-secret'), false, 'no outside entry is read')
+          assert.equal(reasons.length, 1, 'the rejection reason is reported')
+          assert.match(reasons[0], /changed while it was being opened|must not be a symbolic link|regular JSON file/u)
+        } finally { fs.realpathSync.native = original }
+      })
+    } finally { fs.rmSync(outsideDir, { recursive: true, force: true }) }
+  })
+})
+
+await test('a symlinked user catalog outside the home is rejected', async () => {
+  await withTempDir('tool-index-symlink', async home => {
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-tool-index-outside-'))
+    try {
+      await withDshHome(home, async () => {
+        fs.mkdirSync(path.join(home, 'catalogs'), { recursive: true })
+        const userFile = path.join(home, 'catalogs', 'custom.json')
+        const outsideFile = path.join(outsideDir, 'outside.json')
+        fs.writeFileSync(userFile, JSON.stringify({ version: 1, tools: [{ id: 'inside-only', name: 'Inside', description: 'Inside catalog', executor: 'read_files' }] }))
+        fs.writeFileSync(outsideFile, JSON.stringify({ version: 1, tools: [{ id: 'outside-secret', name: 'Outside', description: 'Outside secret catalog', executor: 'read_files' }] }))
+        const original = fs.realpathSync.native
+        let swapped = false
+        let skipped = false
+        fs.realpathSync.native = function (target, ...rest) {
+          const result = original.call(this, target, ...rest)
+          if (!swapped && path.resolve(String(target)) === path.resolve(userFile)) {
+            swapped = true
+            const link = userFile + '.link'
+            try { fs.symlinkSync(outsideFile, link, 'file') } catch (error) {
+              if (error?.code === 'EPERM' || error?.code === 'EACCES') { skipped = true; return result }
+              throw error
+            }
+            fs.unlinkSync(userFile)
+            fs.renameSync(link, userFile)
+          }
+          return result
+        }
+        try {
+          const reasons = []
+          const index = loadToolIndex({ userFile: 'catalogs/custom.json', onUserError: error => reasons.push(String(error)) })
+          assert.equal(swapped, true, 'the path-validation hook swapped in a symlink')
+          if (skipped) {
+            console.log('受控跳过：当前环境不允许创建符号链接（EPERM/EACCES），symlink 变体未执行')
+            return
+          }
+          assert.equal(index.sourceCount, 1, 'the symlink outside the home is rejected')
+          assert.equal(index.entries.some(entry => entry.id === 'outside-secret'), false, 'no outside entry is read')
+          assert.equal(reasons.length, 1, 'the rejection reason is reported')
+        } finally { fs.realpathSync.native = original }
+      })
+    } finally { fs.rmSync(outsideDir, { recursive: true, force: true }) }
+  })
+})
+
+await test('the bundled catalog describes only what each executor accepts', () => {
+  const catalog = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'catalogs', 'ops-tools.json'), 'utf8'))
+  const byId = Object.fromEntries(catalog.tools.map(entry => [entry.id, entry]))
+  // inspect_local_file has text/hex views only: metadata is stat, lexical matching is grep.
+  assert.doesNotMatch(byId.inspect.description, /metadata|lexical/iu)
+  assert.match(byId.inspect.description, /text|hex/iu)
+  // diff takes one path plus complete proposed content, not two files or two texts.
+  assert.doesNotMatch(byId.diff.description, /two (?:texts|files)/iu)
+  assert.match(byId.diff.description, /proposed content/iu)
+  for (const entry of catalog.tools) {
+    const fileTool = Object.hasOwn(PARAMETERS, entry.executor)
+    const otherTool = CAPABILITIES.some(capability => capability.rawName === entry.executor)
+    assert.ok(fileTool || otherTool, `catalog executor ${entry.executor} is not a registered capability`)
+  }
+})
+
 report('tool-index')

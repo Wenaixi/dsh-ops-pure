@@ -663,6 +663,20 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     ctx.on('agent/disposed', async ({ agent }) => { retired.add(agent); await detach(agent) })
     ownership = await ownPtcScopes(ctx, refresh, gate.allows)
     ownership.refresh()
+    // ownScopes checks its own await, but the early-attachment loop below awaits
+    // again: a fiber unloaded there would let the next registration throw with
+    // this row left in the family table, and any entry attached meanwhile has no
+    // detach path left. Bind the whole lifecycle first; a failed registration
+    // runs no disposer, so dispose the row here.
+    try {
+      ctx.effect(() => async () => {
+        stopped = true
+        const results = await Promise.allSettled([...entries.keys()].map(detach))
+        const errors: unknown[] = results.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
+        try { ownership?.dispose() } catch (error) { errors.push(error) }
+        if (errors.length) throw new AggregateError(errors, 'PTC lifecycle cleanup failed')
+      }, 'dsh-ops: PTC lifecycle')
+    } catch (error) { ownership?.dispose(); throw error }
     while (early.length) {
       const agent = early.shift()!
       if (retired.has(agent)) continue
@@ -775,13 +789,6 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       return guidance + (directory ? '\n\n' + directory : '')
     }
     ctx.effect(() => prompt.section({ name: ownership!.sectionName(PTC_SECTION), order: 3252, interpolate: false, text: '' }), 'dsh-ops: progressive PTC guidance')
-    ctx.effect(() => async () => {
-      stopped = true
-      const results = await Promise.allSettled([...entries.keys()].map(detach))
-      const errors: unknown[] = results.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
-      try { ownership?.dispose() } catch (error) { errors.push(error) }
-      if (errors.length) throw new AggregateError(errors, 'PTC lifecycle cleanup failed')
-    }, 'dsh-ops: PTC lifecycle')
     await Promise.all((ctx.get('agents')?.list() ?? []).map(attach))
   })
   return {

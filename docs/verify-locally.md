@@ -17,10 +17,11 @@ exists:
 - **The artifact, not just the build.** `npm pack` honours `files`, so a package that silently drops
   `runtime/` installs fine and only fails inside the user's profile. The gate therefore packs,
   unpacks and runs the closure check against the unpacked package.
-- **The numbers in the docs cannot go stale.** The suite total is *derived* from `test/*.test.mjs`
-  (the same inventory `test/run.mjs` discovers) rather than pinned, and the manifest validator's
-  count is asserted against a floor. The per-platform skip set is asserted here, so a newly guarded
-  suite is a failure rather than a quiet drift.
+- **The inventory is derived, not copied.** The suite total is counted from `test/*.test.mjs` by
+  `test/run.mjs` and checked against the discovered inventory; the manifest validator's count is
+  asserted against a floor (`59`), so its current count is whatever the command prints. The
+  per-platform skip set is asserted here, so a newly guarded suite is a failure rather than a quiet
+  drift.
 
 ```bash
 node scripts/verify-gate.mjs                 # this host, full gate
@@ -56,13 +57,13 @@ fork); see [CONTRIBUTING.md](CONTRIBUTING.md#one-ci-run-per-pull-request). A han
 | Step | Command | What it settles |
 | --- | --- | --- |
 | versions | `node --version`, `cargo --version` | The toolchain is the pinned one, before anything else can be blamed |
-| install | `npm ci --ignore-scripts --registry=https://registry.npmjs.org` | Locked dependencies, and no install-time script runs. The Windows Bash payload is an optional dependency, so a Windows x64 install carries it; a Linux install skips it through npm's `os` filter, and `--ignore-scripts` guarantees no install script tries to fetch it |
+| install | `npm ci --ignore-scripts --registry=https://registry.npmjs.org` | Locked dependencies, and no install-time script runs. Shell payloads travel inside the main runtime tree rather than optional dependencies, so POSIX installs do not drop them; `bin/check-release.mjs` refuses legacy optional payload declarations |
 | worker unit tests | `cargo test --workspace --locked --manifest-path native/Cargo.toml` | The Rust worker in isolation |
 | stage | `npm run build:ptc` | Builds the worker **and stages it with its provenance receipt** into `runtime/<platform>-<arch>/`. Skipping this is the most common way to get a misleading failure — see the traps below |
-| Bash fixture | `node bin/dsh-ops.mjs bash-runtime install` (Windows) | Repair path for a missing or incomplete payload; `DSH_OPS_TEST_BASH` can name a verified offline copy |
+| Bash fixture | `node bin/dsh-ops.mjs provision-shells --bash --pin <pin.json>` (Windows) | Acquires the explicit legacy Bash fixture; `DSH_OPS_TEST_BASH` can name a verified offline copy |
 | platform payloads | `npm run build:bash-ipc` (Windows) | The Windows IPC proxies |
-| manifest | `npm run validate:manifest` | The declaration layers agree; asserts a floor of `59` (currently `62`) |
-| suites | `DSH_HOME=<temp> DSH_OPS_REQUIRE_RUNTIME=1 npm run verify` | Every suite on this host except the two registered exclusions below (they are counted as skipped, never passed). `DSH_OPS_REQUIRE_RUNTIME=1` turns a runtime-absence skip into a failure, and `DSH_HOME` must be a temporary directory or `test/lib/harness.mjs` refuses to run |
+| manifest | `npm run validate:manifest` | The declaration layers agree; the validator count is checked against a floor of `59` (the current count is printed by the command) |
+| suites | `node scripts/verify-gate.mjs` | Every suite on this host except the two registered exclusions below (reported as skipped, never passed). `DSH_OPS_REQUIRE_RUNTIME=1` turns a runtime-absence skip into a failure, and `DSH_HOME` must be a temporary directory or `test/lib/harness.mjs` refuses to run. `npm test` and `npm run verify` share the runner's default registered exclusions; `DSH_OPS_EXCLUDE_SUITES=` (empty) overrides them for a full audit |
 | closure | `node bin/native-runtime.mjs check --platform <target>` | The staged runtime is complete and its receipt matches the worker byte for byte |
 
 ## The tools trial (separate, not part of the gate)
@@ -76,42 +77,29 @@ It is not a suite on purpose: `test/*.test.mjs` is the inventory the gate assert
 this trial is not a suite. It is a gate: CI runs it in its own `tools-trial` job, and a published tool
 that breaks blocks the merge until it is fixed or reverted.
 
-## Expected numbers
+## Expected suites and registered skips
 
-| Host | Suites | Skipped, and why |
-| --- | --- | --- |
-| `linux-x64`, `darwin-arm64`, `darwin-x64` | all of `test/*.test.mjs` | `tui-host` and `tui-native` unless an optional DSH-TUI checkout is present (`DSH_OPS_TUI_ROOT`, plus `DSH_OPS_TUI_WORKER` for the native one); `mount` only when no native worker can be resolved there |
-| `win32-x64` | same inventory | the two above, plus `file-metadata` and `linux-attributes` (mode bits, POSIX ACLs, user xattrs, inode identity, sparse allocation) and `linux-shell` (the POSIX bash rung, which is its own subject) |
+The suite total is derived from `test/*.test.mjs`; the command output is the current count. The
+two suites `alpha3-tools-compat` and `alpha3-publication-compat` pin the pre-0.3 host dialect,
+outside the supported host surface. They are registered exclusions: their files still count
+toward the discovered inventory, but the default runner (`test/run.mjs`, and therefore `npm test`
+and `npm run verify`) and `scripts/verify-gate.mjs` do not execute them. They are reported as
+skipped and never as passed; setting `DSH_OPS_EXCLUDE_SUITES=` (empty) overrides the default to
+audit every suite. See [the rc.1 gate criterion](TASK-0143-rc.1发布门禁口径.md).
 
-`DSH_OPS_REQUIRE_RUNTIME=1` — which turns any skip into a failure — is set on the POSIX hosts
-only. CI runs this same gate on `macos-15-intel` as a blocking leg; locally it is still the full gate.
+`DSH_OPS_REQUIRE_RUNTIME=1` turns any runtime-absence skip into a failure and is set by
+`scripts/verify-gate.mjs` on every platform, including Windows. A platform may exempt only the
+suites registered for it: on Windows those names are passed through `DSH_OPS_ALLOW_SKIPS`, and
+any skip outside the allowed set fails. On POSIX the optional checkout suites `tui-host` and
+`tui-native` need `DSH_OPS_TUI_ROOT` (plus `DSH_OPS_TUI_WORKER` for the native one), and `mount`
+may skip only when no native worker can be resolved. The suites that would expose a missing
+worker (`permissions`, `ptc`) are never in the allowed set.
 
-On Windows the three suites above skip by platform, and `test/run.mjs` cannot tell that
-apart from a missing runtime, so the script keeps its protection there through the skip set
-instead: anything skipped outside that list fails. The suites that would betray a worker that was
-never built (`permissions`, `ptc`) are not in the list.
-
-The release gate also excludes `alpha3-tools-compat` and `alpha3-publication-compat` from
-execution: they pin the pre-0.3 host dialect, which is outside the supported host surface, so
-they are counted as skipped and never as passed, while their files still count toward the suite
-inventory. `npm test` and `npm run verify` do not exclude them, so a local `npm run verify` still
-runs both. See [the rc.1 gate criterion](TASK-0143-rc.1发布门禁口径.md).
-
-**A note on what "green" cost.** `5bf33d4` was red on Linux and macOS in `test/bin.test.mjs`
+**A note on what "green" cost.** Historically, `5bf33d4` was red on Linux and macOS in `test/bin.test.mjs`
 (2 of 19 checks) because the ladder's worker stand-in was a non-executable text file and the
 ladder report had started going through the resolver's POSIX execute-bit check. The scripts
 here are what surfaced it — the gate reports a red host rather than smoothing over it, which is
 also why it names the failing step and the failing suite count when a host is red.
-
-The manifest validator's count grows with the manifest — **62** at the time of writing — so the gate
-asserts a **floor** (`59`) instead of the current number: a growing manifest cannot make the gate
-stale, while a validator that collapses and reports nothing still fails it. The suite total is
-whatever `test/*.test.mjs` holds (**34** at the time of writing) and the gate derives it from that
-directory, so the assertion stays meaningful (a suite whose file is on disk but which stops being
-collected is a failure) without being invalidated by every new suite. For history: on `5bf33d4`, the
-commit that removed the FastCtx and background components, the numbers were 59 checks and 27 suites;
-before it they were 61 and 30. The script fails when a host disagrees — which is how `docs/windows-verification.md` learned it had been
-promising "exactly 2" skips on Windows when the real answer is three.
 
 ## Traps that produce a wrong verdict
 
@@ -134,7 +122,7 @@ promising "exactly 2" skips on Windows when the real answer is three.
 
 ## What this gate cannot answer
 
-The security-descriptor half of `ops_replace` on Windows (W1a–W1e) and the two
+The security-descriptor half of `replace` on Windows (W1a–W1e) and the two
 concurrency windows (W1g/W1h) need a host where DACLs are measurable and where one
 process can hold a lock while another is mid-call. A DSH agent sandbox cannot do either:
 under `workspace-write` Node cannot spawn the worker at all (`spawn EPERM`), and under

@@ -52,7 +52,7 @@ for (const [mode, plugins] of [['native', [discovery]], ['ptc', [ptc]], ['native
     await bounded(entered.promise, 'the controlled admission probe was not reached')
     const healthy = mint(ctx, 'healthy')
     await bounded(ctx.serial('agent/created', { agent: healthy }), 'one unanswered resolve blocked independent creation')
-    const ownName = mode === 'ptc' ? 'ops_load_sdk' : 'ops_discover_tools'
+    const ownName = mode === 'ptc' ? 'load_sdk' : 'discover_tools'
     assert.ok((await bounded(names(ctx, healthy), 'independent resolve blocked')).includes(ownName))
     const retained = ctx.tools.get(ownName, healthy)
     healthy.session.mode = 'unsupported'
@@ -67,7 +67,7 @@ for (const [mode, plugins] of [['native', [discovery]], ['ptc', [ptc]], ['native
     assert.equal(ctx.tools.get(ownName, blocker), undefined, 'late admission cannot resurrect an unloaded registration')
   } finally { controller.abort(); blocked = false; held.resolve(); await resolving?.catch(() => {}); await shutdown(ctx) }
 })
-for (const [mode, plugin, ownName] of [['native', discovery, 'ops_discover_tools'], ['ptc', ptc, 'ops_load_sdk']]) await test(`late ${mode} admission cannot overwrite a fresh executor selection`, async () => {
+for (const [mode, plugin, ownName] of [['native', discovery, 'discover_tools'], ['ptc', ptc, 'load_sdk']]) await test(`late ${mode} admission cannot overwrite a fresh executor selection`, async () => {
   const { ctx } = await bootHost({ toolsMode: mode })
   const held = deferred(), entered = deferred()
   let agent, first = true, old
@@ -94,7 +94,7 @@ for (const [mode, plugin, ownName] of [['native', discovery, 'ops_discover_tools
     assert.ok((await names(ctx, agent)).includes(ownName))
   } finally { held.resolve(); (await old)?.dispose(); await shutdown(ctx) }
 })
-for (const [mode, plugin, ownName] of [['native', discovery, 'ops_discover_tools'], ['ptc', ptc, 'ops_load_sdk']]) await test(`cancelled ${mode} admission cannot withdraw newer authorization`, async () => {
+for (const [mode, plugin, ownName] of [['native', discovery, 'discover_tools'], ['ptc', ptc, 'load_sdk']]) await test(`cancelled ${mode} admission cannot withdraw newer authorization`, async () => {
   const { ctx } = await bootHost({ toolsMode: mode })
   const held = deferred(), entered = deferred(), controller = new AbortController()
   let first = true, pending
@@ -119,7 +119,7 @@ for (const [mode, plugin, ownName] of [['native', discovery, 'ops_discover_tools
     assert.ok((await names(ctx, agent)).includes(ownName))
   } finally { held.resolve(); await pending?.catch(() => {}); await shutdown(ctx) }
 })
-for (const [mode, plugin, ownName] of [['native', discovery, 'ops_discover_tools'], ['ptc', ptc, 'ops_load_sdk']]) await test(`${mode} parent and child resolve independently and late child admission cannot restore disposed grants`, async () => {
+for (const [mode, plugin, ownName] of [['native', discovery, 'discover_tools'], ['ptc', ptc, 'load_sdk']]) await test(`${mode} parent and child resolve independently and late child admission cannot restore disposed grants`, async () => {
   const { ctx } = await bootHost({ toolsMode: mode })
   const held = deferred(), entered = deferred()
   let child, pending, blocked = true
@@ -146,7 +146,7 @@ for (const [mode, plugin, ownName] of [['native', discovery, 'ops_discover_tools
     assert.ok((await names(ctx, parent)).includes(ownName)); assert.ok((await names(ctx, other)).includes(ownName))
   } finally { blocked = false; held.resolve(); (await pending)?.dispose(); await shutdown(ctx) }
 })
-for (const [mode, plugin, ownName] of [['native', discovery, 'ops_discover_tools'], ['ptc', ptc, 'ops_load_sdk']]) await test(`${mode} aborted admission preserves pending selection and aborted calls never queue new selection`, async () => {
+for (const [mode, plugin, ownName] of [['native', discovery, 'discover_tools'], ['ptc', ptc, 'load_sdk']]) await test(`${mode} aborted admission preserves pending selection and aborted calls never queue new selection`, async () => {
   const { ctx } = await bootHost({ toolsMode: mode })
   let gate, pending
   const releases = []
@@ -172,14 +172,14 @@ for (const [mode, plugin, ownName] of [['native', discovery, 'ops_discover_tools
     const rejected = assert.rejects(pending, /cancelled/)
     await bounded(gate.entered.promise, 'fresh admission did not enter')
     gate.controller.abort(new Error('cancelled admission')); gate.held.resolve(); gate = undefined; await rejected
-    assert.equal((await names(ctx, agent)).includes('ops_stat'), false, 'aborted resolve and later diagnostics cannot commit selection')
+    assert.equal((await names(ctx, agent)).includes('stat'), false, 'aborted resolve and later diagnostics cannot commit selection')
     await ctx.serial('session/event', agent.session, { type: 'step/end' })
-    assert.ok((await names(ctx, agent)).includes('ops_stat'), 'committed step consumes the preserved selection')
+    assert.ok((await names(ctx, agent)).includes('stat'), 'committed step consumes the preserved selection')
     const captured = await prepareStep(ctx, agent), cancelled = new AbortController(); cancelled.abort()
     const outcome = await ctx.tools.executable(ownName, agent, captured.toolSet).execute(request('grep'), { agent, toolSet: captured.toolSet, signal: cancelled.signal })
     assert.equal(outcome.status, 'rejected'); captured.dispose()
     await ctx.serial('session/event', agent.session, { type: 'step/end' })
-    assert.equal((await names(ctx, agent)).includes('ops_grep'), false, 'aborted call never queues a new selection')
+    assert.equal((await names(ctx, agent)).includes('grep'), false, 'aborted call never queues a new selection')
   } finally { gate = undefined; for (const release of releases) release(); await pending?.catch(() => {}); await shutdown(ctx) }
 })
 report('probe-isolation')

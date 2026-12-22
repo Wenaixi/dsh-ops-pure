@@ -21,24 +21,24 @@ await test('real Native loop exposes discovery at startup and activates exactly 
     let diagnostic = false
     host.ctx.on('tools/execute', async (exec, next) => {
       const result = await next()
-      if (exec.name === 'ops_discover_tools') {
+      if (exec.name === 'discover_tools') {
         const assembly = await host.ctx.get('systemPrompt').assemble({ scope: owner, toolSet: exec.toolSet })
-        assert.equal(assembly.tools.some(tool => tool.name === 'ops_stat'), false, 'current-step diagnostic assembly cannot activate pending tools')
+        assert.equal(assembly.tools.some(tool => tool.name === 'stat'), false, 'current-step diagnostic assembly cannot activate pending tools')
         diagnostic = true
       }
       return result
     })
     const run = await host.run(owner, [request => {
-      assert.ok(names(request).includes('ops_discover_tools'), 'discovery must be visible in the first real provider request')
-      assert.equal(names(request).includes('ops_stat'), false)
-      return [{ name: 'ops_discover_tools', args: { query: 'select:ops_stat' } }]
+      assert.ok(names(request).includes('discover_tools'), 'discovery must be visible in the first real provider request')
+      assert.equal(names(request).includes('stat'), false)
+      return [{ name: 'discover_tools', args: { query: 'select:stat' } }]
     }, request => {
-      assert.ok(names(request).includes('ops_stat'), 'the second request must already include the selected schema')
-      assert.equal(executableOf(host.ctx.get('tools'), 'ops_stat', sibling), undefined)
-      return [{ name: 'ops_stat', args: { path: 'note' } }]
+      assert.ok(names(request).includes('stat'), 'the second request must already include the selected schema')
+      assert.equal(executableOf(host.ctx.get('tools'), 'stat', sibling), undefined)
+      return [{ name: 'stat', args: { path: 'note' } }]
     }, []])
     assert.equal(diagnostic, true); assert.equal(run.requests.length, 3)
-    const stat = run.results.find(value => value.exec.name === 'ops_stat').result
+    const stat = run.results.find(value => value.exec.name === 'stat').result
     assert.equal(stat.isError, false); assert.equal(stat.value.data.exists, true, JSON.stringify(stat.value))
   } finally { await host.close() }
 }))
@@ -49,12 +49,12 @@ await test('real PTC loop keeps the current run_code snapshot fixed and publishe
   try {
     const owner = await host.agent(), sibling = await host.agent()
     const run = await host.run(owner, [request => {
-      assert.deepEqual(names(request), ['run_code']); assert.doesNotMatch(text(request), /ops_stat:/)
-      return [sdkCall("const selected = await tools.ops_load_sdk({tools:['stat']}); let unavailable = false; try { await tools.ops_stat({path:'note'}); } catch { unavailable = true; } return {selected,unavailable};")]
+      assert.deepEqual(names(request), ['run_code']); assert.doesNotMatch(text(request), /stat:/)
+      return [sdkCall("const selected = await tools.load_sdk({tools:['stat']}); let unavailable = false; try { await tools.stat({path:'note'}); } catch { unavailable = true; } return {selected,unavailable};")]
     }, request => {
-      assert.deepEqual(names(request), ['run_code']); assert.match(text(request), /ops_stat:/)
-      assert.equal(executableOf(host.ctx.get('tools'), 'ops_stat', sibling), undefined)
-      return [sdkCall("return await tools.ops_stat({path:'note'});")]
+      assert.deepEqual(names(request), ['run_code']); assert.match(text(request), /stat:/)
+      assert.equal(executableOf(host.ctx.get('tools'), 'stat', sibling), undefined)
+      return [sdkCall("return await tools.stat({path:'note'});")]
     }, []])
     const calls = run.results.filter(value => value.exec.name === 'run_code')
     assert.equal(calls.length, 2)
@@ -71,16 +71,16 @@ await test('real committed authority changes cancel pending activation while alw
     const owner = await host.agent()
     host.ctx.on('tools/execute', async (exec, next) => {
       const result = await next()
-      if (exec.name === 'ops_discover_tools') setSandboxMode(owner.session, 'read-only')
+      if (exec.name === 'discover_tools') setSandboxMode(owner.session, 'read-only')
       return result
     })
     const run = await host.run(owner, [request => {
-      assert.ok(names(request).includes('ops_stat'))
-      assert.equal(names(request).includes('ops_edit_file'), false)
-      return [{ name: 'ops_discover_tools', args: { query: 'select:ops_edit_file' } }]
+      assert.ok(names(request).includes('stat'))
+      assert.equal(names(request).includes('edit_file'), false)
+      return [{ name: 'discover_tools', args: { query: 'select:edit_file' } }]
     }, request => {
-      assert.equal(names(request).includes('ops_edit_file'), false, 'permission change must discard the pending choice before step/end')
-      assert.ok(names(request).includes('ops_stat'))
+      assert.equal(names(request).includes('edit_file'), false, 'permission change must discard the pending choice before step/end')
+      assert.ok(names(request).includes('stat'))
       return []
     }])
     assert.equal(run.requests.length, 2)

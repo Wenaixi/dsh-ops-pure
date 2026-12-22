@@ -22,7 +22,7 @@ import { assert, test, report, withTempDir, waitFor } from './lib/harness.mjs'
 requireWorker('native-guidance')
 await test('directory refusal does not route to an absent file tool', () => {
   assert.match(DESCRIPTIONS.inspect_local_file, /Directories are rejected; choose a file\./)
-  assert.doesNotMatch(DESCRIPTIONS.inspect_local_file, /use ops_glob or ops_grep/)
+  assert.doesNotMatch(DESCRIPTIONS.inspect_local_file, /use glob or grep/)
 })
 await test('Native guidance follows readiness, dynamic publication, hiding and mode changes', () => withTempDir('native-guidance', async cwd => {
   const { ctx } = await bootHost()
@@ -95,13 +95,13 @@ await test('Native guidance follows readiness, dynamic publication, hiding and m
     await ctx.serial('session/event', agent.session, { type: 'step/end', turn: 1, step: 1 })
     const cancelled = await capture()
     assert.ok(!cancelled.names.includes(publicToolName('glob')), 'authority change cancels a pending selection')
-    assert.doesNotMatch(cancelled.own, /Find paths \| ops_glob/)
+    assert.doesNotMatch(cancelled.own, /Find paths \| glob/)
     assert.equal((await executeCall(ctx, { agent, name: publicToolName(DISCOVERY_TOOL_NAME),
       arguments: { query: 'select:' + publicToolName('glob') }, toolSet: cancelled.toolSet })).isError, false)
     cancelled.dispose()
     await ctx.serial('session/event', agent.session, { type: 'step/end', turn: 1, step: 2 })
     const after = await capture()
-    assert.ok(after.names.includes(publicToolName('glob'))); assert.match(after.own, /Find paths \| ops_glob/)
+    assert.ok(after.names.includes(publicToolName('glob'))); assert.match(after.own, /Find paths \| glob/)
     after.dispose()
     ctx.provide('ptcRuntime', { language: 'typescript' })
     const restore = selectExecutor(agent.ctx, 'ptc')
@@ -170,7 +170,7 @@ await test('a native step aligns the tool list, the prompt and the callable set 
     assert.match(hidden.tooling, /^\| Images \| read_image \(host\) \|$/m, 'the mounted image reader is routed')
     const disambiguation = hidden.tooling.split('\n').find(line => line.includes('`read_image`'))
     assert.match(disambiguation, /reads images only/, 'the image reader is disambiguated from a text reader')
-    assert.doesNotMatch(disambiguation, /ops_inspect_local_file/, 'one reminder keeps one owner')
+    assert.doesNotMatch(disambiguation, /inspect_local_file/, 'one reminder keeps one owner')
     // Every advertised call target is admitted; the `(host)` row is the only exception.
     for (const [, name] of hidden.tooling.matchAll(/^\| [^|]+ \| ([a-z][a-z_]+) \|$/gm)) assert.ok(hidden.admitted.includes(name), `${name} is absent from ${hidden.admitted}`)
     assert.ok(hidden.admitted.includes(image), 'the advertised host reader is admitted')

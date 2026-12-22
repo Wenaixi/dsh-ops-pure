@@ -33,7 +33,7 @@ plugin-context messages.
 
 ## Unreleased: optional Windows Bash payload and host PowerShell
 
-The npm package and release assembly declare this distribution's own Windows Bash platform package as an OPTIONAL dependency: `@dsh-ops/bash-win32-x64@0.2.1`, published from the pinned upstream PortableGit release (`v2.56.0.windows.2`, GNU bash 5.3.15), so npm fetches it automatically on Windows x64. POSIX keeps using the host Bash and adds no payload; optional-dependency resolution is silent on failure, so `dsh-ops bash-runtime install` (with the 0.4.0 runtime settings pages) stays the selection and repair path. PowerShell is selected entirely by the host;
+The npm package and release assembly declare this distribution's own Windows Bash platform package as an OPTIONAL dependency: `@dsh-ops/bash-win32-x64@0.2.1`, published from the pinned upstream PortableGit release (`v2.56.0.windows.2`, GNU bash 5.3.15), so npm fetches it automatically on Windows x64. POSIX keeps using the host Bash and adds no payload; optional-dependency resolution is silent on failure, so `dsh-ops-pure bash-runtime install` (with the 0.4.0 runtime settings pages) stays the selection and repair path. PowerShell is selected entirely by the host;
 OPS no longer changes its `pwshPath` or activates legacy provisioned copies. The exported strict
 TypeScript manager previews a standard Windows installation and executes WinGet only on request.
 It follows [Microsoft's installation guidance](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-windows)
@@ -41,7 +41,7 @@ and preserves installer prompts. WinGet's `0x8A15002B` is reported only as no ap
 cancellation after launch has unknown effects. No system installer was run during validation:
 fixture runners cover argv, exits, cancellation and preservation, while a real child tests spawn reporting.
 
-npm 包与发布组装重新声明本发行自己的 Windows bash 载荷包为可选依赖：`@dsh-ops/bash-win32-x64@0.2.1`，由固定的上游 PortableGit 版本（`v2.56.0.windows.2`，GNU bash 5.3.15）发布，Windows x64 上由 npm 自动拉取。POSIX 继续使用宿主 bash，不新增载荷；optional 依赖解析失败是静默的，因此 `dsh-ops bash-runtime install`（以及 0.4.0 的运行时设置页）仍是选择与修复路径。
+npm 包与发布组装重新声明本发行自己的 Windows bash 载荷包为可选依赖：`@dsh-ops/bash-win32-x64@0.2.1`，由固定的上游 PortableGit 版本（`v2.56.0.windows.2`，GNU bash 5.3.15）发布，Windows x64 上由 npm 自动拉取。POSIX 继续使用宿主 bash，不新增载荷；optional 依赖解析失败是静默的，因此 `dsh-ops-pure bash-runtime install`（以及 0.4.0 的运行时设置页）仍是选择与修复路径。
 PowerShell 完全由宿主选择，OPS 不再修改 `pwshPath` 或启用旧托管副本。
 严格 TypeScript 管理器默认预览，显式请求才通过 WinGet 安装标准 PowerShell，保留安装提示。
 验证未运行系统安装器：fixture 覆盖参数、退出码、取消及保留行为，真实子进程验证启动反馈。
@@ -176,7 +176,7 @@ automatically. Release assembly requires six native target builds and rejects
 incomplete packages; the release matrix has not been run or published here.
 
 No npm publish, GitHub push, or claimed model-token/turn benchmark took place.
-Details, budgets and security limitations: [Native PTC](docs/native-ptc.md).
+Details, budgets and security limitations: [Native PTC](native-ptc.md).
 
 ## 0.2.9 Bug fixes
 
@@ -241,7 +241,7 @@ independent versions. The exact dependency mapping is:
 
 The same payload mapping applies to main-package versions 0.2.2–0.2.5.
 Each payload includes `provenance.json` with its executable SHA-256 and upstream
-identity; published tarball checksums are in [docs/release-0.2.1.md](docs/release-0.2.1.md).
+identity; published tarball checksums are in [release-0.2.1.md](release-0.2.1.md).
 No payload was rebuilt for 0.2.5. GitHub v0.2.1/0.2.3/0.2.4 Releases are notes-only;
 they do not claim attached tarballs or SHA256SUMS. The assets table below is historical
 v0.2.0 distribution evidence, not a current-release asset promise.
@@ -379,7 +379,7 @@ earlier releases that carried FastCtx and are preserved in `NOTICE`.
 ## Distribution and binary sources
 
 The plugin reaches a profile as a dependency of that profile — `dsh plugin
---profile <p> add dsh-ops`, or `plugin_manager { action: "install_bundle" }`. What
+--profile <p> add @wenaixi/dsh-ops-pure`, or `plugin_manager { action: "install_bundle" }`. What
 that install brings is this distribution's own work: one payload we build, and two
 pins. The channels and the commands are described in the README under "What an
 install brings".
@@ -398,7 +398,7 @@ install brings".
 
 The Git for Windows and PowerShell archives are **not** redistributed here: no
 tarball, no release asset, and no cache in this repository holds them.
-`dsh-ops provision-shells` reads the pin, downloads the archive from the upstream
+`dsh-ops-pure provision-shells` reads the pin, downloads the archive from the upstream
 URL on the user's own machine, verifies it against the pinned SHA-256, and unpacks
 it under `<DSH_HOME>/dsh-ops/shells/<name>/<version>/`. Those bytes travel from
 upstream to that machine directly, and the licences below are the ones the user
@@ -417,7 +417,7 @@ that carried FastCtx; that package is no longer published. The two shell pins
 below are current.
 
 The pin values live in one table — `SHELL_UPSTREAM_PINS` in `lib/shells.js`, which
-`dsh-ops provision-shells` downloads from and the release build imports when it
+`dsh-ops-pure provision-shells` downloads from and the release build imports when it
 publishes the pinned facts beside the packages it assembles — and the release's
 `provenance.json` records what was built from them. The URLs are upstream's own
 release URLs verbatim, so a pin can be checked against the upstream release page
@@ -596,7 +596,7 @@ Rules that follow, and that this repository must not regress:
 - **A `provision-shells` download against upstream's live assets.** The pin values
   are read from `SHELL_UPSTREAM_PINS` in `lib/shells.js`, and the digests there were
   checked against the archives this machine downloaded while the release build was
-  assembled — but that was a build-time fetch here, not `dsh-ops provision-shells`
+  assembled — but that was a build-time fetch here, not `dsh-ops-pure provision-shells`
   fetching into `<DSH_HOME>/dsh-ops/shells/` on a user's machine, and not a
   re-download of the pinned bytes after upstream had served them again. Whether
   upstream still serves the pinned URL, and whether the extracted tree is the one the

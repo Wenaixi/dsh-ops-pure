@@ -1,6 +1,7 @@
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { acquirePtcFile, acquireSharedFile } from '../lib/publication/scope-owner.js'
 import { publicToolName } from '../lib/policy.js'
+import { toolRegistered } from '../lib/adapter/dsh/tools-compat.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep } from './lib/executor.mjs'
 import { definitionsOf, executableOf, lookupOf } from './lib/tools-service.mjs'
@@ -44,12 +45,14 @@ await test('presentation predicate only narrows a captured consumer', async () =
     let visible = false
     lease.grant({ consumer: {}, agent, token: {}, entitled: true,
       present: () => visible, dispatch: async () => ({ source: 'fixed-consumer' }) })
-    const name = publicToolName('grep'), definition = lookupOf(tools, name, agent)
+    const name = publicToolName('grep'), definition = toolRegistered(tools, name, agent)
+    assert.equal(lookupOf(tools, name, agent), undefined, 'a hidden conditional grant is not currently visible')
     const hidden = await prepareStep(ctx, agent); steps.push(hidden)
     assert.equal(executableOf(tools, name, agent, hidden.toolSet), undefined)
     visible = true
     const shown = await prepareStep(ctx, agent); steps.push(shown)
-    assert.equal(lookupOf(tools, name, agent), definition, 'when must not mutate registration')
+    assert.equal(toolRegistered(tools, name, agent), definition, 'when must not mutate registration')
+    assert.equal(lookupOf(tools, name, agent), definition, 'the visible lookup returns the same registration')
     assert.equal(executableOf(tools, name, agent, hidden.toolSet), undefined, 'old hidden step must stay hidden')
     assert.equal(executableOf(tools, name, agent, shown.toolSet), definition)
     lease.dispose()

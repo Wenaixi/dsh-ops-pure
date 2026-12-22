@@ -106,6 +106,14 @@ export function publishedDefinition(ctx: Context, scope: object | undefined, nam
   }
   return undefined
 }
+/**
+ * Read-only diagnostic: how many viewing-scope tables this root currently retains.
+ * A closed scope must disappear; an empty table left behind keeps its owner
+ * context (and the whole agent tree it belongs to) strongly reachable.
+ */
+export function publicationScopeCount(ctx: Context): number {
+  return roots.get(rootOf(ctx))?.size ?? 0
+}
 
 /**
  * Acquire under a stable plugin-owned scoped context, whose lifetime must cover
@@ -127,10 +135,8 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   if (scopeOf(ctx) !== scope) throw new Error('Publication scope must match its registration context')
   const root = rootOf(ctx)
   let scopes = roots.get(root)
-  if (!scopes) { scopes = new Map(); roots.set(root, scopes) }
-  let names = scopes.get(scope)
-  if (!names) { names = new Map(); scopes.set(scope, names) }
-  const existing = names.get(name)
+  let names = scopes?.get(scope)
+  const existing = names?.get(name)
   if (existing) {
     if (existing.canonical !== canonical) throw new Error('Conflicting canonical publication definition')
     return existing.lease(ctx)
@@ -139,7 +145,7 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   // restrictions between the source owner and the consuming agent.
   for (const ancestor of [...scopeChainOf(scope).slice(1), undefined]) {
     if (ancestor === scope) continue
-    const source = scopes.get(ancestor)?.get(name)
+    const source = scopes?.get(ancestor)?.get(name)
     if (!source) continue
     if (source.canonical !== canonical) throw new Error('Conflicting canonical publication definition')
     const lease = source.lease(source.owner)
@@ -206,8 +212,15 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     }
     return false
   }
-  const refresh = (rotate = false) => {
-    if (busy || closed) return
+  // busy 期间的嵌套 grant/revoke 刷新不能丢：记录待重放标记，外层 finally 统一重放。
+  let pendingRefresh = false, pendingRotate = false
+  const refresh = (rotate = false): void => {
+    if (closed) return
+    if (busy) {
+      pendingRefresh = true
+      pendingRotate = pendingRotate || rotate
+      return
+    }
     busy = true
     try {
       if (sourceExists()) retired = true
@@ -309,7 +322,18 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
       const errors: unknown[] = [error]
       attempt(errors, withdraw)
       finish(errors)
-    } finally { busy = false }
+    } finally {
+      busy = false
+      if (pendingRefresh && !closed) {
+        const nextRotate = pendingRotate
+        pendingRefresh = false
+        pendingRotate = false
+        refresh(nextRotate)
+      } else if (closed) {
+        pendingRefresh = false
+        pendingRotate = false
+      }
+    }
   }
   // internal/dispatch reaches this listener before any tools/change callback runs,
   // so the first refresh after a change reclaims exactly one view per scope and no
@@ -382,6 +406,12 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     grants.clear()
     for (const grant of remaining) cancelGrant(grant)
     if (names!.get(name) === entry) names!.delete(name)
+    // The scope table is held strongly by `roots` and keys every entry, with its
+    // owner Context, of one agent scope. An empty table left behind would keep the
+    // whole agent tree reachable, so the last close drops the table it saw. Only
+    // this generation's own table may be dropped: a newer acquisition can have
+    // replaced it after this entry was closed.
+    if (names!.size === 0 && scopes?.get(scope) === names) scopes?.delete(scope)
     const errors: unknown[] = []
     attempt(errors, unwatch)
     attempt(errors, withdraw)
@@ -393,8 +423,11 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     for (const grant of remaining) attempt(errors, () => grant.cancel?.())
     finish(errors)
   }
-  names.set(name, entry)
+  // 先登记清理 effect：若 context 已失活而抛错，尚未创建/插入任何 scopes/names 表，不留空表。
   ctx.effect(() => close)
+  if (!scopes) { scopes = new Map(); roots.set(root, scopes) }
+  if (!names) { names = new Map(); scopes!.set(scope, names) }
+  names.set(name, entry)
   refresh()
   return entry.lease(ctx)
 }

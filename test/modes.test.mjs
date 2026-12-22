@@ -24,16 +24,16 @@ import { PTC_RESIDENT_TOOLS } from '../lib/ptc/config.js'
 process.env.DSH_OPS_LEGACY_ROWS = '1'
 import * as Discovery from '../lib/components/discovery/index.js'
 import { BASH_TOOL, modeSectionName, publicToolName } from '../lib/policy.js'
-import { MODE_PLANS, residentTools } from '../lib/modes/plan.js'
+import { MODE_PLANS, NATIVE_RESIDENT_RAW, residentTools } from '../lib/modes/plan.js'
 import { replacementTargets } from '../lib/modes/apply.js'
 import { mountReplacements } from '../lib/publication/replacements.js'
 import { WORKER } from './lib/boundary.mjs'
 import { countDefinitionReads, definitionNamesOf } from './lib/tools-service.mjs'
 import { bootHost, shutdown, scopedToolNames } from './lib/host.mjs'
-import { assert, test, report, skipSuite, wait, waitFor, withTempDir } from './lib/harness.mjs'
+import { assert, test, report, skipSuite, wait, waitAbsent, waitFor, withTempDir } from './lib/harness.mjs'
 
 const OFFICIAL = ['read', 'glob', 'grep', 'write']
-const RESIDENT = ['ops_inspect_local_file', 'ops_glob', 'ops_grep']
+const RESIDENT = NATIVE_RESIDENT_RAW.map(publicToolName)
 const tool = name => ({ name, description: `fixture ${name}`, parameters: { type: 'object', properties: {} },
   output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
 
@@ -84,8 +84,10 @@ async function boot() {
 await test('replacement targets map each mode to the tools it hides, platform by platform', () => {
   const win = replacementTargets('standard', 'win32', true)
   assert.equal(win.get('read'), publicToolName('inspect_local_file'))
-  assert.equal(win.get('glob'), publicToolName('glob'))
-  assert.equal(win.get('grep'), publicToolName('grep'))
+  // glob and grep map to themselves, and an identity replacement is skipped:
+  // there is nothing to hide when the OPS tool carries the official name.
+  assert.equal(win.has('glob'), false, 'an identity replacement is not a target')
+  assert.equal(win.has('grep'), false, 'an identity replacement is not a target')
   assert.equal(win.get('pwsh'), BASH_TOOL)
   assert.equal(win.get('pwsh_persistent'), BASH_TOOL)
   assert.equal(replacementTargets('standard', 'win32').has('pwsh'), false, 'default Bash publication does not replace PowerShell')
@@ -99,10 +101,10 @@ await test('replacement targets map each mode to the tools it hides, platform by
   // PTC plans contribute their file targets now; whether a name is actually
   // hidden is decided per activation by the publisher accessor.
   const ptcWin = replacementTargets('ptc', 'win32', true)
-  assert.deepEqual([...ptcWin.keys()].sort(), ['glob', 'grep', 'pwsh', 'pwsh_persistent', 'read'].sort())
+  assert.deepEqual([...ptcWin.keys()].sort(), ['pwsh', 'pwsh_persistent', 'read'].sort())
   assert.equal(ptcWin.get('pwsh'), BASH_TOOL)
-  assert.deepEqual([...replacementTargets('ops-ptc', 'win32', true).keys()].sort(), ['glob', 'grep', 'read'].sort(), 'ops-ptc publishes no Bash')
-  for (const mode of ['ptc', 'ops-ptc']) assert.deepEqual([...replacementTargets(mode, 'linux', true).keys()].sort(), ['glob', 'grep', 'read'].sort(), mode)
+  assert.deepEqual([...replacementTargets('ops-ptc', 'win32', true).keys()].sort(), ['read'].sort(), 'ops-ptc publishes no Bash')
+  for (const mode of ['ptc', 'ops-ptc']) assert.deepEqual([...replacementTargets(mode, 'linux', true).keys()].sort(), ['read'].sort(), mode)
   assert.deepEqual(residentTools('standard'), RESIDENT)
   assert.deepEqual(residentTools('cordis'), RESIDENT)
   assert.deepEqual(residentTools('minimal'), [])
@@ -125,20 +127,21 @@ await test('mode-standard publishes resident OPS tools only for its preset and h
   try {
     const standard = await ctx.plugin(Standard, { required: true, promptPolicy: true })
     const own = await mint({ preset: 'standard', cwd })
-    await waitFor(() => names(own).includes('ops_inspect_local_file'), { what: 'standard resident publication' })
+    await waitFor(() => names(own).includes(publicToolName('inspect_local_file')), { what: 'standard resident publication' })
     for (const name of RESIDENT) assert.ok(names(own).includes(name), `${name} in ${names(own).join(', ')}`)
     assert.ok(names(own).includes('write'), 'unreplaced official mutation tools stay visible')
     for (const name of OFFICIAL) assert.ok(names(own).includes(name), 'conditional counterpart retains official visibility')
     const held = await prepareStep(ctx, own)
     try { for (const name of ['read','glob','grep']) assert.equal((await executeCall(ctx, { agent: own, name, arguments: {}, toolSet: held.toolSet })).isError, true) } finally { held.dispose() }
-    assert.equal(names(own).includes('ops_bash'), process.platform === 'win32', 'the Windows shell replacement publishes ops_bash')
+    assert.equal(names(own).includes(BASH_TOOL), process.platform === 'win32', 'the Windows shell replacement publishes the Bash tool')
     const section = (await assemble(own)).sections.find(entry => entry.name === modeSectionName('mode-standard'))
-    assert.ok(section && String(section.text).includes('ops_inspect_local_file'), 'the mode-standard routing section names the surface')
+    assert.ok(section && String(section.text).includes(publicToolName('inspect_local_file')), 'the mode-standard routing section names the surface')
     // A different preset with no mode row mounted sees no OPS surface at all and
     // keeps every official tool.
     const other = await mint({ preset: 'cordis', cwd })
-    await wait(300)
-    assert.deepEqual(names(other).filter(name => name.startsWith('ops_')), [], 'an unenhanced preset receives no OPS tools')
+    // Observe the whole window instead of sampling once: a late publication
+    // would otherwise read as "never happened".
+    await waitAbsent(() => RESIDENT.some(name => names(other).includes(name)), { what: 'an OPS resident on an unenhanced preset' })
     for (const name of OFFICIAL) assert.ok(names(other).includes(name), `${name} unchanged for the unenhanced preset`)
     const foreignSections = (await assemble(other)).sections.filter(entry => entry.name.startsWith('dsh-ops:repository-tooling:mode-'))
     assert.equal(foreignSections.some(entry => String(entry.text).trim() !== ''), false, 'no mode routing text leaks to another preset')
@@ -223,7 +226,7 @@ await test('hideOfficialTools false keeps official tools alongside residents', (
   try {
     await ctx.plugin(Standard, { required: true, promptPolicy: true, hideOfficialTools: false })
     const agent = await mint({ preset: 'standard', cwd })
-    await waitFor(() => names(agent).includes('ops_inspect_local_file'))
+    await waitFor(() => names(agent).includes(publicToolName('inspect_local_file')))
     for (const name of OFFICIAL) assert.ok(names(agent).includes(name), name)
     for (const name of RESIDENT) assert.ok(names(agent).includes(name), name)
   } finally { await shutdown(ctx) }
@@ -234,11 +237,11 @@ await test('disposing a mode row withdraws both its OPS surface and its replacem
   try {
     const row = await ctx.plugin(Standard, { required: true, promptPolicy: true })
     const agent = await mint({ preset: 'standard', cwd })
-    await waitFor(() => names(agent).includes('ops_inspect_local_file') && names(agent).includes('read'), { what: 'mode applied' })
+    await waitFor(() => names(agent).includes(publicToolName('inspect_local_file')) && names(agent).includes('read'), { what: 'mode applied' })
     await row.dispose()
     await waitFor(() => RESIDENT.every(name => !names(agent).includes(name)), { what: 'resident tools withdrawn with the row' })
     await waitFor(() => OFFICIAL.every(name => names(agent).includes(name)), { what: 'official tools restored with the row' })
-    assert.equal(names(agent).includes('ops_bash'), false, 'the Windows shell replacement is withdrawn too')
+    assert.equal(names(agent).includes(BASH_TOOL), false, 'the Windows shell replacement is withdrawn too')
   } finally { await shutdown(ctx) }
 }))
 
@@ -247,13 +250,13 @@ await test('mode-cordis serves its own preset with the same resident surface and
   try {
     const row = await ctx.plugin(Cordis, { required: true, promptPolicy: true })
     const agent = await mint({ preset: 'cordis', cwd })
-    await waitFor(() => names(agent).includes('ops_inspect_local_file') && names(agent).includes('read'), { what: 'cordis mode applied' })
+    await waitFor(() => names(agent).includes(publicToolName('inspect_local_file')) && names(agent).includes('read'), { what: 'cordis mode applied' })
     for (const name of RESIDENT) assert.ok(names(agent).includes(name), name)
-    assert.ok((await sections(agent)).some(section => section.name === modeSectionName('mode-cordis') && String(section.text).includes('ops_inspect_local_file')), 'cordis routing section')
+    assert.ok((await sections(agent)).some(section => section.name === modeSectionName('mode-cordis') && String(section.text).includes(publicToolName('inspect_local_file'))), 'cordis routing section')
     // The Standard row is not mounted here, so a Standard-preset agent stays untouched.
     const standard = await mint({ preset: 'standard', cwd })
     await wait(300)
-    assert.deepEqual(names(standard).filter(name => name.startsWith('ops_')), [])
+    assert.equal(RESIDENT.some(name => names(standard).includes(name)), false)
     for (const name of OFFICIAL) assert.ok(names(standard).includes(name), name)
     await row.dispose()
   } finally { await shutdown(ctx) }
@@ -265,24 +268,25 @@ await test('dynamic loading serves Minimal always and enabled modes, and never P
     await ctx.plugin(Discovery, { required: true })
     // The Minimal preset always receives the entry, with no mode-minimal row mounted.
     const minimal = await mint({ preset: 'minimal', cwd })
-    await waitFor(() => names(minimal).includes('ops_discover_tools'), { what: 'minimal discovery entry' })
-    assert.deepEqual((await assemble(minimal)).tools.filter(t => t.name.startsWith('ops_')).map(t => t.name), ['ops_discover_tools'])
+    await waitFor(() => names(minimal).includes(publicToolName('discover_tools')), { what: 'minimal discovery entry' })
+    const minimalNames = (await assemble(minimal)).tools.map(t => t.name)
+    assert.equal(minimalNames.includes(publicToolName('discover_tools')), true, 'minimal receives the discovery entry')
+    assert.equal(minimalNames.includes(publicToolName('inspect_local_file')), false, 'minimal publishes no resident file tool')
     for (const name of OFFICIAL) assert.ok(names(minimal).includes(name), `minimal keeps ${name}`)
     // A Standard agent receives it as well once its mode row is enabled, and the
     // resident names are not offered as discovery choices.
     const standardRow = await ctx.plugin(Standard, { required: true, promptPolicy: true })
     const standard = await mint({ preset: 'standard', cwd })
-    await waitFor(() => names(standard).includes('ops_inspect_local_file') && names(standard).includes('ops_discover_tools'), { what: 'standard discovery entry' })
-    const discover = names(standard).includes('ops_discover_tools') && ctx.get('tools').get('ops_discover_tools', standard)
-    const residentChoice = (await executeCall(ctx, { agent: standard, name: 'ops_discover_tools', arguments: { query: 'select:ops_glob' } })).value
+    await waitFor(() => names(standard).includes(publicToolName('inspect_local_file')) && names(standard).includes(publicToolName('discover_tools')), { what: 'standard discovery entry' })
+    const residentChoice = (await executeCall(ctx, { agent: standard, name: publicToolName('discover_tools'), arguments: { query: 'select:' + publicToolName('glob') } })).value
     assert.deepEqual(residentChoice.activated, [], 'a resident mode tool is not a discovery choice')
-    const advancedChoice = (await executeCall(ctx, { agent: standard, name: 'ops_discover_tools', arguments: { query: 'select:ops_stat' } })).value
+    const advancedChoice = (await executeCall(ctx, { agent: standard, name: publicToolName('discover_tools'), arguments: { query: 'select:' + publicToolName('stat') } })).value
     assert.deepEqual(advancedChoice.activated, [publicToolName('stat')], 'an advanced capability stays discoverable')
     // An unenhanced PTC-preset agent in PTC-only presentation gets no entry.
     ctx.provide('ptcRuntime', { language: 'typescript' })
     const ptcAgent = await mint({ preset: 'ptc', presentation: 'ptc', cwd })
     await wait(400)
-    assert.equal((await assemble(ptcAgent)).tools.some(t => t.name === 'ops_discover_tools'), false, 'PTC-only presentation is not a discovery population')
+    assert.equal((await assemble(ptcAgent)).tools.some(t => t.name === publicToolName('discover_tools')), false, 'PTC-only presentation is not a discovery population')
     await standardRow.dispose()
   } finally { await shutdown(ctx) }
 }))
@@ -298,18 +302,18 @@ await test('PTC mode publishes the scoped SDK surface, hides the replaced offici
     await ctx.plugin(NodePtc, {})
     const row = await ctx.plugin(Ptc, { required: true })
     const agent = await mint({ preset: 'ptc', presentation: 'ptc', cwd })
-    await waitFor(() => names(agent).includes('ops_load_sdk'), { what: 'PTC SDK publication' })
+    await waitFor(() => names(agent).includes(publicToolName('load_sdk')), { what: 'PTC SDK publication' })
     const held = await prepareStep(ctx, agent)
     try {
       const admitted = definitionNamesOf(ctx.get('tools'), agent, held.toolSet)
       for (const name of ['read', 'glob', 'grep']) assert.equal(admitted.includes(name), false, `PTC hides the replaced official ${name}`)
       for (const name of ['write']) assert.ok(admitted.includes(name), `PTC keeps the unreplaced official ${name}`)
     } finally { held.dispose() }
-    assert.equal(names(agent).includes('ops_bash'), process.platform === 'win32', 'the Windows shell replacement publishes ops_bash')
+    assert.equal(names(agent).includes(BASH_TOOL), process.platform === 'win32', 'the Windows shell replacement publishes bash')
     // A Standard-preset agent is not served by the PTC row.
     const standard = await mint({ preset: 'standard', cwd })
     await wait(300)
-    assert.equal(names(standard).includes('ops_load_sdk'), false)
+    assert.equal(names(standard).includes(publicToolName('load_sdk')), false)
     await row.dispose()
     // Withdrawing the row withdraws its replacements too: the official file
     // tools the PTC row had hidden come back on the registry surface.
@@ -323,7 +327,7 @@ await test('a preset selection change withdraws the old mode surface and the new
     await ctx.plugin(Standard, { required: true, promptPolicy: true })
     await ctx.plugin(Cordis, { required: true, promptPolicy: true })
     const agent = await mint({ preset: 'standard', cwd })
-    await waitFor(() => names(agent).includes('ops_inspect_local_file') && names(agent).includes('read'), { what: 'standard mode applied' })
+    await waitFor(() => names(agent).includes(publicToolName('inspect_local_file')) && names(agent).includes('read'), { what: 'standard mode applied' })
     assert.ok((await sections(agent)).some(section => section.name === modeSectionName('mode-standard') && String(section.text).length > 0))
     // A blank session may select another preset before its first turn.
     presets.set(scopeParentOf(scopeOf(agent.ctx)), 'cordis')
@@ -337,7 +341,7 @@ await test('a preset selection change withdraws the old mode surface and the new
     }
     assert.ok(names(agent).includes('read'), 'conditional replacement leaves official schema visible')
     await waitForSection(modeSectionName('mode-cordis'), 'the cordis routing section')
-    assert.ok(names(agent).includes('ops_inspect_local_file'), 'the new matching row publishes the resident surface')
+    assert.ok(names(agent).includes(publicToolName('inspect_local_file')), 'the new matching row publishes the resident surface')
     assert.equal(names(agent).includes('read'), true, 'conditional counterpart is guarded, not statically hidden')
     presets.set(scopeParentOf(scopeOf(agent.ctx)), 'standard')
     await ctx.serial('session/event', agent.session, { type: 'agent-preset/selected' })
@@ -371,16 +375,16 @@ await test('mode-ops-ptc serves its own preset with the JSON directory, not the 
     await ctx.plugin(NodePtc, {})
     const row = await ctx.plugin(OpsPtc, { required: true })
     const agent = await mint({ preset: 'ops-ptc', presentation: 'ptc', cwd })
-    await waitFor(() => names(agent).includes('ops_discover_tool') && names(agent).includes('ops_tool_info'), { what: 'ops-ptc directory publication' })
+    await waitFor(() => names(agent).includes(publicToolName('discover_tool')) && names(agent).includes(publicToolName('tool_info')), { what: 'ops-ptc directory publication' })
     for (const name of OFFICIAL) assert.ok(names(agent).includes(name), `official ${name} stays visible`)
-    assert.equal(names(agent).includes('ops_load_sdk'), false)
+    assert.equal(names(agent).includes(publicToolName('load_sdk')), false)
     // The host may still expose its own resident tools; OPS PTC adds no resident API.
     assert.equal(names(agent).includes(publicToolName('discover_tools')), false)
     const plain = await mint({ preset: 'ptc', presentation: 'ptc', cwd })
     const standard = await mint({ preset: 'standard', cwd })
     await wait(300)
-    assert.equal(names(plain).includes('ops_discover_tool'), false)
-    assert.equal(names(standard).includes('ops_discover_tool'), false)
+    assert.equal(names(plain).includes(publicToolName('discover_tool')), false)
+    assert.equal(names(standard).includes(publicToolName('discover_tool')), false)
     await row.dispose()
   } finally { await shutdown(ctx) }
 }))
@@ -394,9 +398,9 @@ await test('mode-ops-ptc dynamicTools off withdraws the directory entirely', () 
     await ctx.plugin(OpsPtc, { required: true, dynamicTools: false })
     const agent = await mint({ preset: 'ops-ptc', presentation: 'ptc', cwd })
     await wait(500)
-    assert.equal(names(agent).includes('ops_discover_tool'), false, JSON.stringify(names(agent)))
-    assert.equal(names(agent).includes('ops_tool_info'), false, JSON.stringify(names(agent)))
-    assert.equal(names(agent).includes('ops_load_sdk'), false)
+    assert.equal(names(agent).includes(publicToolName('discover_tool')), false, JSON.stringify(names(agent)))
+    assert.equal(names(agent).includes(publicToolName('tool_info')), false, JSON.stringify(names(agent)))
+    assert.equal(names(agent).includes(publicToolName('load_sdk')), false)
     // The host may still expose its own resident tools; OPS PTC adds no resident API.
     assert.equal(names(agent).includes(publicToolName('discover_tools')), false)
   } finally { await shutdown(ctx) }

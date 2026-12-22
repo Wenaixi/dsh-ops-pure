@@ -47,11 +47,11 @@ function mint(ctx, session) {
   return agent
 }
 
-/** Register a foreign `ops_bash` in the agent's own layer, as another plugin would. */
+/** Register a foreign `bash` in the agent's own layer, as another plugin would. */
 async function registerForeign(agent) {
   let undo
   await agent.ctx.plugin({ inject: ['tools'], apply(inner) {
-    undo = inner.tools.register({ name: 'ops_bash', description: 'foreign bash',
+    undo = inner.tools.register({ name: 'bash', description: 'foreign bash',
       parameters: { type: 'object' }, output: { schema: { type: 'string' }, render: () => [] },
       execute: async () => 'foreign' })
   } })
@@ -73,7 +73,7 @@ await test('two rows that both claim one agent converge without duplicate failur
     const agent = mint(ctx, session)
     agents.push(agent)
     await ctx.serial('agent/created', { agent }); await flush()
-    assert.ok(tools.get('ops_bash', agent), 'the first row owns the bash layer')
+    assert.ok(tools.get('bash', agent), 'the first row owns the bash layer')
     // Every pass while both gates allow must stand by instead of re-registering.
     session.append('sandbox/mode', { mode: session.mode }); await flush()
     session.append('sandbox/mode', { mode: session.mode }); await flush()
@@ -82,9 +82,9 @@ await test('two rows that both claim one agent converge without duplicate failur
     // The owner unloads while the other row still claims the agent: only the
     // turn boundary can hand the layer over, without any mode event (#873).
     await rowA.dispose(); await flush()
-    assert.equal(tools.get('ops_bash', agent), undefined, 'the owner\'s unload withdraws the contested layer')
+    assert.equal(tools.get('bash', agent), undefined, 'the owner\'s unload withdraws the contested layer')
     session.append('turn/start', { turn: 1 }); await flush()
-    assert.ok(tools.get('ops_bash', agent), 'the turn boundary lets the standing row take over')
+    assert.ok(tools.get('bash', agent), 'the turn boundary lets the standing row take over')
     assert.deepEqual(warnings.filter(w => /bash (publication|restoration) failed/.test(w)), [],
       'the whole contested lifecycle stays free of duplicate-registration failures')
   } finally { await shutdown(ctx) }
@@ -103,11 +103,11 @@ await test('a lost name conflict is reported once and recovers at the turn bound
     const agent = mint(ctx, session)
     agents.push(agent)
     await ctx.serial('agent/created', { agent }); await flush()
-    assert.ok(tools.get('ops_bash', agent), 'the layer is live before the conflict')
+    assert.ok(tools.get('bash', agent), 'the layer is live before the conflict')
     // The owner withdraws; a foreign same-layer registration takes the name.
     gate.allows = () => false
     session.append('sandbox/mode', { mode: session.mode }); await flush()
-    assert.equal(tools.get('ops_bash', agent), undefined, 'the owner withdrew')
+    assert.equal(tools.get('bash', agent), undefined, 'the owner withdrew')
     const undoForeign = await registerForeign(agent)
     gate.allows = () => true
     session.append('sandbox/mode', { mode: session.mode }); await flush()
@@ -122,7 +122,7 @@ await test('a lost name conflict is reported once and recovers at the turn bound
     // A turn boundary retries: the conflicting foreign layer may be gone by then.
     undoForeign()
     session.append('turn/start', { turn: 1 }); await flush()
-    assert.ok(tools.get('ops_bash', agent), 'the turn boundary republishes the lost layer')
+    assert.ok(tools.get('bash', agent), 'the turn boundary republishes the lost layer')
     assert.deepEqual(warnings.filter(w => /append cannot reenter/.test(w)), [],
       'no reentry escapes into the host')
   } finally { await shutdown(ctx) }
@@ -140,24 +140,24 @@ await test('a turn boundary re-asserts bash authority without a mode event (#873
     const agent = mint(ctx, session)
     agents.push(agent)
     await ctx.serial('agent/created', { agent }); await flush()
-    assert.ok(tools.get('ops_bash', agent), 'the layer is live under permissive authority')
+    assert.ok(tools.get('bash', agent), 'the layer is live under permissive authority')
     // Authority changed silently: the layer is stale until the next turn begins.
     session.mode = 'read-only'
-    assert.ok(tools.get('ops_bash', agent), 'without an event nothing reconciles yet')
+    assert.ok(tools.get('bash', agent), 'without an event nothing reconciles yet')
     session.append('turn/start', { turn: 1 }); await flush()
-    assert.equal(tools.get('ops_bash', agent), undefined,
+    assert.equal(tools.get('bash', agent), undefined,
       'the turn boundary withdraws a layer whose authority is gone')
     // turn/end is a closing edge, not one that grants authority.
     session.mode = 'danger-full-access'
     session.append('turn/end', { turn: 1, reason: { kind: 'stop' } }); await flush()
-    assert.equal(tools.get('ops_bash', agent), undefined, 'turn/end alone does not republish')
+    assert.equal(tools.get('bash', agent), undefined, 'turn/end alone does not republish')
     session.append('turn/start', { turn: 2 }); await flush()
-    assert.ok(tools.get('ops_bash', agent), 'the next turn boundary republishes under restored authority')
+    assert.ok(tools.get('bash', agent), 'the next turn boundary republishes under restored authority')
     // The first request of the new turn sees the tool the boundary just restored.
     const step = await prepareStep(ctx, agent)
     try {
-      assert.ok(step.assembly.tools.some(tool => tool.name === 'ops_bash'),
-        'the first request of the new turn includes ops_bash')
+      assert.ok(step.assembly.tools.some(tool => tool.name === 'bash'),
+        'the first request of the new turn includes bash')
     } finally { step.dispose() }
     assert.deepEqual(warnings, [], 'the boundary repair reports no failure')
   } finally { await shutdown(ctx) }
@@ -189,11 +189,11 @@ await test('creating several agents inside append windows defers every layer and
     session.append('sandbox/mode', { mode: session.mode })
     await Promise.all(created); await flush()
     assert.equal(agents.length, 3, 'three agents were created inside append windows')
-    for (const agent of agents) assert.ok(tools.get('ops_bash', agent), 'every deferred layer landed')
+    for (const agent of agents) assert.ok(tools.get('bash', agent), 'every deferred layer landed')
     assert.equal(writes, 3, 'each deferred publication appends exactly once, after its window')
     assert.deepEqual(warnings.filter(w => /failed|reenter/.test(w)), [], 'no failure escapes the burst')
     await component.dispose(); await flush()
-    for (const agent of agents) assert.equal(tools.get('ops_bash', agent), undefined,
+    for (const agent of agents) assert.equal(tools.get('bash', agent), undefined,
       'unload withdraws every deferred layer')
   } finally { await shutdown(ctx) }
 })

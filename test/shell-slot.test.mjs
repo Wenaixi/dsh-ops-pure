@@ -110,12 +110,13 @@ for (const preset of ['standard', 'cordis']) {
       const agent = await mint('resident-' + preset, { preset, pwsh: false })
       const peer = await mint('peer-' + preset, { preset, pwsh: false })
       const assembly = await assemble(agent)
-      for (const name of ['ops_glob', 'ops_grep', 'ops_inspect_local_file', 'ops_discover_tools']) {
-        assert.ok(assembly.tools.some(tool => tool.name === name), `${name} is resident or the discovery entry`)
+      for (const name of ['glob', 'grep', 'inspect_local_file', 'discover_tools']) {
+        assert.ok(assembly.tools.some(tool => tool.name === name),
+          `${name} is resident or the discovery entry (got: ${assembly.tools.map(tool => tool.name).sort().join(', ')})`)
       }
       const fileText = assembly.sections.find(section => section.name === modeSectionName('mode-' + preset))?.text ?? ''
       assert.match(fileText, /^# Repository file tools/m)
-      assert.doesNotMatch(fileText, /ops_bash|Bash command execution|host PowerShell|Windows-native shell/)
+      assert.doesNotMatch(fileText, /bash|Bash command execution|host PowerShell|Windows-native shell/)
       assert.doesNotMatch(textOf(assembly), /# Repository tooling|# Repository tool routing/)
       assert.equal(count(assembly, guidance), 1, 'extraGuidance has exactly one owner')
       assert.equal(assembly.tools.filter(tool => tool.name === BASH_TOOL).length, process.platform === 'win32' ? 1 : 0)
@@ -139,10 +140,10 @@ for (const preset of ['standard', 'cordis']) {
         const shellOwnsGuidance = bash && process.platform === 'win32'
         // Native suppresses its extra guidance when the Windows Bash section is live.
         const nativeOwnsGuidance = residentTools && !shellOwnsGuidance
-        const discoveryOwnsGuidance = current.tools.some(tool => tool.name === 'ops_discover_tools') && !shellOwnsGuidance && !nativeOwnsGuidance
+        const discoveryOwnsGuidance = current.tools.some(tool => tool.name === 'discover_tools') && !shellOwnsGuidance && !nativeOwnsGuidance
         const expectedOwners = Number(shellOwnsGuidance || nativeOwnsGuidance || discoveryOwnsGuidance)
         assert.equal(count(current, guidance), expectedOwners, `${owner} keeps the platform-eligible owner after reload: ${textOf(current)}`)
-        assert.equal(current.tools.some(tool => tool.name === 'ops_inspect_local_file'), residentTools)
+        assert.equal(current.tools.some(tool => tool.name === 'inspect_local_file'), residentTools)
         assert.equal(current.tools.some(tool => tool.name === BASH_TOOL), shellOwnsGuidance)
         assert.equal(bashSections(current).length, shellOwnsGuidance ? 1 : 0)
         const nativeSection = current.sections.find(section => section.name === modeSectionName('mode-' + preset))

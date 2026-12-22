@@ -5,6 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:f
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bundleClient } from './lib/build/client.mjs'
+import { writeBuildStamp } from './lib/build/stamp.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const source = path.join(root, 'src')
@@ -62,6 +63,10 @@ try {
       const sdk = await writePtcDeclarations(root)
       console.log(`build: generated PTC declarations for ${sdk.tools} capabilities (${sdk.bytes} bytes)`)
     }
+    // The stamp is written only after everything above succeeded: a partial
+    // build must never claim to match the current src/.
+    const stamp = writeBuildStamp(root)
+    console.log(`build: recorded ${Object.keys(stamp.files).length} source files in lib/.build-stamp.json`)
     console.log(`build: compiled src/ to lib/ and copied ${assets} assets`)
   }
 } catch (error) {

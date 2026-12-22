@@ -14,13 +14,14 @@
 import path from 'node:path'
 import type { Context } from '../adapter/dsh/types.js'
 import { isMissingToolReader, toolCatalog } from '../adapter/dsh/tools-compat.js'
-import { CATALOG_EXECUTORS, loadToolIndex, parseToolIndex } from '../ptc/tool-index.js'
+import { CATALOG_EXECUTORS, loadToolIndex, parseToolIndex, type IndexedTool } from '../ptc/tool-index.js'
 import { dshHome } from '../paths.js'
+import { packageIdentity } from '../package-manifest.js'
 import { resolveModeConfig } from '../presets/config.js'
 import { effectiveMode, resolveMergedConfig } from './merged.js'
 import { enumerableHostTools } from './wizard-tools.js'
 import { WIZARD_SYSTEM, wizardUserMessage } from './wizard-prompt.js'
-import { parseWizardAnswer } from './wizard-parse.js'
+import { parseWizardAnswer, type ProposedTool } from './wizard-parse.js'
 import { catalogDocument, readCatalog, resolveCatalogTarget, writeCatalogAtomic } from './wizard-file.js'
 import { wizardKey } from './wizard-contract.js'
 import type { WizardCatalog, WizardChoice, WizardResult, WizardModel } from './wizard-contract.js'
@@ -69,9 +70,27 @@ const DEFAULT_TIMEOUT_MS = 120_000
 
 const text = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
+/**
+ * Turn one parsed catalog entry back into the document shape the writer accepts.
+ * The parser normalises a host entry's target into `executor`; catalogDocument
+ * expects the original key back.
+ * @param entry - one entry read from the existing user document.
+ * @returns the entry as the catalog writer spells it.
+ */
+function roundTripEntry(entry: IndexedTool): ProposedTool {
+  return entry.kind === 'host'
+    ? { id: entry.id, name: entry.name, description: entry.description, kind: 'host', target: entry.executor }
+    : { id: entry.id, name: entry.name, description: entry.description, kind: 'executor', executor: entry.executor }
+}
+
 export class WizardActions {
   private readonly options: WizardActionOptions
   private running = false
+  // The activation lifetime: a run still in flight when the mounted fiber unloads is
+  // cancelled, so an unloaded wizard can neither spend quota nor write a catalog,
+  // memory or settings behind the operator's back.
+  private readonly lifetime = new AbortController()
+  private active: Promise<WizardResult> | null = null
   constructor(options: WizardActionOptions) { this.options = options }
   private home(): string { return dshHome(this.options.env ?? process.env) }
   private llm(): WizardLlm | undefined {
@@ -191,7 +210,24 @@ export class WizardActions {
     // the same document, and the loser would silently overwrite the winner's catalog.
     if (this.running) return { status: 'failed', message: 'a catalog run is already in progress' }
     this.running = true
-    try { return await this.executeRun(choice) } finally { this.running = false }
+    const operation = this.executeRun(choice)
+    this.active = operation
+    try { return await operation } finally {
+      this.running = false
+      if (this.active === operation) this.active = null
+    }
+  }
+  /**
+   * Cancel the run in flight, if any, and wait for it to settle.
+   *
+   * Called when the mounted fiber unloads: a run whose stream has not ended is
+   * aborted through its signal, and one that ends anyway is stopped before it
+   * writes anything.
+   * @returns resolves once the in-flight run has settled.
+   */
+  async dispose(): Promise<void> {
+    this.lifetime.abort(new Error('Catalog wizard component unloaded'))
+    await this.active?.catch(() => undefined)
   }
   /**
    * The body of one run, serialized by {@link run}.
@@ -232,7 +268,7 @@ export class WizardActions {
     let answer = ''
     try {
       const budget = this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-      const signal = AbortSignal.timeout(budget)
+      const signal = AbortSignal.any([AbortSignal.timeout(budget), this.lifetime.signal])
       // The signal only asks the adapter to stop; an adapter that ignores it, or a
       // transport that never ends the stream, would otherwise hold the card forever.
       // The deadline races the iteration itself, so the call is bounded regardless.
@@ -261,6 +297,12 @@ export class WizardActions {
       try { ended = await Promise.race([pump, deadline.promise]) } finally { deadline.cancel() }
       if (ended !== undefined) return { status: 'failed', message: ended }
     } catch (error) { return { status: 'failed', message: 'the model call failed: ' + text(error) } }
+    // The fiber may have unloaded while the stream was finishing (an adapter that
+    // ignores the signal still ends). Nothing the run produced may reach the
+    // catalog, the remembered route or the settings after that point.
+    if (this.lifetime.signal.aborted) {
+      return { status: 'failed', message: 'the run was cancelled because the catalog wizard unloaded; nothing was written' }
+    }
     const parsed = parseWizardAnswer(answer, CATALOG_EXECUTORS)
     if (!parsed.ok) return { status: 'failed', message: 'the answer was unusable: ' + parsed.reason }
     // The user document is appended after the bundled one, and the reader refuses a
@@ -274,32 +316,57 @@ export class WizardActions {
     if (toolsToWrite.length === 0) {
       return { status: 'failed', message: 'every proposed entry was refused, so nothing was written', discarded }
     }
-    const document = catalogDocument(toolsToWrite)
+    // The run adds to the operator's document, it does not replace it: an entry the
+    // answer does not mention survives, and an answer entry with the same id is the
+    // one deliberate replacement. The merged document is validated before the write,
+    // so a merge that would break the catalog (for example over the entry cap) fails
+    // without touching a working file.
     let previous: string | undefined
-    try { previous = readCatalog(resolved.absolute) } catch (error) { return { status: 'failed', message: 'the existing catalog cannot be read: ' + text(error) } }
-    if (previous === document) {
-      return { status: 'unchanged', message: 'the catalog already matches this answer', file: resolved.relative,
-        kept: toolsToWrite.length, discarded }
-    }
+    let existing: ProposedTool[] = []
     try {
-      writeCatalogAtomic(resolved.absolute, document, home)
-      // Read back through the authoritative parser: the run is only successful when
-      // the document the `ops-ptc` row will load is the one that passed validation.
-      parseToolIndex(JSON.parse(readCatalog(resolved.absolute) ?? 'null'), 'wizard catalog', 'user')
-    } catch (error) {
-      return { status: 'failed', message: 'the catalog was not written: ' + text(error) }
+      previous = readCatalog(resolved.absolute)
+      if (previous !== undefined) existing = parseToolIndex(JSON.parse(previous), 'wizard catalog', 'user').map(roundTripEntry)
+    } catch (error) { return { status: 'failed', message: 'the existing catalog cannot be read: ' + text(error) } }
+    const byId = new Map(existing.map(entry => [entry.id, entry]))
+    let replaced = 0
+    for (const entry of toolsToWrite) {
+      if (byId.has(entry.id)) replaced += 1
+      byId.set(entry.id, entry)
+    }
+    const merged = [...byId.values()]
+    const preserved = merged.length - toolsToWrite.length
+    const document = catalogDocument(merged)
+    try { parseToolIndex(JSON.parse(document), 'wizard catalog', 'user') } catch (error) {
+      return { status: 'failed', message: 'the merged catalog would be invalid: ' + text(error), file: resolved.relative, discarded }
+    }
+    const catalogUnchanged = previous === document
+    if (!catalogUnchanged) {
+      try {
+        writeCatalogAtomic(resolved.absolute, document, home)
+        // Read back through the authoritative parser: the run is only successful when
+        // the document the `ops-ptc` row will load is the one that passed validation.
+        parseToolIndex(JSON.parse(readCatalog(resolved.absolute) ?? 'null'), 'wizard catalog', 'user')
+      } catch (error) {
+        return { status: 'failed', message: 'the catalog was not written: ' + text(error) }
+      }
     }
     // Both follow-up writes are reported, not swallowed: a catalog the row will never
     // read, or a route that cannot be remembered, must not look like a clean success.
     const problems = [this.writeMemory(choice), await this.configureRow().then(error => error).catch((error: unknown) => text(error))]
       .filter((problem): problem is string => problem !== undefined)
-    const written = 'wrote ' + toolsToWrite.length + ' entr' + (toolsToWrite.length === 1 ? 'y' : 'ies') + ' to ' + resolved.relative
+    const counts = replaced + preserved === 0 ? ''
+      : ` (${replaced} replaced, ${preserved} kept)`
+    const written = 'wrote ' + toolsToWrite.length + ' entr' + (toolsToWrite.length === 1 ? 'y' : 'ies') + ' to ' + resolved.relative + counts
+    const summary = catalogUnchanged ? 'the catalog already matches this answer' : written
     // A document the row will not read is not a success. The file is on disk and the
     // result still says where, but the status is the failure the operator has to fix.
-    return problems.length === 0
-      ? { status: 'written', message: written, file: resolved.relative, kept: toolsToWrite.length, discarded }
-      : { status: 'failed', message: written + ', but ' + problems.join('; '),
+    if (problems.length > 0) {
+      return { status: 'failed', message: summary + ', but ' + problems.join('; '),
         file: resolved.relative, kept: toolsToWrite.length, discarded }
+    }
+    return catalogUnchanged
+      ? { status: 'unchanged', message: summary, file: resolved.relative, kept: toolsToWrite.length, discarded }
+      : { status: 'written', message: written, file: resolved.relative, kept: toolsToWrite.length, discarded }
   }
   /**
    * Remember one route without calling it.
@@ -340,7 +407,11 @@ export class WizardActions {
     const settings = this.settings()
     if (settings === undefined) return 'the host settings service is unavailable, so the row still reads the bundled catalog'
     try {
-      await settings.update('dsh-ops', { 'ops-ptc': { toolIndexFile: WIZARD_CATALOG_FILE } })
+      // The settings service addresses a row by its id, which is the installed
+      // package name (the host refuses any other namespace). Reading the manifest
+      // keeps a renamed or variant install pointed at its own row instead of the
+      // pre-rename name, where the entry would not exist.
+      await settings.update(packageIdentity().name, { 'ops-ptc': { toolIndexFile: WIZARD_CATALOG_FILE } })
       return undefined
     } catch (error) { return 'the row still reads the bundled catalog: ' + text(error) }
   }

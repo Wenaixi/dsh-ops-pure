@@ -21,21 +21,18 @@ const patch = parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'),
 await test(`explicit host compatibility is consistent and bounded (${boot.getDshRuntimeVersion()})`, () => {
   assert.equal(typeof pkg.engines.dsh, 'string')
   assert.equal(pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh'])
-  // The rc.1 host tree moves the Cordis family onto its stable 4.2.0 line, so the
-  // peer now admits that whole patch line. The exact alpha.1/alpha.2/alpha.4
-  // prereleases stay named for the older hosts, and alpha.3, beta and rc stay
-  // outside every arm.
-  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2 || 4.2.0-alpha.4 || ~4.2.0')
-  assert.equal(pkg.devDependencies['@deepseek-ai/cordis'], '4.2.0')
+  // The Cordis peer is the workspace-wide ^4.2.0, the same range the other five
+  // repositories declare: every stable 4.x version is admitted (the development
+  // pin 4.2.1 included) without maintaining a list, while every prerelease
+  // (alpha/beta/rc) stays outside. Cordis 4.1 hosts are already refused by
+  // engines.dsh, so the peer does not name them.
+  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '^4.2.0')
+  assert.equal(pkg.devDependencies['@deepseek-ai/cordis'], '4.2.1')
   const cordisRange = pkg.peerDependencies['@deepseek-ai/cordis']
-  assert.ok(semver.satisfies('4.1.0', cordisRange))
-  assert.ok(semver.satisfies('4.1.9', cordisRange))
-  assert.ok(semver.satisfies('4.2.0-alpha.1', cordisRange))
-  assert.ok(semver.satisfies('4.2.0-alpha.2', cordisRange))
-  assert.ok(semver.satisfies('4.2.0', cordisRange))
-  assert.ok(semver.satisfies('4.2.1', cordisRange))
-  for (const version of ['4.2.0-alpha.3', '4.2.0-beta.1', '4.2.0-rc.1', '4.3.0'])
-    assert.equal(semver.satisfies(version, cordisRange), false, `must not claim untested Cordis ${version}`)
+  for (const version of ['4.1.0', '4.1.9', '4.2.0-alpha.1', '4.2.0-alpha.3', '4.2.0-beta.1', '4.2.0-rc.1', '5.0.0'])
+    assert.equal(semver.satisfies(version, cordisRange), false, `must not admit Cordis ${version}`)
+  for (const version of ['4.2.0', '4.2.1', '4.3.0'])
+    assert.ok(semver.satisfies(version, cordisRange), `must keep admitting Cordis ${version}`)
   // Exercise each declared range through the actual host evaluator. Older hosts
   // read peers, newer hosts prefer engines, so test both independently.
   for (const range of [pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh']]) {
@@ -81,8 +78,9 @@ await test('the host composes every shipped row and refuses a missing override t
   // The bundle patch is the single dsh-ops row: the ops-ptc preset is registered
   // at runtime, so no layer of this package may override the host preset registry.
   const rows = composeBundle([HOST_PRESET_LAYER, patch], boot.composeEntries)
-  assert.deepEqual(rows.map(row => row.id), ['agent-preset-registry', 'dsh-ops'])
-  assert.deepEqual(rows.find(row => row.id === 'dsh-ops').name, 'dsh-ops')
+  // The patch row is named exactly like the package, so the composed id is pkg.name.
+  assert.deepEqual(rows.map(row => row.id), ['agent-preset-registry', pkg.name])
+  assert.deepEqual(rows.find(row => row.id === pkg.name).name, pkg.name)
   assert.deepEqual(rows.find(row => row.id === 'agent-preset-registry').config,
     { default: 'standard', selectedDefault: 'standard' }, 'this bundle leaves the host default preset alone')
   const upstream = [{ insert: [{ id: 'upstream', name: 'cordis:fixture' }] }]

@@ -11,7 +11,7 @@ import { RAW_OFFICIAL_REPLACEMENTS } from '../capabilities/replacements.js'
 import type { ApiName } from '../ptc/config.js'
 import type { PtcServability } from './ptc.js'
 import type { PublicationGate } from './types.js'
-import { getTools, isAlpha3Tools, isPtcScopeSync, noteMaskedNames, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
+import { getTools, isAlpha3Tools, isPtcScopeSync, noteMaskedNames, toolExecutable, toolLookup, toolRegistered } from '../adapter/dsh/tools-compat.js'
 import { attachHostMask } from './host-mask.js'
 
 /** Bash preparation stages that no retry of the same call can repair; each lifts the official fallback (#962). */
@@ -45,6 +45,7 @@ interface Entry {
   restrictDispose?: () => void
   denyKey: string
   hostMask?: { dispose: () => void; leaseState: () => ReturnType<typeof publicationLeaseState> }
+  hostMaskUnavailable?: boolean
   admittedCounterparts?: Set<string>
 }
 
@@ -60,7 +61,14 @@ export interface ReplacementPublication {
 
 /** Select the official fallback and its counterpart in the same host resolve. */
 export function mountReplacements(root: Context, publication: ReplacementPublication): void {
-  const { id: mode, targets, gate, keepOfficial, ptc } = publication
+  const { id: mode, gate, keepOfficial, ptc } = publication
+  // A same-name pair is not a replacement: the counterpart is the official tool
+  // itself, so its shadow would hide the tool from its own scope and the shadow's
+  // condition would ask about itself instead of a distinct replacement. The
+  // production entry already drops these pairs (`replacementTargets`), but the
+  // controller owns the invariant too: a direct caller must not be able to turn an
+  // official tool into a self-shadow.
+  const targets = new Map([...publication.targets].filter(([official, counterpart]) => official !== counterpart))
   if (targets.size === 0) return
   root.inject(['tools'], async ctx => {
     const tools = ctx.get('tools')
@@ -212,7 +220,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
             let probeLift: (() => void) | undefined
             try {
               probeLift = materialize(() => getTools(agent.ctx)!.restrict!({ deny: [probeName] }))
-              landed = toolLookup(tools, probeName, agent) === undefined
+              landed = toolRegistered(tools, probeName, agent) === undefined
             } catch {
               refused = true
             } finally { try { materialize(() => probeLift?.()) } catch { /* the probe is best-effort */ } }
@@ -230,7 +238,23 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
             linkChecked.add(agent)
           }
         }
-        if (useHostMask) {
+    if (useHostMask && !entry.hostMaskUnavailable) {
+      // 已有同层或祖先执行宿主注册表生效时，不抢单槽 setHosts：保留执行宿主视图并回退 restrict。
+      const hostTools = getTools(agent.ctx)
+      for (const official of targets.keys()) {
+        const viewDef = hostTools?.get?.(official, agent)
+        const registeredDef = toolLookup(tools, official, agent)
+        // 只认执行宿主派生副本契约（origin/resolveHost）；同名身份替换的 get 与 registered 本就可能是不同对象。
+        const derived = (def: ToolDefinition | undefined): boolean => def !== undefined
+          && (def.origin !== undefined || typeof (def as { resolveHost?: unknown }).resolveHost === 'function')
+        if (derived(viewDef) || derived(registeredDef)) {
+          entry.hostMaskUnavailable = true
+          ctx.logger.warn(`dsh-ops: ${mode} host mask skipped for agent ${agent.id}: an active execution host registry is already installed; keeping it and falling back to restrict`)
+          break
+        }
+      }
+    }
+    if (useHostMask && !entry.hostMaskUnavailable) {
           if (entry.restrictDispose) {
             const oldDispose = entry.restrictDispose
             entry.restrictDispose = undefined
@@ -270,11 +294,12 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
             const current = toolLookup(tools, official, viewer)
             if (current !== undefined && current !== source) return false
             return true
-          }, materialize)
-          if (mask && isCurrent(agent, entry)) entry.hostMask = mask
-          else mask?.dispose()
-          return
-        }
+      }, materialize)
+      if (mask && isCurrent(agent, entry)) { entry.hostMask = mask; return }
+      mask?.dispose()
+      // 槽位冲突或租约不可用：标记粘性降级并继续落到既有 restrict 分支，不反复重试 setHosts。
+      entry.hostMaskUnavailable = true
+    }
         if (entry.hostMask) {
           const mask = entry.hostMask
           entry.hostMask = undefined
@@ -623,5 +648,3 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     reconcile()
   })
 }
-
-

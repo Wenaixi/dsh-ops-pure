@@ -66,7 +66,7 @@ gh api repos/T-Auto/dsh-ops/actions/jobs/<job-id>/logs
 | `ENAMETOOLONG … \dsh-ops\shells\niubash-prepared\<64 hex>.stage-XXXXXX` | §6.1 short Windows temp root |
 | `npm error code ENOTCACHED … semver` in `niubash-consumer` | §6.1 npm metadata prewarm |
 | `no FSEvents event … within 30s` | §3.6 macOS |
-| `spawnSync … ETIMEDOUT` on Node 22.19 | §3.7 node floor |
+| `spawnSync … ETIMEDOUT` on the Node floor | §3.7 node floor |
 | `tools-trial: N tool(s) failed` / `tools-trial-report.md` | §3.8 tools trial |
 | `CI required` prints a job result that is not `success` | §3.9 aggregate |
 | `tag vX does not match the package version` | §4.2 |
@@ -176,7 +176,7 @@ foreign host is needed.
 - A new Rust release can add lints; the version is pinned, so the lint set only changes when
   `native/rust-toolchain.toml` changes — do that in its own PR.
 
-### 3.4 The functional gate (`validate`, all four legs, and `node-floor`)
+### 3.4 The functional gate (`validate`, all four legs)
 
 All of these run the same entry point:
 
@@ -299,7 +299,7 @@ the open `niu: Permission denied` issues; a run that repeats this is a product d
 problem. Collect the full `replace`/`bash` stderr from the suite (it prints the command and exit
 status) before filing.
 
-#### 3.5.2 `Pinned Bash is unavailable. Run dsh-ops bash-runtime install, or set DSH_OPS_TEST_BASH …`
+#### 3.5.2 `Pinned Bash is unavailable. Run dsh-ops-pure bash-runtime install, or set DSH_OPS_TEST_BASH …`
 
 The pinned legacy Bash payload is missing from `node_modules/@dsh-ops/bash-win32-x64` (the package is
 installed by `npm ci`) and no explicit `DSH_OPS_TEST_BASH` was provided. The release gate provisions
@@ -332,11 +332,10 @@ pack path, not as flake.
 - Case-insensitive filesystem: a test that creates `Foo` and `foo` in one directory behaves
   differently here. Use distinct names.
 
-### 3.7 `node-floor`
+### 3.7 `alpha2-node-floor`
 
-Runs the same gate on the declared Node floor (22.19) on one host. A failure that reproduces only on
-22.19 is a real support-boundary bug (an API newer than the floor). Windows-on-22.19 fails three
-npm-pack suites and is tracked in #774 — do not re-add the Windows leg until that is fixed.
+Runs the same gate on the declared Node floor (`^24.22.3 || >=26.13.1`, i.e. 24.22.3) on one host.
+A failure that reproduces only there is a real support-boundary bug (an API newer than the floor).
 
 ### 3.8 `tools-trial`
 
@@ -450,7 +449,7 @@ node scripts/check-file-size.mjs                          # the 1000-line gate
 node scripts/tools-trial.mjs                              # the tools trial
 node test/run.mjs <filter>                                # one or a few suites
 DSH_HOME=$(mktemp -d) node scripts/verify-gate.mjs --skip-install   # the whole gate
-node scripts/apply-ruleset.mjs                            # admin: ruleset dry run (never in CI)
+GH_REPO=Wenaixi/dsh-ops-pure node scripts/apply-ruleset.mjs   # admin: ruleset dry run (never in CI)
 ```
 
 On Windows, `DSH_OPS_TEST_BASH` points at a verified pinned `bash.exe` (the gate provisions one) and
@@ -529,7 +528,7 @@ extend a timeout or widen a skip list.
 | Symptom | Issue | Status |
 | --- | --- | --- |
 | `linux-protocol` "concurrent replaces of one file are atomic" fails on macOS in unrelated runs | #163 / #168 | open; real native concurrency window, needs a stress reproduction |
-| Three npm-pack suites fail on Windows + Node 22.19 (`ETIMEDOUT`, `EPERM` renames) | #774 | open; `node-floor` stays on one host until fixed |
+| Three npm-pack suites failed on Windows under the retired Node 22 floor (`ETIMEDOUT`, `EPERM` renames) | #774 | obsolete for this line: the declared floor is now 24.22.3 |
 | `replay_from_a_persisted_id_reports_a_new_file` misses its FSEvents delivery bound | #775 | mitigated (30 s bound); root cause open |
 | Fork PR run is red with zero jobs | #150 / this page §2.1 | not a defect; approval flow |
 | `Release` used to be `disabled_manually`, tags were force-moved | #767 | fixed; publishing is immutable now |

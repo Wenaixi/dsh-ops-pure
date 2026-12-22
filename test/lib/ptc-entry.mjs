@@ -218,6 +218,21 @@ export async function bootEntryGroup(root, { preset = TARGET_PRESET, switches = 
 const PROBE_FILE = 'entry-probe.txt'
 
 /**
+ * Whether one observed provider request shows the host's PTC surface.
+ *
+ * `run_code` must be the only top-level tool and the system request must carry
+ * the host-rendered `tools:sdk` declaration. Public tool names are bare in this
+ * release line, so the retired `ops_` prefix is not a routing signal.
+ * @param {{topLevel: string[], text: string}} surface - the captured request.
+ * @returns {boolean} whether the route is confirmed PTC.
+ */
+export function isPtcRoute(surface) {
+  return surface.topLevel.length === 1 && surface.topLevel[0] === 'run_code'
+    && /interface ToolArgsMap\s*\{/.test(surface.text)
+    && /declare const tools\s*:/.test(surface.text)
+}
+
+/**
  * Run the minimal case through the real loop and judge the routing honestly.
  *
  * Phase one is exactly one scripted provider request and executes nothing: it
@@ -254,14 +269,13 @@ export async function enterPtc(group, { target = TARGET_PRESET } = {}) {
     }
     return []
   }])
-  const routeOk = surface.topLevel.length === 1 && surface.topLevel[0] === 'run_code'
-    && /ops_[a-z0-9_]+:/.test(surface.text)
+  const routeOk = isPtcRoute(surface)
   let execution = { ok: false, requests: 0, result: undefined }
   if (routeOk) {
     // Freshly invented content only: the probe file is this entry's own fixture.
     fs.writeFileSync(path.join(group.root, PROBE_FILE), 'ptc entry probe\n')
     const program = '// plan: inspect the freshly made probe file once\n'
-      + 'const outcome = await tools.ops_inspect_local_file({ path: ' + JSON.stringify(PROBE_FILE) + ' })\n'
+      + 'const outcome = await tools.inspect_local_file({ path: ' + JSON.stringify(PROBE_FILE) + ' })\n'
       + 'return outcome'
     const executed = await host.run(agent, [
       () => [{ name: 'run_code', args: { description: 'Prove the OPS-PTC entry executes', code: program } }], []])

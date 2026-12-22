@@ -3,6 +3,7 @@ import { CallBudgetError } from './call-budget.js'
 import { completeCleanupRoot, recordCleanupFailure, type CleanupReason } from './result-cleanup-registry.js'
 import { runConfiguredResultCacheGc, scheduleStartupResultCacheGc } from './result-cache-gc.js'
 import { rootOf } from '../adapter/dsh/root.js'
+import type { SandboxMode } from '../adapter/dsh/types.js'
 
 export interface ResultSession { id: string; header?: { cwd?: string } }
 export interface LifecycleHost {
@@ -57,10 +58,15 @@ export function resultSessionNonce(ctx: object, session: ResultSession): string 
  * @param key - the in-process cache identity.
  * @param cleanup - the purge; it must throw when physical cleanup did not complete.
  * @param root - the absolute cache root, recorded when cleanup is deferred.
+ * @param mode - the sandbox authority the caller held. A read-only caller owns no purge
+ *   authority, so it never replaces an already registered cleanup: its closure could only
+ *   fail the authority check and would leave the root unreclaimable forever.
  */
 export function registerResultCleanup(ctx: object, session: ResultSession, key: string,
-  cleanup: () => Promise<void>, root?: string): void {
-  live(ctx, session).cleanup.set(key, { run: cleanup, root })
+  cleanup: () => Promise<void>, root?: string, mode?: SandboxMode): void {
+  const entry = live(ctx, session)
+  if (mode === 'read-only' && entry.cleanup.has(key)) return
+  entry.cleanup.set(key, { run: cleanup, root })
 }
 export async function withResultSession<T>(ctx: object, session: ResultSession,
   signal: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -171,12 +177,26 @@ export function expireResultSession(ctx: object & Pick<LifecycleHost, 'logger'>,
 }
 /** Each component owns its listeners. Last-owner teardown expires remaining sessions. */
 export function mountResultLifecycle(ctx: LifecycleHost): void {
-  const state = owner(ctx); state.mounts++
-  // The first owner schedules the bounded start-up sweep; the deferred timer keeps startup fast.
-  if (state.mounts === 1) {
-    scheduleStartupResultCacheGc()
-    void retryDeferredResultCleanup(ctx).catch(() => undefined)
-  }
+  const state = owner(ctx)
+  // Register the mount effect before the listeners it owns and count the mount
+  // inside its execute: an unloading fiber rejects the registration
+  // (INACTIVE_EFFECT), and a count taken before that would never be decremented.
+  // The execute still runs synchronously at mount, so the first owner schedules
+  // the bounded start-up sweep immediately; the deferred timer keeps startup fast.
+  ctx.effect(() => {
+    state.mounts += 1
+    if (state.mounts === 1) {
+      scheduleStartupResultCacheGc()
+      void retryDeferredResultCleanup(ctx).catch(() => undefined)
+    }
+    return async () => {
+      if (--state.mounts !== 0) return
+      await Promise.allSettled([...state.sessions.keys()].map(session => expireResultSession(ctx, session, false)))
+      await retryDeferredResultCleanup(ctx).catch(() => undefined)
+      // Shutdown only reclaims roots this process created; the global sweep owns the rest.
+      await Promise.resolve(runConfiguredResultCacheGc('owned')).catch(() => undefined)
+    }
+  }, 'dsh-ops: session result lifecycle')
   ctx.on('session/disposed', session => { void expireResultSession(ctx, session) })
   ctx.on('session/event', (session, event) => {
     if (event.type !== 'sandbox/mode') return
@@ -186,11 +206,4 @@ export function mountResultLifecycle(ctx: LifecycleHost): void {
     // Regaining write authority is the moment a deferred cleanup may legally run.
     void retryDeferredResultCleanup(ctx).catch(() => undefined)
   })
-  ctx.effect(() => async () => {
-    if (--state.mounts !== 0) return
-    await Promise.allSettled([...state.sessions.keys()].map(session => expireResultSession(ctx, session, false)))
-    await retryDeferredResultCleanup(ctx).catch(() => undefined)
-    // Shutdown only reclaims roots this process created; the global sweep owns the rest.
-    await Promise.resolve(runConfiguredResultCacheGc('owned')).catch(() => undefined)
-  }, 'dsh-ops: session result lifecycle')
 }

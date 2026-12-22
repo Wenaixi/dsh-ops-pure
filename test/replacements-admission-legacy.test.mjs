@@ -23,9 +23,15 @@ import { createScope, scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import { mountReplacements } from '../lib/publication/replacements.js'
 import { acquire } from '../lib/publication/registrar.js'
 import { OFFICIAL_REPLACEMENTS } from '../lib/official-tool-catalog.js'
+import { replacementTargets } from '../lib/consumer/replacements.js'
 import { assert, test, report } from './lib/harness.mjs'
 
-const targets = new Map(Object.entries(OFFICIAL_REPLACEMENTS))
+// The fixture mounts the whole catalog on purpose: `glob` and `grep` are
+// same-name pairs today, and the controller must leave them official even when a
+// caller hands the pairs over unfiltered. `targets` is the product filter, used
+// for the counterpart publications and the per-condition assertions.
+const allTargets = new Map(Object.entries(OFFICIAL_REPLACEMENTS))
+const targets = replacementTargets(true, false)
 const tool = name => ({
   name, description: `fixture ${name}`, parameters: { type: 'object', properties: {} },
   output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({ ran: name }),
@@ -143,9 +149,9 @@ async function fixture(body, { unlinkedProbe = false } = {}) {
   agent.ctx = createScope(ctx, agent).ctx
   const live = []
   ctx.provide('agents', { list: () => live })
-  const officials = new Map([...targets.keys()].map(name => [name, tool(name)]))
+  const officials = new Map([...allTargets.keys()].map(name => [name, tool(name)]))
   for (const definition of officials.values()) store.register(undefined, definition)
-  await ctx.plugin({ apply(inner) { mountReplacements(inner, { id: 'legacy', targets,
+  await ctx.plugin({ apply(inner) { mountReplacements(inner, { id: 'legacy', targets: allTargets,
     gate: {
       allows: () => true,
       // The unlinked case never re-binds a descendant probe to this scope, so the
@@ -184,9 +190,9 @@ await test('a held legacy step keeps executing its official tools after the cond
   let enabled = false
   await publish(() => enabled)
   const held = await step()
-  assert.deepEqual(held.declared(), [...targets.keys()].sort(), 'the held step admits the official tools')
+  assert.deepEqual(held.declared(), [...allTargets.keys()].sort(), 'the held step admits the official tools')
   enabled = true
-  const names = [...targets.keys()]
+  const names = [...allTargets.keys()]
   const batch = await service.execute({ agent, toolSet: held.toolSet,
     calls: names.map((name, index) => ({ type: 'tool-call', id: `held-${index}`, name, arguments: '{}' })) })
   for (const [index, name] of names.entries()) {
@@ -194,7 +200,9 @@ await test('a held legacy step keeps executing its official tools after the cond
     assert.equal(batch.results[index].result.value.ran, name)
   }
   const next = await step()
-  assert.deepEqual(next.declared(), [...targets.values()].sort(), 'the next step admits only the counterparts')
+  const sameNameOfficials = [...allTargets].filter(([official, counterpart]) => official === counterpart).map(([official]) => official)
+  assert.deepEqual(next.declared(), [...sameNameOfficials, ...targets.values()].sort(),
+    'the next step admits the counterparts and leaves same-name officials in place')
   const refused = await service.execute({ agent, toolSet: next.toolSet,
     calls: [{ type: 'tool-call', id: 'next-read', name: 'read', arguments: '{}' }] })
   assert.equal(refused.results[0].result.error.info.code, 'UNKNOWN_TOOL', 'the next step no longer admits the official name')
@@ -215,8 +223,8 @@ await test('each condition is evaluated once per step even when the official sha
 await test('an unlinked probe scope keeps official tools and warns exactly once', () => fixture(async ({ service, agent, officials, publish, warnings, step }) => {
   await publish(() => false)
   const captured = await step()
-  assert.deepEqual(captured.declared(), [...targets.keys()].sort(), 'official tools stay admitted')
-  for (const name of targets.keys()) assert.equal(service.get(name, agent), officials.get(name))
+  assert.deepEqual(captured.declared(), [...allTargets.keys()].sort(), 'official tools stay admitted')
+  for (const name of allTargets.keys()) assert.equal(service.get(name, agent), officials.get(name))
   assert.equal(warnings.filter(message => message.includes('scope linkage unavailable')).length, 1,
     'an unlinked probe is reported once, not per tool')
 }, { unlinkedProbe: true }))

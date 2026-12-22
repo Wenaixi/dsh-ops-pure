@@ -1,5 +1,5 @@
 /**
- * The command `ops_bash` actually runs: the spawn spec it hands
+ * The command `bash` actually runs: the spawn spec it hands
  * `ctx.subprocess`, the argument guard, the workdir and `script_path`
  * validation, and the remedy each missing-executable source gets.
  *
@@ -21,11 +21,12 @@ import {
   withBashStatus,
 } from '../lib/shells.js'
 import { BASH_PARSE_CONTRACT } from '../lib/shells/prompt.js'
+import { CLI_NAME } from '../lib/cli-name.js'
 import { sessionWorkdir } from '../lib/session-shells.js'
 import { assert, TEST_HOME, report, test, withTempDir } from './lib/harness.mjs'
 import { config, fakeSubprocess, makeExecutable } from './lib/shells-fixtures.mjs'
 
-await test('ops_bash runs the resolved bash as `bash -c <command>` through ctx.subprocess', async () => {
+await test('bash runs the resolved bash as `bash -c <command>` through ctx.subprocess', async () => {
   await withTempDir('shells-exec', async (dir) => {
     const bash = makeExecutable(path.join(dir, 'plugin-bash'))
     const { service, specs, settle } = fakeSubprocess({ exitCode: 3, stdout: 'out\n', stderr: 'err\n' })
@@ -72,7 +73,7 @@ await test('ops_bash runs the resolved bash as `bash -c <command>` through ctx.s
   })
 })
 
-await test('ops_bash diagnostics are opt-in and cancellation before spawn has no effect', async () => {
+await test('bash diagnostics are opt-in and cancellation before spawn has no effect', async () => {
   const { service, specs, settle } = fakeSubprocess({ stdout: 'out\n' })
   const definition = bashToolDefinition({ file: process.execPath, source: 'config', subprocess: service })
   const running = definition.execute({ command: 'true', includeDiagnostics: true }, {})
@@ -93,7 +94,7 @@ await test('ops_bash diagnostics are opt-in and cancellation before spawn has no
   await assert.rejects(() => definition.execute({ command: 'true', includeDiagnostics: 'yes' }, {}), /includeDiagnostics/)
 })
 
-await test('ops_bash reports a signal death with a signal and no exit code', async () => {
+await test('bash reports a signal death with a signal and no exit code', async () => {
   await withTempDir('shells-signal', async (dir) => {
     const bash = makeExecutable(path.join(dir, 'bash'))
     const { service, settle } = fakeSubprocess({ exitCode: null, signal: 'SIGTERM', stdout: '', stderr: '' })
@@ -115,7 +116,7 @@ await test('ops_bash reports a signal death with a signal and no exit code', asy
   })
 })
 
-await test('ops_bash results carry status: completed only for a clean zero exit (#44)', async () => {
+await test('bash results carry status: completed only for a clean zero exit (#44)', async () => {
   await withTempDir('shells-status', async (dir) => {
     const bash = makeExecutable(path.join(dir, 'bash'))
     const run = async (outcome, args = { command: 'true' }) => {
@@ -140,7 +141,7 @@ await test('ops_bash results carry status: completed only for a clean zero exit 
   })
 })
 
-await test('ops_bash forwards the terminal overrides and no credential-shaped name of its own', async () => {
+await test('bash forwards the terminal overrides and no credential-shaped name of its own', async () => {
   await withTempDir('shells-env', async (dir) => {
     const bash = makeExecutable(path.join(dir, 'bash'))
     const { service, specs, settle } = fakeSubprocess()
@@ -165,7 +166,7 @@ await test('ops_bash forwards the terminal overrides and no credential-shaped na
   })
 })
 
-await test('ops_bash executes a script_path without embedding its contents in argv', async () => {
+await test('bash executes a script_path without embedding its contents in argv', async () => {
   await withTempDir('shells-script-path', async (dir) => {
     const bash = makeExecutable(path.join(dir, 'bash'))
     const script = path.join(dir, 'long-script.sh')
@@ -182,7 +183,7 @@ await test('ops_bash executes a script_path without embedding its contents in ar
   })
 })
 
-await test('ops_bash rejects a missing or non-directory workdir before spawning', async () => {
+await test('bash rejects a missing or non-directory workdir before spawning', async () => {
   await withTempDir('shells-workdir', async (dir) => {
     const bash = makeExecutable(path.join(dir, 'bash'))
     const file = path.join(dir, 'a-file')
@@ -204,7 +205,7 @@ await test('ops_bash rejects a missing or non-directory workdir before spawning'
   })
 })
 
-await test('ops_bash rejects an empty workdir string instead of spawning it', async () => {
+await test('bash rejects an empty workdir string instead of spawning it', async () => {
   const { service, specs } = fakeSubprocess()
   const definition = bashToolDefinition({ file: 'bash', source: 'config', subprocess: service })
   const exec = { signal: new AbortController().signal }
@@ -235,7 +236,7 @@ await test('sessionWorkdir resolves placeholders to the session directory', asyn
   assert.equal(sessionWorkdir({ workdir: 5 }, session), 5)
 })
 
-await test('ops_bash turns a missing executable into the remedy its source deserves', async () => {
+await test('bash turns a missing executable into the remedy its source deserves', async () => {
   const spawnError = Object.assign(new Error('spawn missing bash'), { code: 'ENOENT' })
   const service = { spawn() { throw spawnError } }
   /**
@@ -254,17 +255,17 @@ await test('ops_bash turns a missing executable into the remedy its source deser
   // single line sent all of them to "repair the profile installation", which is
   // the wrong move for a configured path and for a system bash.
   const bundled = await runFor('bundled')
-  assert.equal(bundled.value.error, `${head}The bundled bash left the profile after it was resolved; restore the profile's dependencies, or run \`dsh-ops provision-shells --bash\` to fetch the pinned copy from upstream releases instead.`)
+  assert.equal(bundled.value.error, `${head}The bundled bash left the profile after it was resolved; restore the profile's dependencies, or run \`${CLI_NAME} provision-shells --bash\` to fetch the pinned copy from upstream releases instead.`)
   assert.equal(bundled.value.timedOut, false)
   assert.deepEqual(bundled.value.stdout, { text: '', truncated: false })
   assert.deepEqual(bundled.value.stderr, { text: '', truncated: false })
   assert.match(bundled.definition.output.render({}, bundled.value)[0].text, /The bundled bash left the profile after it was resolved/)
 
   const provisioned = await runFor('provisioned')
-  assert.equal(provisioned.value.error, `${head}The provisioned copy under this DSH_HOME is gone; run \`dsh-ops provision-shells --bash\` again to reinstall the pinned upstream copy.`)
+  assert.equal(provisioned.value.error, `${head}The provisioned copy under this DSH_HOME is gone; run \`${CLI_NAME} provision-shells --bash\` again to reinstall the pinned upstream copy.`)
 
   const config = await runFor('config')
-  assert.equal(config.value.error, `${head}The configured bashPath no longer exists; point bashPath at a real executable, or clear it and run \`dsh-ops provision-shells --bash\`.`)
+  assert.equal(config.value.error, `${head}The configured bashPath no longer exists; point bashPath at a real executable, or clear it and run \`${CLI_NAME} provision-shells --bash\`.`)
 
   const errors = [bundled.value.error, provisioned.value.error, config.value.error]
   assert.equal(new Set(errors).size, 3, 'one wording per source')
@@ -275,18 +276,18 @@ await test('ops_bash turns a missing executable into the remedy its source deser
   // The two system sources share the one remedy that cannot be a registry
   // fetch, and a source this table has never seen still gets a usable line
   // rather than nothing (D8).
-  const system = 'The system bash this deployment fell back to is gone; reinstall it, or run `dsh-ops provision-shells --bash` for a copy the registry cannot take away.'
+  const system = `The system bash this deployment fell back to is gone; reinstall it, or run \`${CLI_NAME} provision-shells --bash\` for a copy the registry cannot take away.`
   for (const source of ['path', 'well-known']) {
     assert.equal((await runFor(source)).value.error, `${head}${system}`, `${source}: the system bash remedy`)
   }
   assert.equal(
     (await runFor('a-source-added-later')).value.error,
-    `${head}run \`dsh-ops provision-shells --bash\` to install the pinned upstream copy.`,
+    `${head}run \`${CLI_NAME} provision-shells --bash\` to install the pinned upstream copy.`,
     'an unmapped source still gets the generic remedy',
   )
 })
 
-await test('ops_bash requires exactly one command input', async () => {
+await test('bash requires exactly one command input', async () => {
   await withTempDir('shells-inputs', async (dir) => {
     const bash = makeExecutable(path.join(dir, 'bash'))
     const { service, specs } = fakeSubprocess()
@@ -300,7 +301,7 @@ await test('ops_bash requires exactly one command input', async () => {
   })
 })
 
-await test('ops_bash accepts empty optional input placeholders without discarding real inputs', async () => {
+await test('bash accepts empty optional input placeholders without discarding real inputs', async () => {
   for (const placeholder of ['', '   ', null, undefined]) {
     for (const script of [false, true]) {
       const { service, specs, settle } = fakeSubprocess({ stdout: 'ok\n' })
@@ -326,7 +327,7 @@ await test('ops_bash accepts empty optional input placeholders without discardin
   assert.equal(specs.length, 0)
 })
 
-await test('ops_bash rejects a missing command and a bad timeout before spawning', async () => {
+await test('bash rejects a missing command and a bad timeout before spawning', async () => {
   await withTempDir('shells-args', async (dir) => {
     const bash = makeExecutable(path.join(dir, 'bash'))
     const { service, specs } = fakeSubprocess()
@@ -345,7 +346,7 @@ await test('ops_bash rejects a missing command and a bad timeout before spawning
   })
 })
 
-await test('ops_bash refuses an argument its schema does not declare', async () => {
+await test('bash refuses an argument its schema does not declare', async () => {
   // The host validates a `defineTool` body's arguments before it runs, but
   // `ctx.tools.register` — the path this plugin uses to avoid an
   // `@deepseek-ai/*` value import — validates only `output.schema`. Arguments
@@ -406,7 +407,7 @@ await test('ops_bash refuses an argument its schema does not declare', async () 
   })
 })
 
-await test('the ops_bash argument guard and its schema cannot drift apart', async () => {
+await test('the bash argument guard and its schema cannot drift apart', async () => {
   // `BASH_ARGUMENTS` is what `execute` enforces; `parameters.properties` is what
   // the model is told. A name in one but not the other would either refuse a
   // documented argument or silently accept an undeclared one.

@@ -2,7 +2,7 @@ import type { JsonSchemaNode } from '../adapter/dsh/types.js'
 import type { ParameterSchema, SchemaCapability } from './types.js'
 export const SDK_PARAMETERS: ParameterSchema = { type: 'object', properties: {
   tools: { type: 'array', items: { type: 'string' },
-    description: '1-5 exact raw OPS API names, without the public prefix. Select only from the allowed catalogue in this tool description.' },
+    description: '1-5 exact OPS API names (bare public names). Select only from the allowed catalogue in this tool description.' },
 }, required: ['tools'], additionalProperties: false }
 export const SDK_OUTPUT: JsonSchemaNode = { type: 'object', properties: {
   status: { type: 'string', const: 'completed' }, tools: { type: 'array', items: { type: 'string' } }, nextTurn: { type: 'boolean', const: true },

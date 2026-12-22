@@ -6,10 +6,10 @@ import fs from 'node:fs'
 import type { Context } from './adapter/dsh/types.js'
 import type { SandboxExecutionPolicy } from './adapter/dsh/types.js'
 import type { SpawnOptionsWithStdioTuple, StdioNull, StdioPipe } from 'node:child_process'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { dshHome } from './paths.js'
 const script = fileURLToPath(new URL('../bin/prepare-workspace.ps1', import.meta.url))
 const pending = new Map<string, Promise<void>>()
 const prepared = new Set<string>()
@@ -107,7 +107,7 @@ export function preparationEnvironment(source: NodeJS.ProcessEnv = process.env) 
  */
 export function preparationSpawnSpec(root: string): { executable: string; args: string[]; options: SpawnOptionsWithStdioTuple<StdioNull, StdioPipe, StdioPipe> } {
   const windows = process.env.SystemRoot ?? 'C:\\Windows'
-  const home = process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh')
+  const home = dshHome()
   const backups = path.join(home, 'dsh-ops/acl-backups')
   return {
     executable: path.join(windows, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
@@ -118,7 +118,7 @@ export function preparationSpawnSpec(root: string): { executable: string; args: 
   }
 }
 export function runPreparation(root: string, { executable, args, timeoutMs = PREPARATION_TIMEOUT_MS }: { executable?: string; args?: string[]; timeoutMs?: number } = {}): Promise<void> {
-  const home = process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh')
+  const home = dshHome()
   const backups = path.join(home, 'dsh-ops/acl-backups')
   const spec = preparationSpawnSpec(root)
   executable ??= spec.executable

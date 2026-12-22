@@ -2,16 +2,30 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
-import { homedir } from 'node:os'
 import { realpathSync } from 'node:fs'
-import type { AtomicApi, BootApi, Context } from './types.js'
+import type { Context } from './types.js'
+import { dshHome } from '../../paths.js'
 
-export interface CarrierHost { boot: BootApi; yaml: typeof import('yaml'); atomic: AtomicApi }
-
-/** Resolve a DSH message constructor only when an admitted message is created. */
+/**
+ * Resolve a DSH message constructor only when an admitted message is created.
+ *
+ * The running host's copy wins over this package's own resolution: a strict
+ * install (pnpm's isolated layout, no hoisting) has no `dsh-llm` next to this
+ * plugin, and the bare import would fail even though the host loaded it. Only
+ * when no host entry names a copy does the bare import remain the fallback.
+ */
 export async function loadUserMessage(): Promise<typeof import('@deepseek-ai/dsh-llm').createUserMessage> {
-  const llm = await import('@deepseek-ai/dsh-llm')
-  return llm.createUserMessage
+  const hostSource = hostModuleUrl('@deepseek-ai/dsh-llm')
+  try {
+    const llm = await import(hostSource ?? '@deepseek-ai/dsh-llm') as typeof import('@deepseek-ai/dsh-llm')
+    return llm.createUserMessage
+  } catch (cause) {
+    throw new Error(
+      '@deepseek-ai/dsh-llm could not be loaded'
+      + (hostSource === undefined ? ' (no host entry on argv[1]; bare import from this plugin failed)' : ` from the host copy ${hostSource}`)
+      + '. The running DSH host must ship dsh-llm, and a source checkout needs its devDependencies installed.',
+      { cause })
+  }
 }
 
 export function service<T>(ctx: Pick<Context, 'get'>, name: string): T | undefined {
@@ -39,11 +53,11 @@ export function hostEntry(): string | undefined {
   return entry !== undefined && path.isAbsolute(entry) ? entry : undefined
 }
 
-/** The copy resolved from the host's own entry: the module tree the running process actually uses. */
-function hostScopesUrl(): string | undefined {
-  const entry = hostEntry()
-  if (entry === undefined) return undefined
-  try { return pathToFileURL(createRequire(entry).resolve('@deepseek-ai/dsh-scope')).href } catch { return undefined }
+/** A host package resolved from the running host entry, for module-resolution anchors. */
+export function hostModuleUrl(name: string): string | undefined {
+  const anchor = hostEntryAnchor()
+  if (anchor === undefined) return undefined
+  try { return pathToFileURL(createRequire(anchor).resolve(name)).href } catch { return undefined }
 }
 
 /** The copy resolved from the profile layer, for hosts that only expose it there. */
@@ -53,7 +67,7 @@ function profileScopesUrl(): string | undefined {
 
 /** The profile tree this process serves; a copy resolved there may be another bundle's hoist. */
 export function profileLayer(): string {
-  return path.join(process.env.DSH_HOME ?? path.join(homedir(), '.dsh'), 'profiles')
+  return path.join(dshHome(), 'profiles')
 }
 
 /**
@@ -110,22 +124,9 @@ export async function loadScopes(): Promise<Scopes> {
   if (scopeSource === undefined) {
     let bare: string | undefined
     try { bare = import.meta.resolve('@deepseek-ai/dsh-scope') } catch { bare = undefined }
-    const source = chooseScopeSource(bare, hostScopesUrl(), profileScopesUrl())
+    const source = chooseScopeSource(bare, hostModuleUrl('@deepseek-ai/dsh-scope'), profileScopesUrl())
     if (source === undefined) throw new Error('The host provides no @deepseek-ai/dsh-scope to load')
     scopeSource = source
   }
   return import(scopeSource) as Promise<Scopes>
-}
-
-export async function loadCarrierHost(anchor: string): Promise<CarrierHost> {
-  if (!path.isAbsolute(anchor)) throw new Error('--host-anchor must be an absolute path to the host package.json.')
-  const require = createRequire(anchor)
-  const editorRequire = createRequire(require.resolve('@deepseek-ai/dsh-config-editor'))
-  const boot = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-app-boot')).href) as unknown as BootApi
-  const yaml = await import(pathToFileURL(editorRequire.resolve('yaml')).href) as typeof import('yaml')
-  const atomic = await import(pathToFileURL(editorRequire.resolve('@deepseek-ai/dsh-atomic-write')).href) as unknown as AtomicApi
-  for (const name of ['loadProfileDirectory', 'composeEntries', 'readProfilePatches', 'resolveBundleDir', 'loadOverlayPatches'] as const) {
-    if (typeof boot[name] !== 'function') throw new Error(`Host profile API unavailable: ${name}`)
-  }
-  return { boot, yaml, atomic }
 }

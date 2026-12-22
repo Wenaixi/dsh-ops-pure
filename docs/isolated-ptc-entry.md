@@ -40,8 +40,9 @@ earns. Checks run in a fixed order — worker, preset, route, execution — and 
 first failure becomes the report's reason.
 
 - **entered** — the request's top-level surface is exactly `['run_code']` and
-  the SDK text is present; only then does a second turn invent one fresh probe
-  file and execute a single program through the worker. The evidence block
+  the host-rendered `tools:sdk` declaration is present (`interface ToolArgsMap`
+  and `declare const tools`); only then does a second turn invent one fresh
+  probe file and execute a single program through the worker. The evidence block
   records the surface, the preset, the mode, the request counts and the
   executed result.
 - **invalid** — the report names the reason and carries findings for every

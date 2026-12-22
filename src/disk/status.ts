@@ -18,6 +18,7 @@ import { DEFAULT_DISK_CONFIG, RESOURCES } from './ownership.js'
 import type { DiskConfig, DiskContext, ReclaimBlocked, ReclaimEvidence } from './ownership.js'
 import { combineMeasures, measureFamily, measureTree } from './measure.js'
 import type { Measure, MeasureSkip } from './measure.js'
+import { CLI_NAME } from '../cli-name.js'
 
 /** Stable schema tag; a reader must reject a tag it does not know. */
 export const DISK_STATUS_SCHEMA = 'dsh-ops/disk-status@1'
@@ -229,7 +230,7 @@ function humanAge(ageMs: number | null): string {
  */
 export function renderDiskStatus(report: DiskStatusReport): string {
   const lines: string[] = []
-  lines.push('dsh-ops disk status - read-only report; nothing was created or deleted')
+  lines.push(`${CLI_NAME} disk status - read-only report; nothing was created or deleted`)
   lines.push('  home:      ' + report.home)
   lines.push('  tempRoot:  ' + report.tempRoot)
   lines.push('  workspace: ' + report.workspace)

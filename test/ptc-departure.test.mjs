@@ -9,7 +9,7 @@ import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import * as ptcModule from '../lib/ptc/index.js'
 import { isPresentationProbe } from '../lib/presentation.js'
 import { assert, test, report, wait, waitFor, withTempDir } from './lib/harness.mjs'
-import { definitionsOf } from './lib/tools-service.mjs'
+import { definitionsOf, isOwnedToolName } from './lib/tools-service.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
@@ -46,7 +46,7 @@ await test('an agent departure republishes without re-probing the survivors', ()
     prompt.assemble = context => { if (isPresentationProbe(context)) ++probes; return assemble(context) }
     try {
     const keep = await mint('ptc'), leave = await mint('ptc')
-    await waitFor(async () => (await names(ctx, keep)).includes('ops_load_sdk') && (await names(ctx, leave)).includes('ops_load_sdk'))
+    await waitFor(async () => (await names(ctx, keep)).includes('load_sdk') && (await names(ctx, leave)).includes('load_sdk'))
     await wait(200)
     const before = probes
     const settled = await bounded(ctx.serial('agent/disposed', { agent: leave }).then(() => 'done'), 5000)
@@ -56,8 +56,8 @@ await test('an agent departure republishes without re-probing the survivors', ()
     try { assert.deepEqual(survivor.assembly.tools.map(tool => tool.name), ['run_code']) } finally { survivor.dispose() }
     // run_code stays visible: the real PTC executor is the departing scope's own layer,
     // while the PTC row's own APIs are what a departure must withdraw.
-    assert.equal((await names(ctx, keep)).filter(name => name.startsWith('ops_')).includes('ops_load_sdk'), true)
-    assert.equal((await names(ctx, leave)).filter(name => name.startsWith('ops_')).includes('ops_load_sdk'), false)
+    assert.equal((await names(ctx, keep)).filter(isOwnedToolName).includes('load_sdk'), true)
+    assert.equal((await names(ctx, leave)).filter(isOwnedToolName).includes('load_sdk'), false)
     } finally { prompt.assemble = assemble }
   } finally { await shutdown(ctx) }
 }))

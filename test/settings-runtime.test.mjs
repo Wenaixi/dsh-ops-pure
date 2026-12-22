@@ -9,7 +9,7 @@ import { RuntimeActions } from '../lib/settings/runtime-actions.js'
 import { gitBashCandidates } from '../lib/shells/manager.js'
 import { RUNTIME_DESCRIPTORS } from '../lib/settings/runtime-contract.js'
 import { runtimeProcessRunner, mountRuntimeSettings } from '../lib/settings/runtime-host.js'
-import { assert, test, report, TEST_HOME } from './lib/harness.mjs'
+import { assert, test, report, TEST_HOME, tick } from './lib/harness.mjs'
 import { ownerPeer } from './lib/peer.mjs'
 const active = () => new AbortController().signal
 const fixture = label => { const home = path.join(TEST_HOME, label); fs.mkdirSync(home, { recursive: true }); return { DSH_HOME: home } }
@@ -98,6 +98,19 @@ await test('pre-cancel does not spawn; component disposal cancels and awaits run
   assert.equal(settled, true)
   const result = await pending
   assert.equal(result.status, 'cancelled'); assert.equal(result.effectState, 'unknown')
+})
+await test('component disposal cancels and awaits the wizard run too', async () => {
+  let released, disposed = false
+  const gate = new Promise(resolve => { released = resolve })
+  const service = new RuntimeActions(options('wizard-dispose', { wizard: { async dispose() { disposed = true; await gate } } }))
+  let finished = false
+  const pending = service.dispose().then(() => { finished = true })
+  await tick()
+  assert.equal(disposed, true, 'disposal reaches the wizard')
+  assert.equal(finished, false, 'disposal waits for the wizard to settle')
+  released()
+  await pending
+  assert.equal(finished, true)
 })
 await test('PowerShell upgrade uses the standard fixed WinGet plan and preserves failure facts', async () => {
   const opts = options('pwsh'), binary = path.join(opts.env.DSH_HOME, 'Microsoft/WindowsApps/winget.exe')

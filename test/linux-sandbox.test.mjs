@@ -39,7 +39,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
-import { assert, report, test, withTempDir } from './lib/harness.mjs'
+import { assert, report, skipCheck, test, withTempDir } from './lib/harness.mjs'
 import { callTool, envelopeOf, requireWorker } from './lib/boundary.mjs'
 
 requireWorker('linux-sandbox')
@@ -94,7 +94,10 @@ await test('write_roots containment: a target outside every root is refused, a t
 
 await test('a symlink is refused before any open, inside or outside the root', async () => {
   await withTempDir('linux-sandbox-links', async workspace => {
-    if (!POSIX) return
+    if (!POSIX) {
+      skipCheck('a symlink is refused before any open, inside or outside the root', 'POSIX symlinks are unavailable on Windows', ['linux', 'darwin'])
+      return
+    }
     const real = seed(workspace, 'real.txt', 'real\n')
     const outside = fs.mkdtempSync(path.join(workspace, '..', 'sandbox-outside-'))
     fs.writeFileSync(path.join(outside, 'secret.txt'), 'OUTSIDE-CONTENT\n')
@@ -119,7 +122,10 @@ await test('a symlink is refused before any open, inside or outside the root', a
 })
 
 await test('special objects are refused in milliseconds rather than opened', async () => {
-  if (!POSIX) return
+  if (!POSIX) {
+    skipCheck('special objects are refused in milliseconds rather than opened', 'POSIX special objects are unavailable on Windows', ['linux', 'darwin'])
+    return
+  }
   await withTempDir('linux-sandbox-special', async workspace => {
     const fifo = path.join(workspace, 'pipe.fifo')
     const { execFileSync } = await import('node:child_process')
@@ -149,7 +155,10 @@ await test('special objects are refused in milliseconds rather than opened', asy
 })
 
 await test('a read-only directory fails with ACCESS_DENIED and leaves no temp file behind', async () => {
-  if (!POSIX) return
+  if (!POSIX) {
+    skipCheck('a read-only directory fails with ACCESS_DENIED and leaves no temp file behind', 'POSIX permission bits are unavailable on Windows', ['linux', 'darwin'])
+    return
+  }
   await withTempDir('linux-sandbox-rodir', async workspace => {
     const directory = path.join(workspace, 'rodir')
     fs.mkdirSync(directory)

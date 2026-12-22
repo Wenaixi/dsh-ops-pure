@@ -7,11 +7,11 @@ blank_issues_enabled: true
 
 contact_links:
   - name: 安装与诊断（troubleshooting）
-    url: https://github.com/T-Auto/dsh-ops/blob/main/docs/troubleshooting.md
+    url: https://github.com/Wenaixi/dsh-ops-pure/blob/main/docs/troubleshooting.md
     about: 载荷缺失、profile 安装、workspace 准备失败等常见成因与补救。
   - name: 中文常见问题
-    url: https://github.com/T-Auto/dsh-ops/blob/main/docs/%E5%B8%B8%E8%A7%81%E9%97%AE%E9%A2%98.md
+    url: https://github.com/Wenaixi/dsh-ops-pure/blob/main/docs/%E5%B8%B8%E8%A7%81%E9%97%AE%E9%A2%98.md
     about: 上述文档的中文版。
   - name: 贡献与本地门禁
-    url: https://github.com/T-Auto/dsh-ops/blob/main/docs/%E8%B4%A1%E7%8C%AE%E6%8C%87%E5%8D%97.md
+    url: https://github.com/Wenaixi/dsh-ops-pure/blob/main/docs/%E8%B4%A1%E7%8C%AE%E6%8C%87%E5%8D%97.md
     about: 怎么在本机跑门禁、代码与文档约定、PR 流程。

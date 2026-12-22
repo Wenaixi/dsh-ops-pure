@@ -40,7 +40,10 @@ const external = name => name === '@deepseek-ai/cordis' ? Cordis
     : require(name)
 
 const ok = value => ({ ok: true, value })
-const subject = { kind: 'bundle', pkg: { name: 'dsh-ops', enabled: true, rows: [] } }
+// The detail slot is mounted for every plugin; the subject must name this package
+// or the status card rightly renders nothing. Read the name instead of copying it.
+const PACKAGE_NAME = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8')).name
+const subject = { kind: 'bundle', pkg: { name: PACKAGE_NAME, enabled: true, rows: [] } }
 const snapshot = { platform: 'win32', modes: [], managed: [], git: [], powerShell: { supported: true } }
 const t = key => String(en[key] ?? key)
 const settle = () => new Promise(resolve => setImmediate(resolve))
@@ -165,7 +168,7 @@ await test('a peer without plugin-list access gets no installer and sends no cal
   const calls = []
   const installer = {
     listPlugins() { calls.push('listPlugins'); return Promise.resolve(ok([])) },
-    async installBundle() { calls.push('installBundle'); return { application: 'applied' } },
+    async installBundle() { calls.push('installBundle'); return ok({ application: 'applied' }) },
   }
   await withSettings({ access: gate, installer }, async ({ container }) => {
     assert.deepEqual(gate.actions, ['pluginManager/listPlugins'])
@@ -193,7 +196,7 @@ await test('a permitted peer keeps the companion install path', async () => {
   let installArgs
   const installer = {
     async listPlugins() { return ok([]) },
-    async installBundle(...args) { installArgs = args; return { application: 'applied' } },
+    async installBundle(...args) { installArgs = args; return ok({ application: 'applied' }) },
   }
   await withSettings({ access: gate, installer }, async ({ container }) => {
     await act(async () => installButton(container).click())
@@ -204,7 +207,7 @@ await test('a permitted peer keeps the companion install path', async () => {
 })
 
 await test('a host with no access gate still binds the installer', () => withSettings(
-  { installer: { async listPlugins() { return ok([]) }, async installBundle() { return { application: 'applied' } } } },
+  { installer: { async listPlugins() { return ok([]) }, async installBundle() { return ok({ application: 'applied' }) } } },
   async ({ container }) => {
     assert.match(companion(container).textContent, /^Not installed/u)
     assert.ok(installButton(container))

@@ -11,7 +11,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
-import { assert, PACKAGE_ROOT, report, test, waitFor, withTempDir } from './lib/harness.mjs'
+import { assert, PACKAGE_NAME, PACKAGE_ROOT, report, test, waitFor, withTempDir } from './lib/harness.mjs'
 import { componentProfile } from './lib/component-profile.mjs'
 import { shutdown } from './lib/host.mjs'
 import {
@@ -49,7 +49,7 @@ function fakeAppBoot(nodeModules, marker) {
  */
 function installedDshOps(dir) {
   const packageDir = path.join(dir, 'installation', 'node_modules', 'dsh-ops')
-  for (const relative of ['package.json', 'lib/adapter/dsh/host.js', 'lib/presets/ops-ptc/register.js']) {
+  for (const relative of ['package.json', 'lib/paths.js', 'lib/adapter/dsh/host.js', 'lib/presets/ops-ptc/register.js']) {
     fs.mkdirSync(path.join(packageDir, path.dirname(relative)), { recursive: true })
     fs.copyFileSync(path.join(PACKAGE_ROOT, relative), path.join(packageDir, relative))
   }
@@ -451,7 +451,7 @@ await test('a live Loader activation, remount and disable leave the default pres
     assert.equal(registry.state.updates.length, 0, 'an activation never writes the default preset')
 
     // Saving an ordinary row switch remounts the fiber from the same entry.
-    fs.writeFileSync(fixture.profile.patchPath, JSON.stringify([{ id: 'dsh-ops', config: { panel: { enabled: true } } }]))
+    fs.writeFileSync(fixture.profile.patchPath, JSON.stringify([{ id: PACKAGE_NAME, config: { panel: { enabled: true } } }]))
     await host.refresh()
     await waitFor(() => registry.state.definitions.filter(definition => definition.id === PRESET_ID).length === 2
       && registry.state.definitions.filter(definition => definition.id === PRESET_ID).length === 2, { what: 'the replacement activations' })
@@ -459,7 +459,7 @@ await test('a live Loader activation, remount and disable leave the default pres
     assert.equal(registry.state.updates.length, 0, 'a remount never rewrites the default')
 
     // Disabling the row releases the registration and still leaves the default alone.
-    fs.writeFileSync(fixture.profile.patchPath, JSON.stringify([{ id: 'dsh-ops', config: { panel: { enabled: true } }, disabled: true }]))
+    fs.writeFileSync(fixture.profile.patchPath, JSON.stringify([{ id: PACKAGE_NAME, config: { panel: { enabled: true } }, disabled: true }]))
     await host.refresh()
     await new Promise(resolve => setTimeout(resolve, 100))
     assert.equal(registry.state.updates.length, 0, 'a disable never rewrites the default')

@@ -24,18 +24,18 @@ async function setup() {
 await test('unattributed registry notifications do not assemble or replace stable definitions', async () => {
   const h = await setup()
   try {
-    const before = h.tools.get('ops_result', h.agent)
+    const before = h.tools.get('result', h.agent)
     for (let i = 0; i < 4; i++) h.ctx.emit('tools/change')
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(h.probes(), 0)
-    assert.equal(h.tools.get('ops_result', h.agent), before)
+    assert.equal(h.tools.get('result', h.agent), before)
   } finally { await shutdown(h.ctx) }
 })
 await test('one shared public probe per resolve selects PTC and withdrawal does not fall through', async () => {
   const h = await setup()
   try {
     const native = await prepareStep(h.ctx, h.agent)
-    assert.equal(executableOf(h.tools, 'ops_result', h.agent, native.toolSet), undefined)
+    assert.equal(executableOf(h.tools, 'result', h.agent, native.toolSet), undefined)
     // The registry resolves the presentation synchronously (selectRoot), so a
     // resolve assembles no probe at all; the legacy step resolves a conditional
     // registration and assembles exactly one.
@@ -43,7 +43,7 @@ await test('one shared public probe per resolve selects PTC and withdrawal does 
     native.dispose()
     const fiber = await h.agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, 'ptc') } })
     const next = await prepareStep(h.ctx, h.agent)
-    assert.ok(executableOf(h.tools, 'ops_result', h.agent, next.toolSet))
+    assert.ok(executableOf(h.tools, 'result', h.agent, next.toolSet))
     assert.equal(h.probes(), h.registry ? 0 : 2)
     next.dispose()
     await fiber.dispose()

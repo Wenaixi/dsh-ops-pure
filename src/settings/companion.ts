@@ -3,10 +3,26 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { packageIdentity } from '../package-manifest.js'
 
 const NAME = 'dsh-win-pwsh7'
-const SELF = 'dsh-ops'
+/** The name this package carried before the rename; an older `link:` install may still use it. */
+const LEGACY_SELF = 'dsh-ops'
 let cached: { at: number; value: string | undefined } | undefined
+
+/**
+ * The names a profile may have mounted this package under.
+ *
+ * The current manifest name comes first; the pre-rename name stays as a fallback
+ * so a development junction made before the rename is still recognized. Both are
+ * compared by realpath, so an unrelated package that happens to use the old name
+ * never answers for this checkout.
+ * @returns candidate package names, current first.
+ */
+function selfNames(): string[] {
+  const own = packageIdentity().name
+  return own === LEGACY_SELF ? [own] : [own, LEGACY_SELF]
+}
 
 /**
  * The `node_modules` roots on the way up from a loaded module.
@@ -46,15 +62,16 @@ function profiles(env: NodeJS.ProcessEnv): string[] {
   try { return fs.readdirSync(path.join(home(env), 'profiles')).map(name => path.join(home(env), 'profiles', name)) } catch { return [] }
 }
 
-/** The package root of this module: the nearest ancestor manifest named `dsh-ops`. */
+/** The package root of this module: the nearest ancestor manifest carrying one of its own names. */
 function selfRoot(from: string | undefined): string | undefined {
   if (from === undefined) return undefined
+  const names = selfNames()
   let dir: string
   try { dir = from.startsWith('file:') ? path.dirname(fileURLToPath(from)) : path.dirname(from) } catch { return undefined }
   for (let depth = 0; depth < 8; depth += 1) {
     try {
       const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as { name?: string }
-      if (manifest.name === SELF) return dir
+      if (manifest.name !== undefined && names.includes(manifest.name)) return dir
     } catch { /* keep walking */ }
     const parent = path.dirname(dir)
     if (parent === dir) break
@@ -67,9 +84,10 @@ function selfRoot(from: string | undefined): string | undefined {
  * The profile that mounts this exact package.
  *
  * A `link:` development install lives outside every profile, so walking up from
- * the module never reaches the profile that owns the row. Matching `node_modules/dsh-ops`
- * by realpath names that profile without guessing: a profile mounting a different
- * copy — or not mounting this package at all — does not match.
+ * the module never reaches the profile that owns the row. Matching
+ * `node_modules/<package name>` by realpath names that profile without guessing:
+ * a profile mounting a different copy - or not mounting this package at all -
+ * does not match. The pre-rename name is tried after the current one.
  *
  * @param env - the process environment, for the home directory.
  * @param from - this module's URL, to identify its own package root.
@@ -82,9 +100,12 @@ function mountingRoot(env: NodeJS.ProcessEnv, from: string | undefined): string 
   // parent (macOS /var, some Linux homes) would otherwise never compare equal.
   let resolvedSelf: string
   try { resolvedSelf = fs.realpathSync(self) } catch { return undefined }
+  const names = selfNames()
   for (const profile of profiles(env)) {
     const modules = path.join(profile, 'node_modules')
-    try { if (fs.realpathSync(path.join(modules, SELF)) === resolvedSelf) return modules } catch { /* not this profile */ }
+    for (const name of names) {
+      try { if (fs.realpathSync(path.join(modules, name)) === resolvedSelf) return modules } catch { /* not this profile under this name */ }
+    }
   }
   return undefined
 }

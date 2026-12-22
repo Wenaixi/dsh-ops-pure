@@ -5,17 +5,17 @@
 ## Native discovery
 
 The discovery controller contributes one OPS-owned, scope-aware prompt section with a one-line
-pointer to the actual visible `ops_discover_tools` entry, not an always-resident directory of
+pointer to the actual visible `discover_tools` entry, not an always-resident directory of
 unloaded capabilities. Search results derive built-in names, search terms and contracts from the
 existing capability catalog, and external entries from registered Native providers. There is no
-additional tool registry. Standard and Cordis initially publish `ops_inspect_local_file`, `ops_glob`
-and `ops_grep`; `ops_read_files` and `ops_result` use discovery when needed.
+additional tool registry. Standard and Cordis initially publish `inspect_local_file`, `glob`
+and `grep`; `read_files` and `result` use discovery when needed.
 
 - **Callable** means a tool schema is currently visible in this agent. Prefer a resident/callable
   tool if it already handles the task; do not load a duplicate.
 - **Discoverable** means a capability is eligible for selection, not that it is callable or that an
-  execution is authorized. Ask `ops_discover_tools` with task keywords, or use
-  `{"query":"select:ops_read_pdf"}` for an exact built-in name and
+  execution is authorized. Ask `discover_tools` with task keywords, or use
+  `{"query":"select:read_pdf"}` for an exact built-in name and
   `{"query":"select:acme_lookup"}` for a provider's exact name.
 - Selection performs no tool action. Newly selected tools appear on the **next model step**; use
   them only after their schema appears. Arguments and defaults come from that schema, not a hint.
@@ -65,27 +65,27 @@ must enforce revocation in `authorize` even when a tool is already loaded.
 `src/discovery/prompt.ts` exports `renderNativeDirectory()`. Their inputs are already filtered Native
 candidates, and the view never registers or authorizes tools. They are **not** PTC SDK APIs.
 External Native providers must not be advertised as SDK functions. PTC-only agents use their actual
-`ops_load_sdk` contract and typed APIs, not `ops_discover_tools`; the Native directory is suppressed
+`load_sdk` contract and typed APIs, not `discover_tools`; the Native directory is suppressed
 for those agents. PTC likewise keeps only a one-line loader pointer. Its loader description lists configured raw
 names (including on-demand `result`), independently of Native providers; selection and commit
 recheck current authority rather than treating that configured list as authorization.
 
 ## ops-ptc and the progressive-disclosure switches
 
-A PTC presentation never publishes the Native `ops_discover_tools` entry: that is by design, not a fault.
-Ordinary `ptc` loads typed APIs through `ops_load_sdk`; `ops-ptc` instead exposes the JSON directory
-`ops_discover_tool` and `ops_tool_info`, and the Native directory stays suppressed. The `ops-ptc` directory is
+A PTC presentation never publishes the Native `discover_tools` entry: that is by design, not a fault.
+Ordinary `ptc` loads typed APIs through `load_sdk`; `ops-ptc` instead exposes the JSON directory
+`discover_tool` and `tool_info`, and the Native directory stays suppressed. The `ops-ptc` directory is
 published only while both `ops-ptc.dynamicTools` and the bundle-level `global.dynamicTools` are on; ordinary
-`ptc` publishes `ops_load_sdk` under the same gate. See the OPS PTC mode section of the
+`ptc` publishes `load_sdk` under the same gate. See the OPS PTC mode section of the
 [configuration reference](configuration-reference.md) for every key.
 
 - Turning `dynamicTools` off removes the directory (`ops-ptc`) or the loader (`ptc`), so no new API can be
-  mounted. The `ops-ptc` resident surface is empty; ordinary `ptc` keeps `ops_inspect_local_file` and any
+  mounted. The `ops-ptc` resident surface is empty; ordinary `ptc` keeps `inspect_local_file` and any
   `alwaysLoaded` API visible, and APIs already loaded in this session keep working.
 - `result` is the loader's implicit selection exception (loadable even with `allowedTools: []`), but without a
   loader there is no entry point. If result references must survive the switch, put `result` in that section's
   `alwaysLoaded`.
-- **Loaded APIs appear on the next turn.** `ops_load_sdk` only queues names; they are absent from the currently
+- **Loaded APIs appear on the next turn.** `load_sdk` only queues names; they are absent from the currently
   frozen SDK snapshot and become visible only after the owning session commits `step/end` and the next model step
   re-assembles. Do not call an API you just loaded in the same `run_code` — it always fails; `return` first and
   call it next turn. Prompt assembly, diagnostic assembly and registry notifications never activate queued names.
@@ -115,14 +115,15 @@ holds the scope to it.
   Each install logs the hidden names once, so a tool that disappears is diagnosable instead of
   silent.
 - **Keep list, deny everything else.** Every restrictable name is hidden unless the row may show
-  it. Four kinds survive: any `ops_` name this package published, `LOCK_ALWAYS_VISIBLE`
-  (`subagent`, `subagent_fork`, `subagent-control` — the compact preset deliberately keeps
-  delegation, #1139), `LOCK_OFFICIAL_TOOLS` (the host's own file tools: `read`, `write`,
+  it. Four kinds survive: any public name this package published, `LOCK_ALWAYS_VISIBLE`
+  (`subagent`, `subagent_fork`, `send_message`, `interrupt_agent`, `list_agents`, `wait_agent` —
+  the delegation tools the compact preset deliberately keeps, #1139, named as the host catalog
+  names them and never by Loader row id), `LOCK_OFFICIAL_TOOLS` (the host's own file tools: `read`, `write`,
   `edit`, `glob`, `grep`, `read_image`), and the host targets a selection has mounted.
   Replacing official file tools is a separate row's decision; `ops-ptc` mounts no replacement
   controller and keeps them as the host defines them.
 - **A third-party plugin needs a catalog entry.** Its tool is another plugin's registration, so it
-  is neither `ops_` nor official: it stays hidden until an entry describes it and the model
+  is neither an OPS name nor official: it stays hidden until an entry describes it and the model
   selects it. A host entry also has to stay true: the addressable name set is snapshotted at attach
   and re-checked against the pre-restriction registry on every render, so an entry whose tool
   unregistered stops being listed and selection refuses it instead of promising a schema the next
@@ -151,16 +152,17 @@ executors:
 
 - `kind: "host"` marks a host entry; a missing `kind` means `executor`. `target` is then required
   and must be a host tool name — `^[A-Za-z_][A-Za-z0-9_.-]{0,63}$` — and must not be `run_code`
-  (the PTC transport) or start with `ops_` (this package's reserved prefix). `executor` is
-  forbidden on a host entry, as `target` is forbidden on an executor entry.
+  (the PTC transport) or collide with this package's own public names (`read_files`, `bash`,
+  `status`, …; `grep` and `glob` stay allowed because OPS replaces the official tools under those
+  same names). `executor` is forbidden on a host entry, as `target` is forbidden on an executor entry.
 - A host entry mounts no definition of its own: selecting it is equivalent to lifting the lock for
-  that name. `ops_discover_tool` lists it like any other entry and a search match carries the target
+  that name. `discover_tool` lists it like any other entry and a search match carries the target
   in its `executor` field; the selection records the target in the scope's mounted set and refreshes
   the lock, so the next model step publishes the host's own schema and execution authority stays
   with the host. Only the mount list holds the name: until the model selects the entry the target
   contributes nothing to the keep list, so the lock keeps hiding it while the directory line is the
   one thing the model can read about it.
-- `ops_tool_info` answers the description the scope actually publishes, read from the live tool
+- `tool_info` answers the description the scope actually publishes, read from the live tool
   registry, and falls back to the catalog line while the name is not registered.
 - Admission is the attach-time snapshot: `knownHosts` holds every name the scope published when the
   row attached (minus `run_code`). A host target outside that snapshot is neither listed nor
@@ -184,16 +186,17 @@ cannot select; three gates keep the line from becoming an instruction channel:
    inside `### Available tools`. Nothing else is read from the document: no arguments, no schema,
    no prompt text, no interpolation. The line is data, and the parse gate is what keeps it from
    forging a second line or a heading.
-3. **Live-description gate.** `ops_tool_info` reports the description the scope actually publishes
+3. **Live-description gate.** `tool_info` reports the description the scope actually publishes
    — from the host registry for a host entry, from the mounted definition for an executor entry —
    and only for an entry the current scope admits.
 
-The `ops_` prefix belongs to this package: public names come from `publicToolName()`, a catalog
-cannot address that namespace, and a `kind: "host"` target with the prefix is rejected. User and
-third-party plugins therefore must not name their tools `ops_*`; such a tool can neither be
-catalogued nor reached through the directory. The `source` tag (`ops` for the bundled catalog,
-`user` for the appended file) still records where an entry came from, but it no longer decides
-prompt admission — the parse gate does.
+OPS's public tool names belong to this package: public names come from `publicToolName()`, a catalog
+cannot address them, and a `kind: "host"` target that collides with one is rejected (`grep` and
+`glob` are excepted as official same-name replacements). User and third-party plugins therefore
+must not name their tools after names OPS already publishes (`read_files`, `bash`, …); such a tool
+can neither be catalogued nor reached through the directory. The `source` tag (`ops` for the bundled
+catalog, `user` for the appended file) still records where an entry came from, but it no longer
+decides prompt admission — the parse gate does.
 
 ## Catalog wizard
 

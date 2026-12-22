@@ -20,8 +20,8 @@ English: [PTC result contracts](ptc-outcomes.md).
 状态当成完整结果。
 
 ```ts
-// 当前 agent 已激活 ops_read_files 后：
-const result = await tools.ops_read_files({
+// 当前 agent 已激活 read_files 后：
+const result = await tools.read_files({
   files: [{ path: "src/a.ts", offset: 1, limit: 20 }]
 });
 if (result.status === "completed") {
@@ -56,7 +56,7 @@ return { code: result.error.code, effectState: result.error.effectState,
 可以使用纯类型导出：
 
 ```ts
-import type { OpsSdk, Outcome, StorageReference } from "dsh-ops/ptc-sdk";
+import type { OpsSdk, Outcome, StorageReference } from "@wenaixi/dsh-ops-pure/ptc-sdk";
 ```
 
 `OpsSdk` 描述完整受支持 API，不代表某个 agent 已加载全部绑定；宿主实际 SDK 段只包含

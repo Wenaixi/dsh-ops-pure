@@ -65,12 +65,40 @@ await test('refresh reveals a mounted selection and hides it again when withdraw
   await ctx.fiber.dispose()
 })
 
+/**
+ * The host's delegation surface, copied from the rc.4 tool catalog and not from the
+ * module under test: `subagent-control` is a Loader row id that loads
+ * `@deepseek-ai/dsh-tool-subagent-control`, whose tools are the four control names.
+ */
+const HOST_DELEGATION_TOOLS = ['interrupt_agent', 'list_agents', 'send_message', 'subagent', 'subagent_fork', 'wait_agent']
+
+await test('the keep list is exactly the host delegation catalog', () => {
+  assert.deepEqual([...LOCK_ALWAYS_VISIBLE].sort(), HOST_DELEGATION_TOOLS, JSON.stringify(LOCK_ALWAYS_VISIBLE))
+})
+
+/**
+ * rc.4's default file surface, copied from the host catalog and not from the
+ * module under test: `tool-fs` registers read/read_image/write/edit/apply_patch
+ * (`applyPatch` defaults to the resolved `edit` switch) and `tool-fs-search`
+ * registers glob/grep. A profile that mounts the official file tools outside the
+ * preset keeps all of them; a missing entry would hide the tool from the model.
+ */
+const RC4_DEFAULT_FILE_TOOLS = ['apply_patch', 'edit', 'glob', 'grep', 'read', 'read_image', 'write']
+
+await test('the official table covers every default file tool of rc.4', () => {
+  const missing = RC4_DEFAULT_FILE_TOOLS.filter(name => !LOCK_OFFICIAL_TOOLS.includes(name))
+  assert.deepEqual(missing, [], `missing official tools: ${missing.join(', ')}`)
+})
+
 await test('the delegation tools stay visible without being named by the keep list', async () => {
-  const { ctx, agent, names } = await scopeFixture([...LOCK_ALWAYS_VISIBLE, 'webctl_tools'])
+  const { ctx, agent, names } = await scopeFixture([...HOST_DELEGATION_TOOLS, 'subagent-control', 'webctl_tools'])
   const lock = mountSurfaceLock(agent, () => [], () => {})
   // #1139's contract: the compact preset keeps delegation, so a lockdown that only
-  // targets plugins must not quietly take it away again.
-  assert.deepEqual(await names(), [...LOCK_ALWAYS_VISIBLE].sort())
+  // targets plugins must not quietly take it away again. The fixture is the host
+  // catalog, so a keep list naming a row id cannot pass by keeping its own constant.
+  const visible = await names()
+  assert.deepEqual(visible, HOST_DELEGATION_TOOLS, JSON.stringify(visible))
+  assert.equal(visible.includes('subagent-control'), false, 'a Loader row id is not a tool and must stay hidden')
   lock.dispose()
   await ctx.fiber.dispose()
 })

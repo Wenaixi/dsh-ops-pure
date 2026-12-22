@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { assert, report, skipSuite, test, withTempDir } from './lib/harness.mjs'
 import { callTool, envelopeOf, requireWorker } from './lib/boundary.mjs'
 
-if (process.platform !== 'win32') skipSuite('windows-security', 'Windows READONLY, FileShare and byte-range lock semantics')
+if (process.platform !== 'win32') skipSuite('windows-security', 'Windows READONLY, FileShare and byte-range lock semantics', 'platform')
 requireWorker('windows-security')
 const quote = text => text.replaceAll("'", "''")
 const powershell = code => {

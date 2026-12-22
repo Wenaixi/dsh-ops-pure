@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parse } from 'yaml'
-import { assert, test, report, PACKAGE_ROOT } from './lib/harness.mjs'
+import { assert, test, report, PACKAGE_NAME, PACKAGE_ROOT } from './lib/harness.mjs'
 import { platformSurface } from '../lib/official-tool-catalog.js'
 import { componentProfile } from './lib/component-profile.mjs'
 import { shutdown } from './lib/host.mjs'
@@ -11,7 +11,7 @@ const patch = fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'), 'utf8
 const rows = parse(patch).flatMap(entry => entry.insert ?? [])
 const manifest = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'dsh-plugin.json'), 'utf8'))
 await test('one merged row and manifest agree on every platform', () => {
-  assert.deepEqual(rows.map(row => [row.id, row.name]), [['dsh-ops', 'dsh-ops']])
+  assert.deepEqual(rows.map(row => [row.id, row.name]), [[PACKAGE_NAME, PACKAGE_NAME]])
   assert.deepEqual(manifest.contributes['x-components'].map(row => [row.id, row.entry, row.defaultEnabled]), [['dsh-ops', 'dsh-ops', true]])
   assert.equal(rows[0].disabled ?? false, false)
   const resolved = resolveMergedConfig(rows[0].config)
@@ -29,7 +29,7 @@ for (const platform of ['win32', 'linux', 'darwin']) await test('real Loader app
   const { ctx, entries } = await fixture.boot(platform)
   try {
     assert.equal(entries().length, 1)
-    assert.equal(entries()[0].options.id, 'dsh-ops')
+    assert.equal(entries()[0].options.id, PACKAGE_NAME)
     const config = resolveMergedConfig(entries()[0].options.config)
     assert.equal(config.panel.enabled, false, 'capture stays opt-in')
     assert.equal(config.tui.enabled, false, 'TUI stays opt-in')
@@ -41,7 +41,7 @@ for (const platform of ['win32', 'linux', 'darwin']) await test('real Loader app
   } finally { await shutdown(ctx) }
 })
 await test('saved explicit merged PTC pools survive bundle refresh and a fresh profile boot', async () => {
-  const choices = [{ id: 'dsh-ops', name: 'dsh-ops', config: { ptc: { enabled: true, allowedTools: ['stat'], alwaysLoaded: [] } } }]
+  const choices = [{ id: PACKAGE_NAME, name: PACKAGE_NAME, config: { ptc: { enabled: true, allowedTools: ['stat'], alwaysLoaded: [] } } }]
   const fixture = componentProfile('defaults-saved-ptc', patch, choices)
   const original = fs.readFileSync(fixture.profile.patchPath, 'utf8')
   let host = await fixture.boot('linux')

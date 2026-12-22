@@ -15,6 +15,7 @@ import { assert, test, report, TEST_HOME, waitFor, withTempDir } from './lib/har
 import { toolInfoDefinition } from '../lib/projections/ptc/tool-info.js'
 import { loadToolIndex } from '../lib/ptc/tool-index.js'
 import { bootHost, shutdown } from './lib/host.mjs'
+import { isOwnedToolName } from './lib/tools-service.mjs'
 
 let sequence = 0
 const loader = publicToolName('load_sdk')
@@ -62,7 +63,7 @@ async function code(ctx, agent, body) {
 }
 async function visible(ctx, agent) {
   const captured = await prepareStep(ctx, agent)
-  try { return toolDefinitions(ctx.get('tools'), agent, captured.toolSet).map(tool => tool.name).filter(name => name.startsWith('ops_')).sort() }
+  try { return toolDefinitions(ctx.get('tools'), agent, captured.toolSet).map(tool => tool.name).filter(isOwnedToolName).sort() }
   finally { captured.dispose() }
 }
 async function direct(ctx, agent, name, args) {
@@ -80,7 +81,7 @@ await test('resident directory is at most one pointer; the loader schema owns na
   assert.equal(renderSdkDirectory([], new Set()), '')
   assert.equal(renderSdkDirectory(['grep'], new Set([publicToolName('grep')])), '')
   const value = renderSdkDirectory(['grep', 'batch'], new Set())
-  assert.match(value, /tools\.ops_load_sdk/)
+  assert.match(value, /tools\.load_sdk/)
   assert.equal(value.split('\n').length, 1)
   assert.doesNotMatch(value, /- grep:|- batch:|discover_tools|select:/)
 })
@@ -89,7 +90,7 @@ await test('loader names replace the directory; Node dispatch preserves next-ste
   try {
     const a = await mint(), b = await mint(), native = await mint('native')
     assert.deepEqual(configured(ctx, a), ['grep', 'stat', 'result'])
-    assert.match(await text(ctx, a), /tools\.ops_load_sdk/)
+    assert.match(await text(ctx, a), /tools\.load_sdk/)
     assert.equal(await text(ctx, native), '')
     assert.equal(await callable(ctx, a, 'stat'), true)
     assert.equal(await callable(ctx, a, 'result'), false)
@@ -108,7 +109,7 @@ await test('loader names replace the directory; Node dispatch preserves next-ste
     assert.doesNotMatch(await text(ctx, a), /For on-demand APIs/)
     assert.match(await text(ctx, b), /For on-demand APIs/)
     const sdk = (await assemblyFor(ctx, a)).sections.find(row => row.name === 'tools:sdk').text
-    assert.match(sdk, /ops_result/); assert.match(sdk, /ttlMs/); assert.match(sdk, /maxBytes/)
+    assert.match(sdk, /result/); assert.match(sdk, /ttlMs/); assert.match(sdk, /maxBytes/)
   } finally { await shutdown(ctx) }
 }))
 for (const resident of [true, false]) for (const allowedTools of [[], ['stat'], ['read_files']]) {
@@ -137,7 +138,7 @@ await test('current authority narrows configured names; unavailable policy does 
     // refusal, not a pool refusal — and it never points back at the loader.
     const forbidden = (await load(ctx, agent, ['write_file'])).error
     assert.equal(forbidden.code, 'POLICY_DENIED')
-    assert.ok(!forbidden.message.includes('ops_load_sdk'), 'a permission refusal never points at the loader')
+    assert.ok(!forbidden.message.includes('load_sdk'), 'a permission refusal never points at the loader')
     assert.equal((await load(ctx, agent, ['batch'])).error.code, 'POLICY_DENIED')
     assert.equal((await load(ctx, agent, ['grep', 'result'])).status, 'completed')
     state.available = false
@@ -204,12 +205,12 @@ await test('typed directory publishes only discovery and tool info, then mounts 
   const { ctx, mint } = await setup(root, {}, { typedDiscovery: true, allows: () => true, dynamic: true })
   try {
     const owner = await mint(), sibling = await mint()
-    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
-    const receipt = await code(ctx, owner, `const matches = await tools.ops_discover_tool({query:'inspect file'});
-      const searchMatches = await tools.ops_discover_tool({query:'workspace search'});
-      const info = await tools.ops_tool_info({id:'stat'});
-      const selected = await tools.ops_discover_tool({query:'id:stat'});
-      return {matches, searchMatches, info, selected, mounted: Object.hasOwn(tools, 'ops_stat')};`)
+    assert.deepEqual(await visible(ctx, owner), ['discover_tool', 'tool_info'])
+    const receipt = await code(ctx, owner, `const matches = await tools.discover_tool({query:'inspect file'});
+      const searchMatches = await tools.discover_tool({query:'workspace search'});
+      const info = await tools.tool_info({id:'stat'});
+      const selected = await tools.discover_tool({query:'id:stat'});
+      return {matches, searchMatches, info, selected, mounted: Object.hasOwn(tools, 'stat')};`)
     assert.ok(receipt.matches.data.matches.some(item => item.id === 'stat'))
     assert.ok(receipt.searchMatches.data.matches.some(item => item.id === 'search'))
     assert.equal(receipt.info.status, 'completed', JSON.stringify(receipt.info))
@@ -219,11 +220,11 @@ await test('typed directory publishes only discovery and tool info, then mounts 
     // C7: the unreachable 'not_found' status and the constant 'available' flag are gone.
     assert.equal('available' in receipt.info.data, false)
     assert.equal(receipt.selected.status, 'completed', JSON.stringify(receipt.selected))
-    assert.equal(receipt.selected.data?.tool, 'ops_stat', JSON.stringify(receipt.selected))
+    assert.equal(receipt.selected.data?.tool, 'stat', JSON.stringify(receipt.selected))
     assert.equal(receipt.mounted, false, 'selection never binds in the current frozen SDK')
-    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
+    assert.deepEqual(await visible(ctx, owner), ['discover_tool', 'tool_info'])
     await step(ctx, owner)
-    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_stat', 'ops_tool_info'])
+    assert.deepEqual(await visible(ctx, owner), ['discover_tool', 'stat', 'tool_info'])
     // C8: the answer must be the mounted executor's own description, not the one-line
     // catalog summary; a length check stayed green when the source reverted.
     const executorDescription = toolLookup(ctx.get('tools'), publicToolName('stat'), owner)?.description
@@ -232,9 +233,9 @@ await test('typed directory publishes only discovery and tool info, then mounts 
     const catalogEntry = loadToolIndex().entries.find(item => item.id === 'stat')
     assert.ok(catalogEntry, 'the bundled catalog still lists stat')
     assert.notEqual(receipt.info.data?.description, catalogEntry.description)
-    assert.deepEqual(await visible(ctx, sibling), ['ops_discover_tool', 'ops_tool_info'])
+    assert.deepEqual(await visible(ctx, sibling), ['discover_tool', 'tool_info'])
     sibling.session.mode = 'read-only'
-    const blocked = await direct(ctx, sibling, 'ops_discover_tool', { query: 'id:write' })
+    const blocked = await direct(ctx, sibling, 'discover_tool', { query: 'id:write' })
     assert.equal(blocked.status, 'rejected')
     assert.equal(blocked.error.code, 'POLICY_DENIED')
   } finally { await shutdown(ctx) }
@@ -260,8 +261,8 @@ await test('a validated user catalog entry is listed once, without paying for a 
     // ... while the bundled entries must still render (no empty-directory regression).
     assert.match(guidance, /### Available tools/u)
     assert.match(guidance, /- inspect: /u)
-    const receipt = await code(ctx, owner, `const found = await tools.ops_discover_tool({query:'zz-inject-probe'});
-      const picked = await tools.ops_discover_tool({query:'id:zz-probe'});
+    const receipt = await code(ctx, owner, `const found = await tools.discover_tool({query:'zz-inject-probe'});
+      const picked = await tools.discover_tool({query:'id:zz-probe'});
       return {found, picked};`)
     // A1: the same entry stays reachable through the two documented read paths.
     assert.ok(receipt.found.data.matches.some(item => item.id === 'zz-probe'), JSON.stringify(receipt.found))
@@ -299,11 +300,11 @@ await test('a corrupt user catalog degrades to the bundled directory instead of 
   const { ctx, mint } = await setup(root, { toolIndexFile: 'catalogs/broken.json' }, { typedDiscovery: true, allows: () => true, dynamic: true })
   try {
     const owner = await mint()
-    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
+    assert.deepEqual(await visible(ctx, owner), ['discover_tool', 'tool_info'])
     const guidance = await text(ctx, owner)
     assert.match(guidance, /### Available tools/u)
     assert.match(guidance, /- inspect: /u)
-    const receipt = await code(ctx, owner, `return await tools.ops_discover_tool({query:'inspect file'});`)
+    const receipt = await code(ctx, owner, `return await tools.discover_tool({query:'inspect file'});`)
     assert.ok(receipt.data.matches.some(item => item.id === 'inspect'))
   } finally { await shutdown(ctx) }
 }))
@@ -316,10 +317,10 @@ await test('typed discovery degrades to the ordinary tier when the row withholds
   try {
     const owner = await mint()
     const surface = await visible(ctx, owner)
-    assert.equal(surface.includes('ops_discover_tool'), false, JSON.stringify(surface))
-    assert.equal(surface.includes('ops_tool_info'), false)
+    assert.equal(surface.includes('discover_tool'), false, JSON.stringify(surface))
+    assert.equal(surface.includes('tool_info'), false)
     // The ordinary tier, not a shell of one: exactly the resident API this row publishes.
-    assert.deepEqual(surface, ['ops_inspect_local_file'])
+    assert.deepEqual(surface, ['inspect_local_file'])
     assert.doesNotMatch(await text(ctx, owner), /### Available tools/u)
     // No lock either: an unselected profile tool stays visible instead of vanishing
     // with no directory line to select it by.
@@ -338,12 +339,12 @@ await test('a host catalog entry is described but stays behind the lock until se
   try {
     const owner = await mint()
     const profile = () => toolDefinitions(ctx.get('tools'), owner).map(definition => definition.name)
-    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
+    assert.deepEqual(await visible(ctx, owner), ['discover_tool', 'tool_info'])
     // Described, not published: the directory line is how the model learns it exists,
     // and paying for its schema before the model asks is the cost the lock removes.
     assert.match(await text(ctx, owner), /- webctl: Web fetch and search — Fetch and search web pages/u)
     assert.equal(profile().includes('webctl_tools'), false, JSON.stringify(profile()))
-    const receipt = await code(ctx, owner, `return await tools.ops_discover_tool({query:'id:webctl'});`)
+    const receipt = await code(ctx, owner, `return await tools.discover_tool({query:'id:webctl'});`)
     assert.equal(receipt.status, 'completed', JSON.stringify(receipt))
     // A host target is already the host's own tool name; a prefixed one names a tool
     // that does not exist and that `tools.` cannot reach.
@@ -366,7 +367,7 @@ await test('a tool registered after the lock installs never reaches the surface'
   const { ctx, mint, hostTools } = await setup(root, {}, { typedDiscovery: true, allows: () => true, dynamic: true }, ['webctl_tools'])
   try {
     const owner = await mint()
-    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
+    assert.deepEqual(await visible(ctx, owner), ['discover_tool', 'tool_info'])
     const names = () => toolDefinitions(ctx.get('tools'), owner).map(definition => definition.name)
     assert.equal(names().includes('webctl_tools'), false)
     hostTools.register({ name: 'late_tools', description: 'registered mid-session',
@@ -386,14 +387,14 @@ await test('a catalog entry for a tool that unregistered is refused, not mounted
     { typedDiscovery: true, allows: () => true, dynamic: true }, ['webctl_tools'])
   try {
     const owner = await mint()
-    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
+    assert.deepEqual(await visible(ctx, owner), ['discover_tool', 'tool_info'])
     removeProfile()
-    const receipt = await code(ctx, owner, `return await tools.ops_discover_tool({query:'id:webctl'});`)
+    const receipt = await code(ctx, owner, `return await tools.discover_tool({query:'id:webctl'});`)
     // The scope knew the name at attach, but the tool is gone: listing it would promise
     // a schema the next step cannot publish.
     assert.notEqual(receipt.status, 'completed', JSON.stringify(receipt))
     assert.equal(receipt.error?.code, 'POLICY_DENIED', JSON.stringify(receipt))
-    const listed = await code(ctx, owner, `return await tools.ops_discover_tool({query:'web fetch'});`)
+    const listed = await code(ctx, owner, `return await tools.discover_tool({query:'web fetch'});`)
     assert.equal(listed.data.matches.length, 0, JSON.stringify(listed.data.matches))
   } finally { await shutdown(ctx) }
 }))
@@ -411,8 +412,8 @@ await test('two catalog ids may name one host target without fighting over the l
     const owner = await mint()
     const names = () => toolDefinitions(ctx.get('tools'), owner).map(definition => definition.name)
     assert.equal(names().includes('webctl_tools'), false)
-    await code(ctx, owner, `return await tools.ops_discover_tool({query:'id:web-fetch'});`)
-    await code(ctx, owner, `return await tools.ops_discover_tool({query:'id:web-search'});`)
+    await code(ctx, owner, `return await tools.discover_tool({query:'id:web-fetch'});`)
+    await code(ctx, owner, `return await tools.discover_tool({query:'id:web-search'});`)
     await step(ctx, owner)
     // The keep list is derived from the committed selections rather than accumulated
     // per entry, so two ids naming one target reveal it once and no single withdrawal

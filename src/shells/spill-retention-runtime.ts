@@ -125,19 +125,48 @@ export function createSpillRetentionRuntime(config: SpillRetentionConfig, option
   }
 }
 
-let mounted: { refs: number; runtime: SpillRuntime } | undefined
+/** The process-wide runtime and the configuration the first mounter gave it. */
+interface MountedSpill {
+  refs: number
+  runtime: SpillRuntime
+  config: SpillRetentionConfig
+  report: (message: string) => void
+}
+
+let mounted: MountedSpill | undefined
+
+/** One line naming every retention setting the later mounter asked for differently. */
+const retentionDrift = (active: SpillRetentionConfig, requested: SpillRetentionConfig): string[] => {
+  const drift: string[] = []
+  if (active.retentionDays !== requested.retentionDays) drift.push(`retentionDays ${active.retentionDays} -> ${requested.retentionDays}`)
+  if (active.totalBudgetMiB !== requested.totalBudgetMiB) drift.push(`totalBudgetMiB ${active.totalBudgetMiB} -> ${requested.totalBudgetMiB}`)
+  if (active.sweepEnabled !== requested.sweepEnabled) drift.push(`sweepEnabled ${active.sweepEnabled} -> ${requested.sweepEnabled}`)
+  return drift
+}
 
 /**
  * Mount the process-wide runtime for one component row. Several rows (the four
  * presets mount the same assembly) share one timer through a refcount.
  * Automatic passes are off when the operator disabled them or chose report-only.
+ *
+ * The runtime is process-wide, so only the first mounter's configuration can be
+ * in effect. A later mounter that asks for something else is told so explicitly
+ * instead of being silently ignored; the first configuration keeps running
+ * because replacing it mid-flight would mix two presets' retention policies.
  * @param config - the resolved retention configuration.
  * @param options - seams and schedule overrides.
  * @returns the disposer; the last disposer stops the shared runtime.
  */
 export function mountSpillRetention(config: SpillRetentionConfig, options: SpillRuntimeOptions = {}): () => void {
   if (!config.sweepEnabled || config.retentionDays <= 0) return () => {}
-  if (mounted === undefined) mounted = { refs: 0, runtime: createSpillRetentionRuntime(config, options) }
+  const report = options.report ?? ((_message: string) => {})
+  if (mounted === undefined) mounted = { refs: 0, runtime: createSpillRetentionRuntime(config, options), config: { ...config }, report }
+  else {
+    const drift = retentionDrift(mounted.config, config)
+    // One line per conflicting mount, naming every differing setting and who wins.
+    if (drift.length > 0) (options.report ?? mounted.report)(
+      `dsh-ops: spill retention already runs with another preset's configuration (${drift.join(', ')}); the first mounted configuration stays in effect`)
+  }
   mounted.refs++
   let released = false
   return () => {

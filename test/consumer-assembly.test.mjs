@@ -5,7 +5,7 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
-import { integration, registerNativeCapability } from 'dsh-ops/integration'
+import { integration, registerNativeCapability } from '@wenaixi/dsh-ops-pure/integration'
 import * as Bundle from '../lib/index.js'
 import { resolveMergedConfig, hostConfig } from '../lib/settings/merged.js'
 import { effectiveMode } from '../lib/settings/merged.js'
@@ -13,8 +13,14 @@ import { NativeFileTools } from '../lib/projections/native/runtime.js'
 import { definition as ptcDefinition } from '../lib/projections/ptc/contract.js'
 import { InvocationLifetime, InvocationNotStarted } from '../lib/lifecycle/invocations.js'
 import { searchCapabilities } from '../lib/discovery/candidates.js'
+import { mountConsumer } from '../lib/consumer/mount.js'
+import { resolveConfig } from '../lib/config.js'
 import { bootHost, shutdown, scopedToolNames } from './lib/host.mjs'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
+import { BASH_TOOL, publicToolName } from '../lib/policy.js'
+import { requireWorker } from './lib/boundary.mjs'
+
+requireWorker('consumer-assembly')
 const capability = (execute = async () => ({ ok: true })) => ({ search: 'lookup external catalogue', authorize: () => true,
   definition: { name: 'acme_lookup', description: 'Look up external catalogue.', parameters: { type: 'object', properties: {} },
     output: { schema: { type: 'object' }, render: () => [] }, execute } })
@@ -56,8 +62,8 @@ await test('single-row custom consumers publish exact residents without discover
       acme: { residentNames: ['stat'], discovery: false, shell: false, promptPolicy: false },
     } })
     const own = await mint('acme'), other = await mint('unselected')
-    await waitFor(() => names(own).includes('ops_stat'))
-    assert.deepEqual(names(own).filter(name => name.startsWith('ops_')).sort(), ['ops_stat', 'ops_status'])
+    await waitFor(() => names(own).includes(publicToolName('stat')))
+    assert.deepEqual(names(own).sort(), [publicToolName('stat'), publicToolName('status')].sort())
     assert.deepEqual(names(other), [])
   } finally { await shutdown(ctx) }
 }))
@@ -70,9 +76,9 @@ for (const integrationFirst of [true, false]) await test(`explicit built-in iden
     if (!integrationFirst) await explicit()
     const agent = await mint()
     await ctx.get('systemPrompt').assemble({ scope: agent, agent })
-    await waitFor(() => names(agent).includes('ops_stat'))
-    assert.equal(names(agent).includes('ops_discover_tools'), false)
-    assert.equal(names(agent).includes('ops_read_files'), false)
+    await waitFor(() => names(agent).includes(publicToolName('stat')))
+    assert.equal(names(agent).includes(publicToolName('discover_tools')), false)
+    assert.equal(names(agent).includes(publicToolName('read_files')), false)
   } finally { await shutdown(ctx) }
 }))
 for (const retire of ['consumer', 'agent', 'preset', 'authority', 'presentation']) await test(`external in-flight calls cancel with ${retire} retirement`, () => withTempDir('consumer-cancel', async cwd => {
@@ -107,10 +113,10 @@ await test('mixed discovery reads late policy services instead of capturing an a
   try {
     await ctx.plugin(integration({ preset: 'acme', profile: 'discovery', allowedTools: ['stat'], alwaysLoaded: ['stat'], externalTools: ['acme_lookup'] }))
     const agent = await mint('acme')
-    assert.equal(names(agent).includes('ops_stat'), false)
+    assert.equal(names(agent).includes(publicToolName('stat')), false)
     await ctx.plugin(Subprocess)
     ctx.provide('sandboxPolicy', { resolve: ({ session }) => ({ mode: 'read-only', workspaceRoot: cwd, sessionId: session.id }) })
-    await waitFor(() => names(agent).includes('ops_stat'))
+    await waitFor(() => names(agent).includes(publicToolName('stat')))
   } finally { await shutdown(ctx) }
 }))
 await test('mixed candidates share a score and only then apply maximum', () => {
@@ -175,8 +181,8 @@ await test('discovered built-in worker cancels when its preset consumer is withd
   try {
     await ctx.plugin(integration({ preset: 'acme', profile: 'discovery', allowedTools: ['stat'], alwaysLoaded: ['stat'] }))
     const agent = await mint('acme')
-    await waitFor(() => ctx.get('tools').get('ops_stat', agent))
-    const running = executeCall(ctx, { name: 'ops_stat', arguments: { path: '.' }, agent, signal: new AbortController().signal })
+    await waitFor(() => ctx.get('tools').get(publicToolName('stat'), agent))
+    const running = executeCall(ctx, { name: publicToolName('stat'), arguments: { path: '.' }, agent, signal: new AbortController().signal })
     await Promise.race([running.then(result => { if (!workerSignal) throw new Error(JSON.stringify(result)) }), waitFor(() => Boolean(workerSignal))])
     agent.session.header.agentPreset = 'other'
     await ctx.serial('session/event', agent.session, { type: 'agent-preset/selected' })
@@ -193,10 +199,10 @@ await test('bundle Bash gates a real shell-only replacement consumer without los
         presets: { acme: { profile: 'shell', replaceOfficial: true } } })
       const agent = await mint('acme')
       await ctx.get('systemPrompt').assemble({ scope: agent, agent })
-      await waitFor(() => names(agent).includes('ops_status'))
-      if (bash) await waitFor(() => names(agent).includes('ops_bash'))
-      assert.equal(names(agent).includes('ops_bash'), bash)
-      assert.equal(names(agent).includes('ops_read_files'), false)
+      await waitFor(() => names(agent).includes(publicToolName('status')))
+      if (bash) await waitFor(() => names(agent).includes(BASH_TOOL))
+      assert.equal(names(agent).includes(BASH_TOOL), bash)
+      assert.equal(names(agent).includes(publicToolName('read_files')), false)
     } finally { await shutdown(ctx) }
   }
 }))
@@ -205,18 +211,36 @@ await test('an existing agent switches to an explicit override and restores the 
   try {
     await ctx.plugin(Bundle, {})
     const agent = await mint()
-    await waitFor(() => names(agent).includes('ops_inspect_local_file'))
-    const previous = ctx.get('tools').get('ops_inspect_local_file', agent)
+    await waitFor(() => names(agent).includes(publicToolName('inspect_local_file')))
+    const previous = ctx.get('tools').get(publicToolName('inspect_local_file'), agent)
     const row = await ctx.plugin(integration({ preset: 'standard', residentNames: ['stat'], discovery: false }))
     await ctx.get('systemPrompt').assemble({ scope: agent, agent })
-    await waitFor(() => names(agent).includes('ops_stat') && !names(agent).includes('ops_inspect_local_file'))
+    await waitFor(() => names(agent).includes(publicToolName('stat')) && !names(agent).includes(publicToolName('inspect_local_file')))
     assert.equal((await previous.execute({ path: '.' }, { agent })).status, 'rejected')
-    const custom = ctx.get('tools').get('ops_stat', agent)
+    const custom = ctx.get('tools').get(publicToolName('stat'), agent)
     await row.dispose()
     await ctx.get('systemPrompt').assemble({ scope: agent, agent })
-    await waitFor(async () => { const step = await prepareStep(ctx, agent); try { const visible = step.assembly.tools.map(t => t.name); return visible.includes('ops_inspect_local_file') && !visible.includes('ops_stat') } finally { step.dispose() } })
+    await waitFor(async () => { const step = await prepareStep(ctx, agent); try { const visible = step.assembly.tools.map(t => t.name); return visible.includes(publicToolName('inspect_local_file')) && !visible.includes(publicToolName('stat')) } finally { step.dispose() } })
     assert.equal((await custom.execute({ path: '.' }, { agent })).status, 'rejected')
-    assert.notEqual(ctx.get('tools').get('ops_inspect_local_file', agent), previous)
+    assert.notEqual(ctx.get('tools').get(publicToolName('inspect_local_file'), agent), previous)
   } finally { await shutdown(ctx) }
 }))
+await test('spill retention mounts for every row on every platform, not only inside the Windows shell slot', () => {
+  const effects = []
+  const ctx = { logger: { warn() {} },
+    effect(factory, label) { effects.push({ label, dispose: factory() }) } }
+  // A row with no shell and no file surface: nothing else in mountConsumer runs, so
+  // the retention effect is the only observable registration.
+  const plan = { id: 'retention-fixture', gate: { allows: () => true }, core: resolveConfig({}),
+    files: false, shell: false, presentation: 'native', residentTools: false, discovery: false,
+    native: { alwaysLoaded: [] }, external: { allowed: [], alwaysLoaded: [], disabled: [] },
+    replaceOfficial: false, section: null, replacementTargets: new Map() }
+  const descriptor = Object.getOwnPropertyDescriptor(process, 'platform')
+  // POSIX semantics: the shell slot is Windows-only, retention must not be.
+  Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+  try { mountConsumer(ctx, plan) } finally { Object.defineProperty(process, 'platform', descriptor) }
+  try {
+    assert.deepEqual(effects.map(effect => effect.label), ['dsh-ops: spill retention'])
+  } finally { for (const effect of effects) effect.dispose() }
+})
 report('consumer-assembly')

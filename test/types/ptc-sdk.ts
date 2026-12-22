@@ -1,8 +1,8 @@
-import type { OpsSdk, Outcome, StorageReference } from 'dsh-ops/ptc-sdk'
+import type { OpsSdk, Outcome, StorageReference } from '@wenaixi/dsh-ops-pure/ptc-sdk'
 
 declare const tools: OpsSdk
 async function read() {
-  const result = await tools.ops_read_files({ files: [{ path: 'a.ts', offset: 1, limit: 20 }] })
+  const result = await tools.read_files({ files: [{ path: 'a.ts', offset: 1, limit: 20 }] })
   // @ts-expect-error A result must be narrowed before accessing failure details.
   void result.error
   if (result.status === 'completed') {
@@ -22,26 +22,26 @@ async function read() {
   return { code: result.error.code, retry }
 }
 async function metadata() {
-  const result = await tools.ops_stat({ path: 'a.ts' })
+  const result = await tools.stat({ path: 'a.ts' })
   if (result.status === 'completed') {
     const modified: number | null | undefined = result.data.modifiedMs
     return modified
   }
 }
-void tools.ops_inspect_local_file({ path: 'a.ts', view: 'hex' })
+void tools.inspect_local_file({ path: 'a.ts', view: 'hex' })
 // @ts-expect-error Tool arguments preserve the original enum contract.
-void tools.ops_inspect_local_file({ path: 'a.ts', view: 'pdf' })
+void tools.inspect_local_file({ path: 'a.ts', view: 'pdf' })
 // @ts-expect-error Multi-read requires a list of file ranges.
-void tools.ops_read_files({ path: 'a.ts' })
+void tools.read_files({ path: 'a.ts' })
 // @ts-expect-error Editing requires the observed revision.
-void tools.ops_edit_file({ path: 'a.ts', edits: [{ oldText: 'a', newText: 'b' }] })
+void tools.edit_file({ path: 'a.ts', edits: [{ oldText: 'a', newText: 'b' }] })
 // @ts-expect-error Tool names are a finite catalogue, not an open arbitrary dictionary.
-void tools.ops_unknown_tool({})
+void tools.unknown_tool({})
 const completed: Outcome<StorageReference | undefined> = { status: 'completed', data: undefined }
 void [read, metadata, completed]
 
 async function loader() {
-  const selected = await tools.ops_load_sdk({ tools: ['read_files', 'grep'] })
+  const selected = await tools.load_sdk({ tools: ['read_files', 'grep'] })
   if (selected.status !== 'completed') return 'error' in selected ? selected.error.code : 'partial'
   const names: string[] = selected.data.tools
   const next: true = selected.data.nextTurn
@@ -54,7 +54,7 @@ async function loader() {
 void loader
 
 async function tables() {
-  const result = await tools.ops_read_table({ path: 'rows.csv', header: false, encoding: 'utf-16le' })
+  const result = await tools.read_table({ path: 'rows.csv', header: false, encoding: 'utf-16le' })
   if (result.status === 'completed' || result.status === 'partial') {
     const cells: string[] | undefined = result.data.items?.[0]?.cells
     const rows: number | undefined = result.data.source?.rowsObserved
@@ -65,11 +65,11 @@ async function tables() {
   return result.data?.items?.[0]?.cells
 }
 // @ts-expect-error Encoding is a finite strict-decoding contract.
-void tools.ops_read_table({ path: 'rows.csv', encoding: 'latin1' })
+void tools.read_table({ path: 'rows.csv', encoding: 'latin1' })
 void tables
 
 async function paragraphs() {
-  const value = await tools.ops_read_docx({ path: 'body.docx', offset: 1, limit: 10 })
+  const value = await tools.read_docx({ path: 'body.docx', offset: 1, limit: 10 })
   if (value.status === 'completed' || value.status === 'partial') {
     const text: string | undefined = value.data.items?.[0]?.text
     const kind: 'paragraph' | undefined = value.data.items?.[0]?.type
@@ -81,11 +81,11 @@ async function paragraphs() {
   return value.data?.items?.[0]?.text
 }
 // @ts-expect-error DOCX decoding comes from the package, not a caller-supplied encoding.
-void tools.ops_read_docx({ path: 'body.docx', encoding: 'utf-8' })
+void tools.read_docx({ path: 'body.docx', encoding: 'utf-8' })
 void paragraphs
 
 async function pdfPages() {
-  const value = await tools.ops_read_pdf({ path: 'text.pdf', offset: 1, limit: 10 })
+  const value = await tools.read_pdf({ path: 'text.pdf', offset: 1, limit: 10 })
   if (value.status === 'completed' || value.status === 'partial') {
     const runs: string[] | undefined = value.data.items?.[0]?.runs
     const page: number | undefined = value.data.items?.[0]?.page
@@ -97,24 +97,24 @@ async function pdfPages() {
   return value.data?.items?.[0]?.text
 }
 // @ts-expect-error PDF encoding derives from supported fonts, not caller selection.
-void tools.ops_read_pdf({ path: 'text.pdf', encoding: 'utf-8' })
+void tools.read_pdf({ path: 'text.pdf', encoding: 'utf-8' })
 void pdfPages
 
 async function readThenEdit() {
-  const read = await tools.ops_inspect_local_file({ path: 'a.ts' })
+  const read = await tools.inspect_local_file({ path: 'a.ts' })
   if (read.status !== 'completed' || !read.data.revision) return read
   const row = read.data.items?.[0]
   if (!row?.text || row.truncatedInLine) return read
-  return tools.ops_edit_file({ path: 'a.ts', expectedRevision: read.data.revision,
+  return tools.edit_file({ path: 'a.ts', expectedRevision: read.data.revision,
     edits: [{ oldText: row.text, newText: row.text.replace('old', 'new') }] })
 }
-void tools.ops_write_file({ path: 'new.ts', content: '', expectedRevision: 'absent' })
+void tools.write_file({ path: 'new.ts', content: '', expectedRevision: 'absent' })
 // @ts-expect-error Creation still requires the explicit absent literal or a revision.
-void tools.ops_write_file({ path: 'new.ts', content: '' })
+void tools.write_file({ path: 'new.ts', content: '' })
 // @ts-expect-error Null is not create-only permission.
-void tools.ops_write_file({ path: 'new.ts', content: '', expectedRevision: null })
+void tools.write_file({ path: 'new.ts', content: '', expectedRevision: null })
 async function replacementReceipts() {
-  const value = await tools.ops_replace({ pattern: 'old', replacement: 'new' })
+  const value = await tools.replace({ pattern: 'old', replacement: 'new' })
   const row = value.data?.items?.[0]
   const before: string | undefined = row?.revision
   const after: string | undefined = row?.revisionAfter
@@ -128,7 +128,7 @@ async function replacementReceipts() {
 void [readThenEdit, replacementReceipts]
 
 async function searchRows() {
-  const glob = await tools.ops_glob({ pattern: ['*'], kind: 'all', outputMode: 'paths' })
+  const glob = await tools.glob({ pattern: ['*'], kind: 'all', outputMode: 'paths' })
   const entry = glob.data?.items?.[0]
   if (typeof entry === 'string') {
     // @ts-expect-error paths mode yields strings, not objects with a path property.
@@ -138,7 +138,7 @@ async function searchRows() {
     const modified: number | null = entry.modified
     void [path, modified]
   }
-  const grep = await tools.ops_grep({ pattern: 'needle', outputMode: 'count' })
+  const grep = await tools.grep({ pattern: 'needle', outputMode: 'count' })
   const row = grep.data?.items?.[0]
   if (row && 'count' in row) {
     const count: number = row.count

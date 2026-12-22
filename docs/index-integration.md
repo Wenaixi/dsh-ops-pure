@@ -15,7 +15,7 @@ and what still falls back.
   `~/.dsh`); preparation happens once per worker call at most and never exposes the path to the
   model.
 - **An envelope hint.** The prepared path travels to the worker as `cache_dir` in the request
-  envelope. It is host metadata, not a tool argument: no `ops_glob`/`ops_grep` argument can set or
+  envelope. It is host metadata, not a tool argument: no `glob`/`grep` argument can set or
   override it, and the worker only treats it as a hint.
 - **Per-request source selection.** With `cache_dir` present, `ops-search` constructs the platform
   source for the build target and asks the revalidating traversal (`Scan::walk_indexed`) for an

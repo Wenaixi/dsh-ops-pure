@@ -11,7 +11,9 @@
  */
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { getTools, toolDefinitions, toolExecutable, toolLookup, toolNameView } from '../lib/adapter/dsh/tools-compat.js'
+import { buildToolStepSnapshot, getTools, registerConditional, toolConditionalDefinitions, toolDefinitions, toolExecutable, toolLookup, toolNameView } from '../lib/adapter/dsh/tools-compat.js'
+import { surfaceNames, surfaceOf, visibleNames } from '../lib/publication/surface.js'
+import { bootHost, shutdown } from './lib/host.mjs'
 import { diagnose } from '../lib/integration/diagnostics.js'
 import { assert, test, report } from './lib/harness.mjs'
 
@@ -113,6 +115,43 @@ await test('a published name view without restrictable names is missing, never a
   assert.deepEqual(toolNameView({ view: () => ({ knownNames: known }) }), { known },
     'a view that publishes only knownNames is read whole, with no fabricated restrictable set')
   assert.deepEqual(toolNameView({ view: () => ({ restrictableNames: known }) }), { restrictable: known })
+})
+
+await test('conditional visibility is gated while registered-but-unadmitted remains queryable', async () => {
+  const { ctx } = await bootHost()
+  try {
+    const tools = ctx.get('tools')
+    const scope = { id: 'f02-agent' }
+    const probe = tool('a02_probe')
+    let flag = true
+    const undo = registerConditional(tools, probe, { whenSync: () => flag })
+    const listed = () => toolDefinitions(tools, scope).map(definition => definition.name)
+    assert.ok(listed().includes(probe.name), 'an admitted conditional tool is listed')
+    assert.equal(toolLookup(tools, probe.name, scope), probe, 'an admitted conditional tool is lookup-visible')
+    assert.equal(toolExecutable(tools, probe.name, scope), probe, 'an admitted conditional tool is executable')
+    assert.ok(visibleNames(tools, scope).includes(probe.name), 'an admitted conditional tool is visible')
+    assert.ok(surfaceNames(surfaceOf(tools, scope)).includes(probe.name), 'an admitted conditional tool is on the surface')
+    const preStep = buildToolStepSnapshot(tools, scope)
+    assert.ok(preStep?.declarations?.some(definition => definition.name === probe.name), 'the admitted snapshot declares the tool')
+    flag = false
+    assert.equal(tools.registrations.getAll(scope).some(definition => definition.name === probe.name), false, 'the host registration view excludes the gated tool')
+    assert.equal(listed().includes(probe.name), false, 'an unadmitted conditional tool is not listed')
+    assert.equal(toolLookup(tools, probe.name, scope), undefined, 'an unadmitted conditional tool is not lookup-visible')
+    assert.equal(toolExecutable(tools, probe.name, scope), undefined, 'an unadmitted conditional tool is not executable')
+    assert.equal(visibleNames(tools, scope).includes(probe.name), false, 'an unadmitted conditional tool is not visible')
+    assert.equal(surfaceNames(surfaceOf(tools, scope)).includes(probe.name), false, 'an unadmitted conditional tool is not on the surface')
+    const freshStep = buildToolStepSnapshot(tools, scope)
+    assert.equal(freshStep?.declarations?.some(definition => definition.name === probe.name), false, 'a fresh snapshot excludes the gated tool')
+    assert.equal(toolDefinitions(tools, scope, freshStep).some(definition => definition.name === probe.name), false, 'a fresh step excludes the gated tool')
+    assert.equal(toolDefinitions(tools, scope, preStep).some(definition => definition.name === probe.name), true, 'a captured step keeps its own declaration')
+    assert.equal(toolExecutable(tools, probe.name, scope, preStep), probe, 'a captured step keeps the executable definition')
+    assert.equal(toolConditionalDefinitions(tools, scope).includes(probe), true, 'the registered-but-unadmitted state stays queryable')
+    undo()
+    assert.equal(toolConditionalDefinitions(tools, scope).includes(probe), false, 'undo clears the registered third state')
+    assert.equal(listed().includes(probe.name), false, 'undo removes the conditional definition')
+    assert.equal(toolLookup(tools, probe.name, scope), undefined, 'undo removes lookup visibility')
+    assert.equal(toolDefinitions(tools, scope, preStep).some(definition => definition.name === probe.name), false, 'a withdrawn registration leaves the old snapshot projection')
+  } finally { await shutdown(ctx) }
 })
 
 report('tools-contract-compat')

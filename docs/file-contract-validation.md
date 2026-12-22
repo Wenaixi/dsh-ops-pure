@@ -51,7 +51,7 @@ rate improvements. Native output fixture reductions are in [Native output](nativ
   compared through real argument schemas, not empty membership fixtures.
 - Hiding hands those names' workflow to the OPS replacements, whose reviewed
   differences are documented per tool in the [component reference](component-reference.md):
-  `ops_glob`/`ops_grep` never traverse symlinks, reparse points, hidden files
+  `glob`/`grep` never traverse symlinks, reparse points, hidden files
   or `.git`, their coverage is paged with explicit completion/truncation
   fields, and `write`/`edit` stay official precisely because the OPS CAS
   `expectedRevision` publication contract differs from the host write/edit.

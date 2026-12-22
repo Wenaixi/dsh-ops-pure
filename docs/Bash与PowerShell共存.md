@@ -2,7 +2,7 @@
 
 English: [Bash and PowerShell coexistence](shell-coexistence.md).
 
-`ops_bash` 是独立的 Bash 命令工具。Windows 上由本地 MSYS Bash 执行，不是 Linux、WSL 或 PowerShell；不会改写宿主 OS。内置预设默认仅在 Bash 替代工具可调用时隐藏宿主 PowerShell。
+`bash` 是独立的 Bash 命令工具。Windows 上由本地 MSYS Bash 执行，不是 Linux、WSL 或 PowerShell；不会改写宿主 OS。内置预设默认仅在 Bash 替代工具可调用时隐藏宿主 PowerShell。
 
 ## 默认值与显式选择
 

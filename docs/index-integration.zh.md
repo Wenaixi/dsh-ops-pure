@@ -12,7 +12,7 @@
   `cache_dir`。`DSH_HOME` 即插件原本使用的 home（默认 `~/.dsh`）；每次 worker 调用最多准备一次，
   且从不把该路径暴露给模型。
 - **envelope 提示字段**：准备好的路径以 `cache_dir` 进入请求 envelope。它是宿主元数据，不是工具
-  参数：任何 `ops_glob`/`ops_grep` 参数都不能设置或覆盖它，worker 只把它当作提示。
+  参数：任何 `glob`/`grep` 参数都不能设置或覆盖它，worker 只把它当作提示。
 - **按请求选择数据源**：存在 `cache_dir` 时，`ops-search` 按构建目标构造平台 source，并交给复验
   遍历（`Scan::walk_indexed`）回答。只有 `glob` 请求走这条路径（G3 边界）；`grep` 读取文件内容，
   在它自己的集成切片之前继续使用 live walk。平台 crate 是 target 门控依赖：Linux 构建链接

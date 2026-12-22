@@ -7,7 +7,11 @@ import { patchMsys, proxyDefinition } from '../lib/bash-pe.js'
 import { confinedBash, quarantineGeneration, renameWithRetry, restrictedCompatibility, RENAME_RETRY_DELAYS_MS } from '../lib/bash-ipc.js'
 import { markManaged } from '../lib/bash-ipc-lifecycle.js'
 import { copyFixtureModules, NIUBASH_MODULES } from './lib/niubash-distribution-fixture.mjs'
-import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { assert, test, report, skipCheck, withTempDir, bashOrSkip } from './lib/harness.mjs'
+// The MSYS checks below need the pinned Bash payload. Without it the suite cannot
+// answer on Windows; skipping (instead of failing every check) keeps a missing
+// environment distinct from a regression, and DSH_OPS_REQUIRE_RUNTIME=1 still fails.
+if (process.platform === 'win32') bashOrSkip('bash-ipc')
 await test('PE patch rejects non-PE input without writing anything', () => {
   assert.throws(()=>patchMsys(Buffer.from('not a DLL')),/Expected PE/)
 })
@@ -40,7 +44,10 @@ await test('proxy definitions never intercept file, token, or impersonation APIs
   assert.match(nt,/NtSetInformationToken=NTDLL.NtSetInformationToken/)
 })
 await test('private runtime accepts only matching original MSYS, and never edits the original', async () => {
-  if(process.platform!=='win32')return
+  if(process.platform!=='win32') {
+    skipCheck('private runtime accepts only matching original MSYS, and never edits the original', 'the Windows restricted MSYS fixture is unavailable on this platform', ['win32'])
+    return
+  }
   const source=path.resolve(path.dirname(pinnedBashExecutable({file:process.env.DSH_OPS_TEST_BASH})),'..')
   const original=fs.readFileSync(path.join(source,'usr/bin/msys-2.0.dll'))
   const hash=b=>createHash('sha256').update(b).digest('hex')
@@ -55,7 +62,7 @@ await test('private runtime accepts only matching original MSYS, and never edits
     let message=''
     try { confinedBash(bash,{source:'config'}) } catch(error) { message=error.message }
     // The diagnostic is actionable, not "rebuild the proxies" (#42).
-    assert.match(message,/^EXECUTOR_UNAVAILABLE: ops_bash cannot run the configured bashPath /)
+    assert.match(message,/^EXECUTOR_UNAVAILABLE: bash cannot run the configured bashPath /)
     assert.ok(message.includes(bash),message)
     assert.match(message,/is not the pinned build/)
     assert.match(message,/works only in danger-full-access/)
@@ -72,7 +79,10 @@ await test('private runtime accepts only matching original MSYS, and never edits
   assert.equal(hash(fs.readFileSync(path.join(source,'usr/bin/msys-2.0.dll'))),hash(original))
 })
 await test('restricted compatibility accepts the pinned payload and explains a missing MSYS layout', async () => {
-  if(process.platform!=='win32')return
+  if(process.platform!=='win32') {
+    skipCheck('restricted compatibility accepts the pinned payload and explains a missing MSYS layout', 'the Windows restricted MSYS fixture is unavailable on this platform', ['win32'])
+    return
+  }
   const receipt=path.resolve('runtime/win32-x64/bash-ipc/provenance.json')
   if(fs.existsSync(receipt)) {
     const pinned=restrictedCompatibility(pinnedBashExecutable({file:process.env.DSH_OPS_TEST_BASH}))
@@ -86,7 +96,10 @@ await test('restricted compatibility accepts the pinned payload and explains a m
   })
 })
 await test('a tampered leased generation is refused without moving active paths; an idle fixture recovers', async () => {
-  if(process.platform!=='win32')return
+  if(process.platform!=='win32') {
+    skipCheck('a tampered leased generation is refused without moving active paths; an idle fixture recovers', 'the Windows restricted MSYS fixture is unavailable on this platform', ['win32'])
+    return
+  }
   const source=path.resolve(path.dirname(pinnedBashExecutable({file:process.env.DSH_OPS_TEST_BASH})),'..')
   const bash=path.join(source,'usr/bin/bash.exe')
   await withTempDir('bash-ipc-tamper',async home=>{

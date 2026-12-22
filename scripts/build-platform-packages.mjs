@@ -12,7 +12,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { assembleNiubash } from './lib/build/niubash.mjs'
 import { describePackages, stepAssemble } from './lib/build/assemble.js'
 import { stepCheck } from './lib/build/check.js'
@@ -51,13 +51,15 @@ async function stepVerifyUpstream(context) {
  * @param {string[]} argv - `process.argv.slice(2)`.
  * @returns {object} the parsed options.
  */
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const commands = new Set(['all', 'assemble', 'pack', 'publish-dir', 'check', 'fetch', 'verify-upstream'])
   const options = {
     command: 'all',
     platform: 'win32',
     arch: 'x64',
-    dist: path.resolve(REPO_ROOT, '..', 'dist'),
+    // The checkout's own dist/ is the default: a path beside the repository wrote
+    // outside it (one level up in a worktree) while .gitignore names the in-tree one.
+    dist: path.resolve(REPO_ROOT, 'dist'),
     proxy: undefined,
     noProxy: false,
     force: false,
@@ -178,7 +180,10 @@ async function main() {
   log('done', `artifacts in ${options.dist}`)
 }
 
-await main().catch((error) => {
-  console.error(`\nbuild-platform-packages: ${String(error?.message ?? error)}`)
-  process.exitCode = 1
-})
+// Importing this module (a unit test of parseArgs, for one) must not run the pipeline.
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  await main().catch((error) => {
+    console.error(`\nbuild-platform-packages: ${String(error?.message ?? error)}`)
+    process.exitCode = 1
+  })
+}

@@ -6,17 +6,11 @@
   <strong>English</strong> | <a href="README.md">中文</a>
 </p>
 
-<div align="center" style="text-align: center;">
-  <a href="https://trendshift.io/repositories/296103" title="Trendshift · JavaScript daily list">
-    <img src="https://trendshift.io/api/badge/trendshift/repositories/296103/daily?language=JavaScript" alt="Trendshift · JavaScript daily list" width="250" height="55" style="vertical-align: middle;">
-  </a>
-</div>
-
 <p align="center">
   <a href="https://www.npmjs.com/package/@wenaixi/dsh-ops-pure"><img alt="npm" src="https://img.shields.io/npm/v/@wenaixi%2Fdsh-ops-pure?style=flat-square&color=6c5ce7"></a>
   <a href="https://www.npmjs.com/package/@wenaixi/dsh-ops-pure"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@wenaixi%2Fdsh-ops-pure?style=flat-square&color=4b6fff"></a>
+  <a href="https://www.npmjs.com/package/dsh-ops-pure"><img alt="npm (bare dsh-ops-pure)" src="https://img.shields.io/npm/v/dsh-ops-pure?style=flat-square&color=6c5ce7"></a>
   <a href="https://github.com/Wenaixi/dsh-ops-pure/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Wenaixi/dsh-ops-pure?style=flat-square&color=eab308"></a>
-  <a href="https://upstar.dev/r/Wenaixi/dsh-ops-pure"><img alt="Upstar: #2 in JavaScript" src="https://upstar.dev/badge/Wenaixi/dsh-ops-pure.svg"></a>
 </p>
 
 # dsh-ops-pure
@@ -29,9 +23,9 @@ Supported: Windows x64, Linux x64, and macOS 13+ on Apple Silicon or Intel
 (`darwin-arm64`, `darwin-x64`). See [macOS](docs/macos.md).
 
 > [!IMPORTANT]
-> This branch is the **0.5.0 candidate**, not a published release: configuration now uses one
-> single row. Commands using `@latest` below select the published package; build and pack this
-> checkout to evaluate the candidate. See the [changelog](docs/CHANGELOG.md).
+> This is the **pure release line**, versioned from `0.1.0` (published): it carries the
+> upstream dsh-ops 0.5.x capabilities, and configuration uses one single row. Commands using
+> `@latest` below select the published package. See the [changelog](docs/CHANGELOG.md).
 
 - The single row enables the five built-in preset consumers: Standard and Cordis publish resident
   Native file tools, PTC publishes typed APIs, and Minimal has no resident file baseline. OPS PTC is
@@ -68,14 +62,14 @@ OPS publishes its own scoped tools and optional routing guidance; it does not re
 tool registry. Permissions and cancellation are checked per call. Windows restricted Bash retains
 its documented partial enforcement and runtime-compatibility limits.
 
-Historical token-saving claims are not evidence that this candidate meets its release gates.
+Historical token-saving claims are not evidence that this release line meets its release gates.
 The name “ops” means general operations, not an operations/SRE product.
 
 ## Install, update and uninstall
 
 ### Official plugin marketplace
 
-In the target DSH application's plugin marketplace, enter the npm package name **`@wenaixi/dsh-ops-pure`**, choose a custom registry and enter `https://mirrors.huaweicloud.com/repository/npm/`, install, then enable it. Installing through npmmirror is currently not recommended — it has bugs.
+In the target DSH application's plugin marketplace, enter the npm package name **`@wenaixi/dsh-ops-pure`**, choose a custom registry and enter `https://mirrors.huaweicloud.com/repository/npm/`, install, then enable it. Installing through npmmirror is currently not recommended — it has bugs. The bare name **`dsh-ops-pure`** is the same plugin under its other npm name (see below), so either name works in the marketplace.
 
 Of course, if you are sure you can reach the official npm registry, pick the official registry; if you are not sure, follow the steps above.
 
@@ -92,6 +86,8 @@ npx --yes @wenaixi/dsh-ops-pure@latest install --profile tui
 ```
 
 An explicit target profile is required. `tui` maps to the **dsh-TUI product's `dsh-tui` profile**, not the old `tui` directory. Initialize the target application first. This entry point delegates installation to the official DSH CLI rather than implementing a separate profile lock and rollback logic.
+
+> **Two package names, one plugin.** `dsh-ops-pure` and `@wenaixi/dsh-ops-pure` are the same source and content (identical code, tools and component ids). Install either one, **never both**: they register the same plugin row. Replacing `@wenaixi/dsh-ops-pure` with `dsh-ops-pure` above (for example `npx --yes dsh-ops-pure@latest install --profile web`) is exactly equivalent.
 
 Desktop must use the CLI bundled with the desktop application; the default auto-detected path is `%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd`. For another installation location, add `--dsh-cli "<installation>\resources\runtime\cli\bin\dsh.cmd"`. Web/TUI require an available DSH CLI, which can also be specified explicitly.
 
@@ -126,7 +122,7 @@ npx --yes @wenaixi/dsh-ops-pure@latest status --profile desktop
 npx --yes @wenaixi/dsh-ops-pure@latest uninstall --profile desktop
 ```
 
-Replace `desktop` with `web` or `tui` as needed. You can also uninstall from the marketplace, or run the official `dsh plugin --profile ... remove @wenaixi/dsh-ops-pure`. Profile uninstall removes plugin dependency references, including the optional Windows Bash payload. Remove separately provisioned Bash with `@wenaixi/dsh-ops-pure bash-runtime remove --yes`; this does not delete the system shell, copies in other profiles, or the package manager's shared cache.
+Replace `desktop` with `web` or `tui` as needed. You can also uninstall from the marketplace, or run the official `dsh plugin --profile ... remove @wenaixi/dsh-ops-pure`. Profile uninstall removes the plugin dependency references. Remove separately provisioned Bash with `@wenaixi/dsh-ops-pure bash-runtime remove --yes`; this does not delete the system shell, copies in other profiles, or the package manager's shared cache.
 
 Old files explicitly provisioned by earlier versions under `<DSH_HOME>/dsh-ops/` (provisioned shells, and the FastCtx runtime earlier versions could provision) need separate cleanup: `npx --yes @wenaixi/dsh-ops-pure@latest uninstall --yes`. The `~/.fastctx/` state left by the removed background component is not deleted by default; add `--purge-fastctx` when needed.
 
@@ -148,7 +144,7 @@ Enable `tui.enabled` on the single row in dsh-TUI and restart to add the OPS sid
 
 ## Windows Bash diagnostics
 
-Windows Bash diagnostics: `dsh-ops ladder` reports image and ancestor integrity
+Windows Bash diagnostics: `dsh-ops-pure ladder` reports image and ancestor integrity
 labels separately from static MSYS hash compatibility. A Low-labelled executable
 can start a Low child even in full access, preventing writes to existing
 Medium/unlabeled files. Unreadable labels remain unknown. See
@@ -156,13 +152,13 @@ Medium/unlabeled files. Unreadable labels remain unknown. See
 
 ## License
 
-The current dsh-ops source is distributed under the **MIT License**; see [LICENSE](LICENSE). Versions before 0.3.2 bundled Apache-2.0-licensed FastCtx source; that source was removed together with the background component, and no FastCtx code or binary is part of the current distribution. FastCtx's license text and upstream notice are retained in `licenses/fastctx/`, and its historical attribution is preserved in [NOTICE](NOTICE).
+The current `@wenaixi/dsh-ops-pure` source (also published as the bare `dsh-ops-pure`) is distributed under the **MIT License**; see [LICENSE](LICENSE). Upstream dsh-ops versions before 0.3.2 bundled Apache-2.0-licensed FastCtx source; this pure release line has not included FastCtx since 0.1.0. That source was removed together with the background component, and no FastCtx code or binary is part of the current distribution. FastCtx's license text and upstream notice are retained in `licenses/fastctx/`, and its historical attribution is preserved in [NOTICE](NOTICE).
 
-The separate Windows Bash payload package (the npm optional dependency `@dsh-ops/bash-win32-x64`) is distributed under its upstream components' licenses: Git for Windows includes GPL-2.0 and other licensed components, whose original licenses, notices and provenance records are kept with the payload. PowerShell stays host-managed and is distributed under Microsoft's MIT and third-party component licenses. The plugin's MIT license does not replace those licenses. See [PROVENANCE.md](docs/PROVENANCE.md).
+The legacy Windows Bash platform package (`@dsh-ops/bash-win32-x64`, assembled only by the git-bash build) is distributed under its upstream components' licenses: Git for Windows includes GPL-2.0 and other licensed components, whose original licenses, notices and provenance records are kept with the payload. PowerShell stays host-managed and is distributed under Microsoft's MIT and third-party component licenses. The plugin's MIT license does not replace those licenses. See [PROVENANCE.md](docs/PROVENANCE.md).
 
 ## Acknowledgements
 
-Versions before 0.3.2 bundled and distributed [yc-duan](https://github.com/yc-duan)'s Codex plugin FastCtx and used its source code to provide the Rust tool surface. FastCtx's source was removed with the background component; the current `native/` Rust core is original MIT-licensed dsh-ops code. FastCtx's license text and the notice that must be reproduced remain in `licenses/fastctx/` and [NOTICE](NOTICE) as attribution for those earlier versions:
+Upstream dsh-ops versions before 0.3.2 bundled and distributed [yc-duan](https://github.com/yc-duan)'s Codex plugin FastCtx and used its source code to provide the Rust tool surface; this pure release line has not included FastCtx since 0.1.0. FastCtx's source was removed with the background component; the current `native/` Rust core is original MIT-licensed dsh-ops code. FastCtx's license text and the notice that must be reproduced remain in `licenses/fastctx/` and [NOTICE](NOTICE) as attribution for those earlier versions:
 
 > This product includes FastCtx
 > (https://github.com/yc-duan/fastctx), Copyright (c) 2026 yc-duan,

@@ -39,11 +39,11 @@ async function fixture(root, run) {
     agent.ctx = createScope(ctx, agent).ctx
     await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, 'ptc') } })
     agents.push(agent); await ctx.serial('agent/created', { agent })
-    await waitFor(async () => { const step = await prepareStep(ctx, agent); try { return Boolean(executableOf(ctx.get('tools'), 'ops_load_sdk', agent, step.toolSet)) } finally { step.dispose() } })
+    await waitFor(async () => { const step = await prepareStep(ctx, agent); try { return Boolean(executableOf(ctx.get('tools'), 'load_sdk', agent, step.toolSet)) } finally { step.dispose() } })
     const step = await prepareStep(ctx, agent)
     try {
       const sdk = step.assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
-      for (const name of ['ops_inspect_local_file','ops_read_files','ops_edit_file','ops_replace']) {
+      for (const name of ['inspect_local_file','read_files','edit_file','replace']) {
         assert.ok(executableOf(ctx.get('tools'), name, agent, step.toolSet), name + ' must be admitted')
         assert.ok(sdk.includes(name), name)
       }
@@ -63,11 +63,11 @@ await test('one real run_code passes the observed line and revision into CAS whi
     fs.writeFileSync(path.join(root, 'note.txt'), before)
     await fixture(root, async call => {
       const result = await call(`
-        const read = await tools.ops_inspect_local_file({path:'note.txt'});
+        const read = await tools.inspect_local_file({path:'note.txt'});
         if (read.status !== 'completed') return {read};
         const row = read.data.items.find(item => item.line === 2);
         if (!row || row.truncatedInLine || !read.data.revision) return {read};
-        const edit = await tools.ops_edit_file({path:'note.txt',expectedRevision:read.data.revision,
+        const edit = await tools.edit_file({path:'note.txt',expectedRevision:read.data.revision,
           edits:[{oldText:row.text,newText:row.text.replace('old','new')}]});
         return {read,edit};`)
       assert.equal(result.read.status, 'completed')
@@ -86,10 +86,10 @@ await test('an external change inside the same run_code rejects the old read rev
     fs.writeFileSync(path.join(root, 'note.txt'), 'original\n')
     await fixture(root, async call => {
       const result = await call(`
-        const read = await tools.ops_inspect_local_file({path:'note.txt'});
+        const read = await tools.inspect_local_file({path:'note.txt'});
         if (read.status !== 'completed') return {read};
         await tools.fixture_external_write({});
-        const edit = await tools.ops_edit_file({path:'note.txt',expectedRevision:read.data.revision,
+        const edit = await tools.edit_file({path:'note.txt',expectedRevision:read.data.revision,
           edits:[{oldText:read.data.items[0].text,newText:'replacement'}]});
         return {read,edit};`)
       assert.equal(result.edit.status, 'conflict', JSON.stringify(result))
@@ -106,8 +106,8 @@ await test('multi-file partial reads and failed siblings preserve facts without 
     fs.writeFileSync(path.join(root, 'other.txt'), 'other\n')
     await fixture(root, async call => {
       const result = await call(`
-        const page = await tools.ops_read_files({files:[{path:'note.txt',limit:1},{path:'other.txt'}]});
-        const failed = await tools.ops_read_files({files:[{path:'other.txt'},{path:'missing.txt'}]});
+        const page = await tools.read_files({files:[{path:'note.txt',limit:1},{path:'other.txt'}]});
+        const failed = await tools.read_files({files:[{path:'other.txt'},{path:'missing.txt'}]});
         return {page,failed};`)
       assert.equal(result.page.status, 'partial', JSON.stringify(result.page))
       assert.equal(result.page.data.items[0].complete, false)
@@ -128,7 +128,7 @@ if (process.platform === 'win32') await test('replace keeps already-applied file
     fs.writeFileSync(first, 'old\n'); fs.writeFileSync(second, 'old\n'); fs.chmodSync(second, 0o444)
     try {
       await fixture(root, async call => {
-        const result = await call(`return await tools.ops_replace({path:'.',glob:['*.txt'],pattern:'old',replacement:'new'});`)
+        const result = await call(`return await tools.replace({path:'.',glob:['*.txt'],pattern:'old',replacement:'new'});`)
         assert.equal(result.status, 'error', JSON.stringify(result))
         assert.equal(result.error.effectState, 'applied')
         assert.equal(result.error.retry, 'never')
@@ -153,15 +153,15 @@ await test('two files read in one run_code edit each with its own revision and b
     await fixture(root, async call => {
       const result = await call(`
         const name = item => String(item.path).split(/[\\\\/]/).pop();
-        const read = await tools.ops_read_files({files:[{path:'a.txt'},{path:'b.txt'}]});
+        const read = await tools.read_files({files:[{path:'a.txt'},{path:'b.txt'}]});
         if (read.status !== 'completed' || read.data.status !== 'completed') return {read};
         // Attribute by path, not by array position: each receipt carries its own absolute path.
         const byName = Object.fromEntries(read.data.items.map(item => [name(item), item]));
         const a = byName['a.txt'], b = byName['b.txt'];
         if (!a || !b || !a.revision || !b.revision) return {read,names:Object.keys(byName)};
-        const editA = await tools.ops_edit_file({path:'a.txt',expectedRevision:a.revision,
+        const editA = await tools.edit_file({path:'a.txt',expectedRevision:a.revision,
           edits:[{oldText:'alpha',newText:'ALPHA'}]});
-        const editB = await tools.ops_edit_file({path:'b.txt',expectedRevision:b.revision,
+        const editB = await tools.edit_file({path:'b.txt',expectedRevision:b.revision,
           edits:[{oldText:'bravo',newText:'BRAVO'}]});
         return {read,aRevision:a.revision,bRevision:b.revision,
           aComplete:a.complete,bComplete:b.complete,aPath:name(a),bPath:name(b),editA,editB};`)

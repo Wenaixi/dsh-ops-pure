@@ -3,10 +3,10 @@
 English | [中文](外部工具提供者.md)
 
 An advanced plugin may opt into OPS discovery without changing OPS source. Mount
-`dsh-ops/integration` for the target preset and register its own scoped Native capability:
+`@wenaixi/dsh-ops-pure/integration` for the target preset and register its own scoped Native capability:
 
 ```js
-import { registerNativeCapability } from 'dsh-ops/integration'
+import { registerNativeCapability } from '@wenaixi/dsh-ops-pure/integration'
 export async function apply(ctx) {
   await registerNativeCapability(ctx, {
     search: 'catalogue lookup acme records',
@@ -22,7 +22,7 @@ export async function apply(ctx) {
 }
 ```
 
-Names, schemas, renderers and execution remain provider-owned. Names beginning with `ops_` and
+Names, schemas, renderers and execution remain provider-owned. OPS's own public names and
 `run_code` are reserved. A duplicate name in one scope is rejected. Registration captures a fresh
 provider token; unloading aborts active calls and invalidates pending/selected capabilities. A
 reinstalled same-name provider does not inherit prior authorization or selection.

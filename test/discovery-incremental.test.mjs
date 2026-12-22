@@ -4,9 +4,10 @@ import path from 'node:path'
 import { fixture } from './lib/discovery-admission.mjs'
 import { selectExecutor } from './lib/executor.mjs'
 import { executableOf, isRegistryHost } from './lib/tools-service.mjs'
-import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { assert, test, report, withTempDir, workerOrSkip } from './lib/harness.mjs'
 import { shutdown } from './lib/host.mjs'
-const DISCOVER = 'ops_discover_tools'
+workerOrSkip('discovery-incremental')
+const DISCOVER = 'discover_tools'
 await test('creation and disposal do not assemble unrelated agents', () => withTempDir('incremental', async root => {
   const { ctx, mint, probes, names } = await fixture(root)
   const registry = isRegistryHost(ctx.get('tools'))
@@ -31,17 +32,17 @@ await test('selection commits only at step end without changing definition ident
   try {
     fs.writeFileSync(path.join(root, 'note'), 'sample')
     const owner = await mint(), other = await mint()
-    const definition = ctx.tools.get('ops_stat', owner)
+    const definition = ctx.tools.get('stat', owner)
     const held = await capture(owner)
     try {
-      const selected = await call(owner, DISCOVER, { query: 'select:ops_stat' }, held.toolSet)
-      assert.deepEqual(selected.value.activated, ['ops_stat'])
-      assert.equal((await names(owner)).includes('ops_stat'), false)
+      const selected = await call(owner, DISCOVER, { query: 'select:stat' }, held.toolSet)
+      assert.deepEqual(selected.value.activated, ['stat'])
+      assert.equal((await names(owner)).includes('stat'), false)
       await commit(owner)
-      assert.equal(ctx.tools.get('ops_stat', owner).name, definition.name, 'selection preserves the canonical capability')
-      assert.equal(executableOf(ctx.tools, 'ops_stat', owner, held.toolSet), undefined, 'held step cannot expand')
-      assert.equal((await names(other)).includes('ops_stat'), false)
-      const result = await call(owner, 'ops_stat', { path: 'note' })
+      assert.equal(ctx.tools.get('stat', owner).name, definition.name, 'selection preserves the canonical capability')
+      assert.equal(executableOf(ctx.tools, 'stat', owner, held.toolSet), undefined, 'held step cannot expand')
+      assert.equal((await names(other)).includes('stat'), false)
+      const result = await call(owner, 'stat', { path: 'note' })
       assert.equal(result.isError, false); assert.equal(result.value.data.bytes, 6)
     } finally { held.dispose() }
   } finally { await shutdown(ctx) }
@@ -72,10 +73,10 @@ await test('live cwd and policy refresh on resolve, and revoked held authority c
     const held = await capture(owner)
     try {
       owner.session.header = { ...owner.session.header, cwd: changed }; owner.session.mode = 'read-only'
-      assert.equal((await names(owner)).includes('ops_write_file'), false)
-      assert.equal((await names(other)).includes('ops_write_file'), true)
-      assert.equal((await call(owner, 'ops_stat', { path: 'sample' })).value.data.bytes, 9)
-      const denied = await call(owner, 'ops_write_file', { path: 'new', content: 'denied', expectedRevision: 'absent' }, held.toolSet)
+      assert.equal((await names(owner)).includes('write_file'), false)
+      assert.equal((await names(other)).includes('write_file'), true)
+      assert.equal((await call(owner, 'stat', { path: 'sample' })).value.data.bytes, 9)
+      const denied = await call(owner, 'write_file', { path: 'new', content: 'denied', expectedRevision: 'absent' }, held.toolSet)
       assert.equal(denied.value.status, 'rejected', JSON.stringify(denied))
       assert.equal(fs.existsSync(path.join(changed, 'new')), false)
     } finally { held.dispose() }

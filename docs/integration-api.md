@@ -2,18 +2,18 @@
 
 English | [中文](集成接口.md)
 
-This document describes the opt-in preset integration exported as `dsh-ops/integration`.
+This document describes the opt-in preset integration exported as `@wenaixi/dsh-ops-pure/integration`.
 Installing OPS or importing the module publishes nothing. The preset owner must mount one
 integration inside its own composition, or provide an explicit preset id.
 
 ## Minimal Native integration
 
 ```js
-import { integration } from 'dsh-ops/integration'
+import { integration } from '@wenaixi/dsh-ops-pure/integration'
 export default integration({ preset: 'acme-chat' })
 ```
 
-The default publishes the resident Native file surface and an `ops_discover_tools` entry for
+The default publishes the resident Native file surface and an `discover_tools` entry for
 that exact preset. It does not replace official tools or publish Bash. Sibling preset compositions
 remain unchanged; the parent-child boundary below still applies.
 Selection activates only reviewed OPS capabilities and takes effect on the next model step.
@@ -42,7 +42,7 @@ PowerShell hiding are independent choices. `residentNames` selects exact Native 
 of `residentNames`. `enabled: false` records an explicit disabled binding, withdraws capabilities
 and prevents the built-in default for the same id from taking over; diagnostics remain available.
 `alwaysLoaded` must be a subset of `allowedTools`; unknown keys and unavailable capabilities fail
-synchronously. The `shell` choice publishes `ops_bash` only where the host and authorization
+synchronously. The `shell` choice publishes `bash` only where the host and authorization
 permit it. Bash is resident, not a discovery choice.
 
 ## Complete option defaults and precedence
@@ -78,7 +78,7 @@ No configuration changes the host's own presentation or permission policy.
 
 ## Diagnostics and compatibility
 
-The integration adds `ops_status` for current scoped diagnostics; see [diagnostics](diagnostics.md).
+The integration adds `status` for current scoped diagnostics; see [diagnostics](diagnostics.md).
 Diagnostics derive their expected PTC first-round names from the same disclosure plan the
 publication uses, so an API that is selectable but not yet loaded (`result` on the
 on-demand tier, any unselected pool member) is never a publication gap; only genuinely

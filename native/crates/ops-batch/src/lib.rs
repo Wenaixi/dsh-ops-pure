@@ -77,13 +77,14 @@ pub fn run(root: &Dir, store: &Store, request: &Request) -> Result<Value> {
                     }
                     touched.push(path.clone());
                 }
-                if let Some(dest) = &operation.to
-                    && paths::exists(root, dest)?
-                {
-                    return Err(Failure::new(
-                        "REVISION_CONFLICT",
-                        "Destination already exists; no overwrites",
-                    ));
+                if let Some(dest) = &operation.to {
+                    paths::authorize_destination(request, dest)?;
+                    if paths::exists(root, dest)? {
+                        return Err(Failure::new(
+                            "REVISION_CONFLICT",
+                            "Destination already exists; no overwrites",
+                        ));
+                    }
                 }
                 operations.push(operation);
             }
@@ -154,6 +155,9 @@ pub fn run(root: &Dir, store: &Store, request: &Request) -> Result<Value> {
             for item in &job.items {
                 if item.state == State::Pending {
                     paths::authorize_tree(root, &item.operation.path, request)?;
+                    if let Some(dest) = &item.operation.to {
+                        paths::authorize_destination(request, dest)?;
+                    }
                 }
             }
             execute(root, store, &mut job, request)?;
@@ -249,6 +253,9 @@ fn execute(root: &Dir, store: &Store, job: &mut Job, request: &Request) -> Resul
                 }
             }
             paths::authorize_tree(root, &op.path, request)?;
+            if let Some(dest) = &op.to {
+                paths::authorize_destination(request, dest)?;
+            }
             if paths::snapshot(root, &op.path, op.op)?.revision != item.revision {
                 return Err(Failure::new(
                     "REVISION_CONFLICT",
@@ -292,7 +299,7 @@ fn execute(root: &Dir, store: &Store, job: &mut Job, request: &Request) -> Resul
                         .to
                         .as_ref()
                         .ok_or_else(|| Failure::new("INVALID_ARGUMENT", "Missing destination"))?;
-                    paths::copy(root, &op.path, to)?;
+                    paths::copy(root, &op.path, to, request)?;
                     if paths::snapshot(root, to, Kind::Copy)?.revision != job.items[index].revision
                     {
                         return Err(Failure::unknown("Copy verification failed"));
@@ -345,4 +352,168 @@ pub fn summary(job: &Job) -> Value {
         "logicalBytes": job.items.iter().map(|i| i.logical_bytes).sum::<u64>(), "byteSemantics": "logical_path_bytes_not_physical_reclaimed_space",
         "detailsRef": job.id, "complete": false, "omitted": job.items.len(),
         "nextAction": if unknown > 0 { "Resume verifies unknown items only; inspect unresolved manifest entries before manual repair." } else { "Use ops_result page with detailsRef for complete per-item data." } })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cap_std::ambient_authority;
+    use serde_json::json;
+    use std::path::Path;
+
+    fn fixture(body: impl FnOnce(&Path, &Dir, &Store)) {
+        let root = std::fs::canonicalize(std::env::temp_dir())
+            .expect("temporary root")
+            .join(format!("dsh-ops-batch-auth-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).expect("create fixture root");
+        {
+            let dir = Dir::open_ambient_dir(&root, ambient_authority()).expect("open fixture root");
+            let store = Store::open(&dir, false).expect("open audit store");
+            body(&root, &dir, &store);
+        }
+        std::fs::remove_dir_all(&root).expect("remove fixture root");
+    }
+
+    fn request(root: &Path, args: Value, deny_names: bool, deny_roots: Vec<String>) -> Request {
+        serde_json::from_value(json!({
+            "root": root.to_string_lossy(),
+            "root_identity": "fixture-root",
+            "scope": "batch-auth",
+            "tool": "batch",
+            "deny_credential_names": deny_names,
+            "deny_roots": deny_roots,
+            "args": args
+        }))
+        .expect("batch request")
+    }
+
+    fn operation(op: &str, path: &str, to: &str) -> Value {
+        json!({ "op": op, "path": path, "to": to })
+    }
+
+    #[test]
+    fn sensitive_copy_and_move_destinations_are_rejected_before_creation() {
+        fixture(|root, dir, store| {
+            std::fs::write(root.join("plain.txt"), b"plain").unwrap();
+            std::fs::create_dir(root.join(".ssh")).unwrap();
+            let denied = [
+                ".ssh/authorized_keys",
+                ".env",
+                "service-account-prod.json",
+                "credentials.toml",
+            ];
+            for action in ["plan", "run"] {
+                for op in ["copy", "move"] {
+                    for dest in denied {
+                        let req = request(
+                            root,
+                            json!({ "action": action, "operations": [operation(op, "plain.txt", dest)] }),
+                            true,
+                            vec![root.join(".ssh").to_string_lossy().into_owned()],
+                        );
+                        let error = run(dir, store, &req).expect_err("credential destination must fail");
+                        assert_eq!(
+                            error.code, "CREDENTIAL_DENIED",
+                            "{action} {op} {dest}: {}",
+                            error.message
+                        );
+                        assert!(
+                            !root.join(dest).exists(),
+                            "{action} {op} {dest} must not create a file"
+                        );
+                    }
+                }
+            }
+            let safe = request(
+                root,
+                json!({ "action": "run", "operations": [operation("copy", "plain.txt", "safe.txt")] }),
+                true,
+                vec![root.join(".ssh").to_string_lossy().into_owned()],
+            );
+            let copied = run(dir, store, &safe).expect("ordinary copy succeeds");
+            assert_eq!(copied["status"], "completed", "{copied}");
+            assert_eq!(std::fs::read(root.join("safe.txt")).unwrap(), b"plain");
+            let moved = request(
+                root,
+                json!({ "action": "run", "operations": [operation("move", "safe.txt", "moved.txt")] }),
+                true,
+                vec![root.join(".ssh").to_string_lossy().into_owned()],
+            );
+            let moved_result = run(dir, store, &moved).expect("ordinary move succeeds");
+            assert_eq!(moved_result["status"], "completed", "{moved_result}");
+            assert!(!root.join("safe.txt").exists());
+            assert_eq!(std::fs::read(root.join("moved.txt")).unwrap(), b"plain");
+        });
+    }
+
+    #[test]
+    fn directory_copy_authorizes_every_destination_child() {
+        fixture(|root, dir, store| {
+            std::fs::create_dir_all(root.join("source").join(".ssh")).unwrap();
+            std::fs::write(root.join("source").join(".ssh").join("config"), b"fixture").unwrap();
+            let req = request(
+                root,
+                json!({ "action": "plan", "operations": [operation("copy", "source", "out")] }),
+                true,
+                vec![root.join("out").join(".ssh").to_string_lossy().into_owned()],
+            );
+            let error = paths::copy(dir, "source", "out", &req).expect_err("child destination must be fenced");
+            assert_eq!(error.code, "CREDENTIAL_DENIED", "{}", error.message);
+            assert!(!root.join("out").join(".ssh").exists(), "credential child must not be created");
+
+            let allowed = request(
+                root,
+                json!({ "action": "run", "operations": [operation("copy", "source", "plain-out")] }),
+                true,
+                vec![root.join(".ssh").to_string_lossy().into_owned()],
+            );
+            let copied = run(dir, store, &allowed).expect("ordinary directory copy succeeds");
+            assert_eq!(copied["status"], "completed", "{copied}");
+            assert_eq!(
+                std::fs::read(root.join("plain-out").join(".ssh").join("config")).unwrap(),
+                b"fixture"
+            );
+        });
+    }
+
+    #[test]
+    fn resume_and_operations_ref_authorize_destinations() {
+        fixture(|root, dir, store| {
+            std::fs::write(root.join("plain.txt"), b"plain").unwrap();
+            let plan = request(
+                root,
+                json!({ "action": "plan", "operations": [operation("copy", "plain.txt", ".env")] }),
+                false,
+                Vec::new(),
+            );
+            let planned = run(dir, store, &plan).expect("plan without credential fence");
+            let id = planned["id"].as_str().expect("job id").to_owned();
+            let resume = request(root, json!({ "action": "resume", "id": id }), true, Vec::new());
+            let error = run(dir, store, &resume).expect_err("resume must authorize destination");
+            assert_eq!(error.code, "CREDENTIAL_DENIED", "{}", error.message);
+            assert!(!root.join(".env").exists());
+
+            let result_request: Request = serde_json::from_value(json!({
+                "root": root.to_string_lossy(),
+                "root_identity": "fixture-root",
+                "scope": "batch-auth",
+                "tool": "result",
+                "deny_credential_names": false,
+                "deny_roots": [],
+                "args": { "action": "put", "items": [operation("copy", "plain.txt", ".env")] }
+            }))
+            .expect("result request");
+            let stored = results::run(store, &result_request).expect("store operations reference");
+            let quoted = stored["id"].as_str().expect("reference id").to_owned();
+            let via_ref = request(
+                root,
+                json!({ "action": "plan", "operations_ref": quoted }),
+                true,
+                Vec::new(),
+            );
+            let error = run(dir, store, &via_ref).expect_err("operationsRef must authorize destination");
+            assert_eq!(error.code, "CREDENTIAL_DENIED", "{}", error.message);
+            assert!(!root.join(".env").exists());
+        });
+    }
 }

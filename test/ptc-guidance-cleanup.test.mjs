@@ -11,7 +11,7 @@ import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep, executeCall } from './lib/executor.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
-import { definitionsOf } from './lib/tools-service.mjs'
+import { definitionsOf, isOwnedToolName } from './lib/tools-service.mjs'
 process.env.DSH_OPS_LEGACY_ROWS = '1'
 requireWorker('ptc-guidance-cleanup')
 
@@ -75,7 +75,7 @@ const waitHidden = async (ctx, owner, names) => {
 }
 const waitPublish = async (ctx, owner, hidden = []) => {
   const deadline = Date.now() + 5000
-  while (!definitionsOf(ctx.get('tools'), owner).some(tool => tool.name.startsWith('ops_'))) {
+  while (!definitionsOf(ctx.get('tools'), owner).some(tool => isOwnedToolName(tool.name))) {
     if (Date.now() > deadline) throw new Error('timed out waiting for PTC publication')
     await new Promise(resolve => setTimeout(resolve, 50))
   }
@@ -122,7 +122,7 @@ await test('a kept grep keeps its guidance while the hidden read gains an execut
   assert.equal(c.section('tool:read'), undefined, 'tool:read must not reach a scope that hides read')
   // The host grep text cross-references read; its verbatim survival would keep the dead pointer.
   assert.equal(c.section('tool:grep'), undefined, 'the grep cross-reference to the hidden read must not survive verbatim')
-  const alternative = c.texts.find(text => /ops_inspect_local_file/.test(text) && /\bread\b/.test(text))
+  const alternative = c.texts.find(text => /inspect_local_file/.test(text) && /\bread\b/.test(text))
   assert.ok(alternative, 'the hidden read keeps an executable alternative in the assembly')
   // Same step, program bindings: the kept official stays callable, the hidden one is unbound.
   const step = await prepareStep(ctx, owner)

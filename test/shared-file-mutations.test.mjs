@@ -67,7 +67,7 @@ await test('Native and real run_code preserve mutation effects, CAS and read-onl
         assert.equal((await call('write_file', { path: copy, content: 'unsafe', expectedRevision: revision })).error.code, 'POLICY_DENIED')
       } else {
         const denied = await executeCall(ctx, { agent, toolSet: step.toolSet, name: 'run_code', callId: 'readonly',
-          arguments: { description: 'Read-only refusal', code: `return await tools.ops_write_file({path:${JSON.stringify(copy)},content:'unsafe',expectedRevision:${JSON.stringify(revision)}});` } })
+          arguments: { description: 'Read-only refusal', code: `return await tools.write_file({path:${JSON.stringify(copy)},content:'unsafe',expectedRevision:${JSON.stringify(revision)}});` } })
         assert.equal(denied.isError, false, JSON.stringify(denied))
         assert.equal(denied.value.result.error.code, 'POLICY_DENIED')
       }

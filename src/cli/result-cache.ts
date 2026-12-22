@@ -12,6 +12,7 @@ import { resolveMergedConfig } from '../settings/merged.js'
 import { runResultCacheGc, type ResultCacheGcReport } from '../kernel/result-cache-gc.js'
 import { listPendingCleanup } from '../kernel/result-cleanup-registry.js'
 import { readRowConfig } from './report.js'
+import { CLI_NAME } from '../cli-name.js'
 
 /** Options accepted by the result-cache command. */
 export interface ResultCacheCommandOptions {
@@ -19,7 +20,7 @@ export interface ResultCacheCommandOptions {
   apply?: boolean
   /** Print the machine-readable report instead of the human summary. */
   json?: boolean
-  /** A JSON file holding the `dsh-ops` row config, as `dsh-ops ladder --config` accepts one. */
+  /** A JSON file holding the `dsh-ops` row config, as `dsh-ops-pure ladder --config` accepts one. */
   configFile?: string
 }
 
@@ -65,7 +66,7 @@ function printReport(report: ResultCacheGcReport, action: string, applied: boole
   } else if (action === 'reclaim') {
     console.log('Preview only: no root was removed. Stop every OPS host, then pass --apply to reclaim the listed roots.')
   } else {
-    console.log('Status only: no root was removed. Use `dsh-ops result-cache reclaim --apply` to reclaim them.')
+    console.log(`Status only: no root was removed. Use \`${CLI_NAME} result-cache reclaim --apply\` to reclaim them.`)
   }
 }
 

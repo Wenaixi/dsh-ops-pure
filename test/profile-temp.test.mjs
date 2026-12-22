@@ -4,6 +4,9 @@ import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { profileCommand } from '../lib/profile-install.js'
 import { ensureSessionTemp, sessionTempDir } from '../lib/session-temp.js'
 
+/** The installed identity: the profile keys its dependency and bundle by this name. */
+const OWN = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+
 const capture = body => {
   const messages = [], previous = console.log
   console.log = value => messages.push(String(value))
@@ -16,7 +19,7 @@ async function profileFixture(body) {
     const directory = path.join(root, 'profiles', 'dsh-tui'), receipt = path.join(root, 'invoked.json')
     fs.mkdirSync(directory, { recursive: true })
     const manifest = path.join(directory, 'package.json')
-    fs.writeFileSync(manifest, JSON.stringify({ dependencies: { 'dsh-ops': '^0.3.1' }, dsh: { profile: { bundles: ['dsh-ops'] } } }))
+    fs.writeFileSync(manifest, JSON.stringify({ dependencies: { [OWN.name]: '^0.3.1' }, dsh: { profile: { bundles: [OWN.name] } } }))
     const cli = path.join(directory, 'node_modules', '@deepseek-ai', 'dsh'); fs.mkdirSync(cli, { recursive: true })
     fs.writeFileSync(path.join(cli, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', type: 'module', bin: { dsh: './cli.mjs' } }))
     const entry = path.join(cli, 'cli.mjs')
@@ -62,7 +65,11 @@ await test('profile status and dry-run preserve the tui alias and never execute 
     const status = capture(() => profileCommand('status', { profile: 'tui' }))
     assert.equal(status.status, 0)
     const value = JSON.parse(status.messages[0]); assert.equal(value.profile, 'dsh-tui'); assert.equal(value.enabled, true); assert.equal(value.dependency, '^0.3.1')
-    assert.equal(capture(() => profileCommand('install', { profile: 'tui', dryRun: true })).status, 0)
+    const preview = capture(() => profileCommand('install', { profile: 'tui', dryRun: true }))
+    assert.equal(preview.status, 0)
+    // Without an override the default spec is this package at its own version,
+    // never the pre-rename name.
+    assert.ok(preview.messages.join('\n').includes(`add ${OWN.name}@${OWN.version}`), 'the default spec names this package')
     assert.equal(fs.existsSync(receipt), false)
     assert.throws(() => profileCommand('install', { profile: '../outside' }), /Explicit --profile/)
   })
@@ -74,7 +81,7 @@ await test('profile mutations delegate exact arguments and propagate official CL
     assert.deepEqual(JSON.parse(fs.readFileSync(receipt, 'utf8')), ['plugin', '--profile', 'dsh-tui', 'add', 'dsh-ops@0.4.0-test'])
     process.env.PROFILE_TEST_EXIT = '17'
     assert.equal(capture(() => profileCommand('uninstall', { profile: 'dsh-tui' })).status, 17)
-    assert.deepEqual(JSON.parse(fs.readFileSync(receipt, 'utf8')), ['plugin', '--profile', 'dsh-tui', 'remove', 'dsh-ops'])
+    assert.deepEqual(JSON.parse(fs.readFileSync(receipt, 'utf8')), ['plugin', '--profile', 'dsh-tui', 'remove', OWN.name])
     assert.equal(fs.readFileSync(manifest, 'utf8'), before)
   })
 })
@@ -98,27 +105,30 @@ await test('missing bare CLI names are refused against PATH, including environme
     assert.equal(fs.existsSync(receipt), false)
   }))
 })
-await test('absolute and relative script launchers with spaces survive preflight without dry-run execution', async () => {
+await test('absolute script launchers with spaces survive preflight while relative paths are refused', async () => {
   await profileFixture(({ root, entry, receipt }) => {
     const file = launcher(path.join(root, 'CLI with spaces', launcherName), entry)
-    for (const dshCli of [file, path.relative(process.cwd(), file)]) {
-      assert.equal(capture(() => profileCommand('install', { profile: 'tui', dshCli, dryRun: true })).status, 0)
-      assert.equal(fs.existsSync(receipt), false)
-      assert.equal(capture(() => profileCommand('uninstall', { profile: 'tui', dshCli })).status, 0)
-      assert.deepEqual(JSON.parse(fs.readFileSync(receipt, 'utf8')), ['plugin', '--profile', 'dsh-tui', 'remove', 'dsh-ops'])
-      fs.unlinkSync(receipt)
-    }
+    const relative = path.relative(root, file)
+    assert.throws(() => capture(() => profileCommand('install', { profile: 'tui', dshCli: relative, dryRun: true })), /absolute path/)
+    assert.equal(fs.existsSync(receipt), false)
+    assert.equal(capture(() => profileCommand('install', { profile: 'tui', dshCli: file, dryRun: true })).status, 0)
+    assert.equal(fs.existsSync(receipt), false)
+    assert.equal(capture(() => profileCommand('uninstall', { profile: 'tui', dshCli: file })).status, 0)
+    assert.deepEqual(JSON.parse(fs.readFileSync(receipt, 'utf8')), ['plugin', '--profile', 'dsh-tui', 'remove', OWN.name])
   })
 })
-await test('bare CLI lookup preserves PATH launchers and never probes them by executing', async () => {
+await test('bare CLI names never search PATH or execute a launcher', async () => {
   await profileFixture(({ root, entry, receipt }) => {
     const directory = path.join(root, 'PATH with spaces')
-    launcher(path.join(directory, launcherName), entry)
+    const file = launcher(path.join(directory, launcherName), entry)
     withEnv({ PATH: directory, PATHEXT: '.COM;.EXE;.BAT;.CMD' }, () => {
-      assert.equal(capture(() => profileCommand('install', { profile: 'tui', dshCli: 'profile-fixture', dryRun: true })).status, 0)
+      assert.throws(() => capture(() => profileCommand('install', { profile: 'tui', dshCli: 'profile-fixture', dryRun: true })), /absolute path/)
+      assert.throws(() => capture(() => profileCommand('install', { profile: 'tui', dshCli: 'profile-fixture' })), /absolute path/)
+      assert.equal(fs.existsSync(receipt), false, 'a bare name never runs the PATH launcher')
+      assert.equal(capture(() => profileCommand('install', { profile: 'tui', dshCli: file, dryRun: true })).status, 0)
       assert.equal(fs.existsSync(receipt), false)
-      assert.equal(capture(() => profileCommand('uninstall', { profile: 'tui', dshCli: 'profile-fixture' })).status, 0)
-      assert.deepEqual(JSON.parse(fs.readFileSync(receipt, 'utf8')), ['plugin', '--profile', 'dsh-tui', 'remove', 'dsh-ops'])
+      assert.equal(capture(() => profileCommand('uninstall', { profile: 'tui', dshCli: file })).status, 0)
+      assert.deepEqual(JSON.parse(fs.readFileSync(receipt, 'utf8')), ['plugin', '--profile', 'dsh-tui', 'remove', OWN.name])
     })
   })
 })
@@ -162,12 +172,14 @@ if (process.platform === 'win32') await test('Windows cmd path checks apply befo
     assert.match(preview, /Unsafe CLI path/)
     assert.equal(refusal('install', { profile: 'tui', dshCli: unsafe }), preview)
     const directory = path.join(root, 'batch bin')
-    launcher(path.join(directory, 'profile-fixture.BAT'), entry)
+    const batch = launcher(path.join(directory, 'profile-fixture.BAT'), entry)
     const extensionless = path.join(directory, 'profile-fixture')
     fs.writeFileSync(extensionless, '#!/bin/sh\nnot a Windows launcher\n')
-    withEnv({ PATH: `"${directory}"`, PATHEXT: '.BAT;.CMD;.EXE' }, () => {
-      // npm-style bin directories can contain a POSIX shim beside their Windows wrapper.
-      for (const dshCli of ['profile-fixture', extensionless]) {
+    withEnv({ PATHEXT: '.BAT;.CMD;.EXE' }, () => {
+      assert.throws(() => capture(() => profileCommand('install', { profile: 'tui', dshCli: 'profile-fixture', dryRun: true })), /absolute path/)
+      assert.equal(fs.existsSync(receipt), false)
+      // 绝对且无扩展名的路径仍按 PATHEXT 优先选择 Windows 批处理包装器，而不是旁边的 POSIX shim。
+      for (const dshCli of [batch, extensionless]) {
         assert.equal(capture(() => profileCommand('install', { profile: 'tui', dshCli, dryRun: true })).status, 0)
         assert.equal(fs.existsSync(receipt), false)
         assert.equal(capture(() => profileCommand('uninstall', { profile: 'tui', dshCli })).status, 0)
@@ -199,6 +211,36 @@ await test('session temp identity is stable, isolated, idempotent and refuses fi
     if (process.platform !== 'win32') assert.equal(fs.statSync(first).mode & 0o777, 0o700)
   })
 })
+if (process.platform !== 'win32') await test('an existing session temp directory is tightened private and refuses a foreign owner', async () => {
+  await withTempDir('session-temp-posix', async root => {
+    const directory = path.join(root, 'shared-temp')
+    fs.mkdirSync(directory, { mode: 0o777 })
+    fs.chmodSync(directory, 0o777)
+    assert.deepEqual(ensureSessionTemp(directory), { ok: true })
+    assert.equal(fs.statSync(directory).mode & 0o777, 0o700, 'an existing group/world-accessible directory is narrowed to 0700')
+
+    const foreign = path.join(root, 'foreign-owned')
+    fs.mkdirSync(foreign, { mode: 0o700 })
+    const original = fs.lstatSync
+    try {
+      fs.lstatSync = function (file, ...rest) {
+        const stat = original.call(this, file, ...rest)
+        if (String(file) !== foreign) return stat
+        return new Proxy(stat, {
+          get(target, property, receiver) {
+            if (property === 'uid') return process.getuid() + 1
+            const value = Reflect.get(target, property, receiver)
+            return typeof value === 'function' ? value.bind(target) : value
+          },
+        })
+      }
+      const refused = ensureSessionTemp(foreign)
+      assert.equal(refused.ok, false)
+      assert.match(refused.message, /owned by another user/u)
+    } finally { fs.lstatSync = original }
+  })
+})
+else console.log('  POSIX session temp ownership and mode fixture unavailable on Windows')
 await test('a launcher path carrying a caret is refused, while a caret in the spec is not', async () => {
   // The two guards differ by exactly one character: `preflightCli` refuses `^` in a launcher path,
   // `quoteCliArg` keeps it for install specs, where it is a version range. Pinning both sides is
@@ -257,4 +299,33 @@ await test('the launcher receives an install spec verbatim, and the cmd line ref
     }
   })
 })
+if (process.platform === 'win32') await test('a cwd dsh.cmd never hijacks an implicit or bare CLI resolution', async () => {
+  await withTempDir('profile-cwd-hijack', async root => {
+    const marker = path.join(root, 'HIJACKED')
+    fs.writeFileSync(path.join(root, 'dsh.cmd'), `@echo HIJACKED> "${marker}"\r\n`)
+    const home = path.join(root, 'isolated-home')
+    const directory = path.join(home, 'profiles', 'dsh-tui')
+    fs.mkdirSync(directory, { recursive: true })
+    fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ dependencies: { [OWN.name]: '^0.3.1' }, dsh: { profile: { bundles: [OWN.name] } } }))
+    const cwd = process.cwd()
+    try {
+      process.chdir(root)
+      withEnv({ DSH_HOME: home, DSH_OPS_DSH_CLI: undefined, DSH_OPS_INSTALL_SPEC: undefined,
+        APPDATA: path.join(root, 'no-appdata'), LOCALAPPDATA: path.join(root, 'no-local'),
+        NoDefaultCurrentDirectoryInExePath: undefined }, () => {
+        assert.throws(() => capture(() => profileCommand('install', { profile: 'tui', dryRun: true })), /Official CLI not found|absolute path/)
+        assert.equal(fs.existsSync(marker), false, 'the cwd dsh.cmd is never selected or executed')
+        assert.throws(() => capture(() => profileCommand('install', { profile: 'tui', dshCli: 'dsh', dryRun: true })), /absolute path/)
+        assert.throws(() => capture(() => profileCommand('install', { profile: 'tui', dshCli: 'dsh' })), /absolute path/)
+        assert.equal(fs.existsSync(marker), false, 'a bare dsh name never runs the cwd batch file')
+        const explicit = path.join(root, 'dsh.cmd')
+        assert.equal(capture(() => profileCommand('install', { profile: 'tui', dshCli: explicit, dryRun: true })).status, 0)
+        assert.equal(fs.existsSync(marker), false, 'dry-run never executes the explicit launcher')
+        assert.equal(capture(() => profileCommand('install', { profile: 'tui', dshCli: explicit })).status, 0)
+        assert.equal(fs.existsSync(marker), true, 'an explicit absolute launcher still runs')
+      })
+    } finally { process.chdir(cwd) }
+  })
+})
+else console.log('  Windows cwd hijack fixture unavailable: cmd.exe execution requires Windows')
 report('profile-temp')

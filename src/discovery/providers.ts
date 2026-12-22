@@ -74,6 +74,10 @@ export async function registerNativeCapability(ctx: Context, capability: NativeC
   if (capability.disclosure !== undefined && !['resident', 'on-demand'].includes(capability.disclosure)) throw new Error('disclosure must be resident or on-demand')
   await prepareProviders(ctx)
   const { scopeOf } = await loadScopes(), state = roots.get(rootOf(ctx))!, scope = scopeOf(ctx)
+  // The fiber can enter UNLOADING during the await above. Pushing the row first
+  // would keep a provider active that the failed effect registration can never
+  // dispose, and the same scope/name would then be refused as a duplicate.
+  ctx.fiber.assertActive()
   if (state.providers.some(row => row.active && row.scope === scope && row.capability.definition.name === definition.name)) throw new Error(`Native capability ${definition.name} already has a provider in this scope`)
   // Capture a registration's descriptors; changing a provider requires a new lifetime/token.
   const captured: NativeCapability = { ...capability, definition: { ...definition,
@@ -87,7 +91,13 @@ export async function registerNativeCapability(ctx: Context, capability: NativeC
     for (const controller of row.calls) controller.abort(new Error('Native provider unloaded'))
     notify()
   }
-  ctx.effect(() => dispose, `dsh-ops: external capability ${definition.name}`)
+  try {
+    ctx.effect(() => dispose, `dsh-ops: external capability ${definition.name}`)
+  } catch (error) {
+    // The row is already visible to providers(): take it back before rethrowing.
+    dispose()
+    throw error
+  }
   notify()
   return dispose
 }

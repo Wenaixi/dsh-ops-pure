@@ -5,7 +5,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { ConfigError, resolveHidingConfig } from '../lib/config.js'
 import { OFFICIAL_REPLACEMENTS, platformSurface } from '../lib/official-tool-catalog.js'
 import { Config } from '../lib/components/hide-official/index.js'
-import { assert, PACKAGE_ROOT, report, test } from './lib/harness.mjs'
+import { assert, PACKAGE_NAME, PACKAGE_ROOT, report, test } from './lib/harness.mjs'
 import { officialToolHidingMountChecks } from './lib/official-tool-hiding.mjs'
 
 await test('replacement config defaults empty, copies and deduplicates explicit selections', () => {
@@ -60,7 +60,7 @@ await test('the merged row declares per-preset replacement preferences without a
   // switch, so the bundle must not carry a per-tool replacement selection.
   assert.equal(rows.some(row => row.name === 'dsh-ops/hide-official'), false)
   assert.equal(rows.some(row => row.id === 'dsh-ops-compat'), false)
-  const merged = rows.find(row => row.id === 'dsh-ops')
+  const merged = rows.find(row => row.id === PACKAGE_NAME)
   assert.ok(merged)
   assert.equal(merged.config.global.hideOfficialTools, true)
   assert.equal(Object.hasOwn(merged.config, 'replaceTools'), false, 'the bundle selects no blanket per-tool replacements')

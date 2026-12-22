@@ -6,15 +6,10 @@
   <strong>中文</strong> | <a href="README.en.md">English</a>
 </p>
 
-<div align="center" style="text-align: center;">
-  <a href="https://trendshift.io/repositories/296103" title="Trendshift · JavaScript 日榜">
-    <img src="https://trendshift.io/api/badge/trendshift/repositories/296103/daily?language=JavaScript" alt="Trendshift · JavaScript 日榜" width="250" height="55" style="vertical-align: middle;">
-  </a>
-</div>
-
 <p align="center">
   <a href="https://www.npmjs.com/package/@wenaixi/dsh-ops-pure"><img alt="npm" src="https://img.shields.io/npm/v/@wenaixi%2Fdsh-ops-pure?style=flat-square&color=6c5ce7"></a>
   <a href="https://www.npmjs.com/package/@wenaixi/dsh-ops-pure"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@wenaixi%2Fdsh-ops-pure?style=flat-square&color=4b6fff"></a>
+  <a href="https://www.npmjs.com/package/dsh-ops-pure"><img alt="npm (裸名 dsh-ops-pure)" src="https://img.shields.io/npm/v/dsh-ops-pure?style=flat-square&color=6c5ce7"></a>
   <a href="https://github.com/Wenaixi/dsh-ops-pure/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Wenaixi/dsh-ops-pure?style=flat-square&color=eab308"></a>
 </p>
 
@@ -46,7 +41,7 @@
 
 ### 官方插件市场
 
-在目标 DSH 应用的插件市场中输入 npm 包名 **`@wenaixi/dsh-ops-pure`**，选择自定义地址，输入 `https://mirrors.huaweicloud.com/repository/npm/`，安装后选择启用。目前不推荐用npmmirror安装，有bug。
+在目标 DSH 应用的插件市场中输入 npm 包名 **`@wenaixi/dsh-ops-pure`**，选择自定义地址，输入 `https://mirrors.huaweicloud.com/repository/npm/`，安装后选择启用。目前不推荐用npmmirror安装，有bug。裸名 **`dsh-ops-pure`** 是同一个插件的另一个 npm 包名（见下），在市场中填哪一个都可以。
 
 当然，如果你确定可以连接 npm 官方源那就选择官方源，如果你不确定那就按教程操作。
 
@@ -63,6 +58,8 @@ npx --yes @wenaixi/dsh-ops-pure@latest install --profile tui
 ```
 
 必须显式选择目标 profile；`tui` 映射到 **dsh-TUI 产品的 `dsh-tui` profile**，不是旧的 `tui` 目录。请先初始化目标应用。该入口委托官方 DSH CLI 安装，不另写一套 profile 锁与回滚逻辑。
+
+> **两个包名，同一份插件。** `dsh-ops-pure` 与 `@wenaixi/dsh-ops-pure` 同源同内容（同一份代码、同一套工具与组件 id），任选其一安装即可，**不要同时安装**：两者会注册同一个插件行。把上面的 `@wenaixi/dsh-ops-pure` 换成 `dsh-ops-pure`（例如 `npx --yes dsh-ops-pure@latest install --profile web`）完全等价。
 
 桌面端必须使用桌面应用自带的 CLI；默认探测 `%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd`。安装在其它位置时加 `--dsh-cli "<安装目录>\resources\runtime\cli\bin\dsh.cmd"`。Web/TUI 需要可用的 DSH CLI，可同样显式指定。
 
@@ -106,7 +103,7 @@ npx --yes @wenaixi/dsh-ops-pure@latest uninstall --profile desktop
 
 ## 可选 OPS 只读侧栏
 
-在 dsh-TUI 中启用 `dsh-ops/tui` 行并重启，即可添加 OPS 侧栏；不抢焦点，不执行额外工具调用。没有 `tuiPanels` 的宿主仅让该可选行等待，不影响其它组件。见 [侧栏说明](docs/tui-panel.zh.md)。 聚焦后可用 `f` 筛选、`n`/`p` 本地翻页、`a` 确认跨会话提醒；只浏览有界保留元数据，不拉取结果分页。
+在单行设置 `tui.enabled: true` 并重启，即可添加 OPS 侧栏；不抢焦点，不执行额外工具调用。没有 `tuiPanels` 的宿主仅让该可选行等待，不影响其它组件。见 [侧栏说明](docs/tui-panel.zh.md)。 聚焦后可用 `f` 筛选、`n`/`p` 本地翻页、`a` 确认跨会话提醒；只浏览有界保留元数据，不拉取结果分页。
 
 ## 文档
 
@@ -120,14 +117,14 @@ npx --yes @wenaixi/dsh-ops-pure@latest uninstall --profile desktop
 
 ## Windows Bash 自检
 
-Windows Bash 自检：`dsh-ops ladder` 分别报告映像/祖先路径完整性标签与静态 MSYS
+Windows Bash 自检：`dsh-ops-pure ladder` 分别报告映像/祖先路径完整性标签与静态 MSYS
 哈希兼容性。Low 标签的可执行文件在 full-access 下仍可能产生 Low 子进程，无法修改
 既有 Medium/无标签文件；不可读标签明确为 unknown。详见
 [完整性检查](docs/常见问题.md#windows-bash-完整性标签)。
 
 ## 许可证
 
-当前 `@wenaixi/dsh-ops-pure` 源码以 **MIT** 许可分发，见 [LICENSE](LICENSE)。`0.3.2` 之前的版本曾内置以 Apache-2.0 许可的 FastCtx 源码；该源码随后台组件一并移除，当前发行版不再包含任何 FastCtx 代码或二进制。FastCtx 的许可文本与上游声明保留在 `licenses/fastctx/`，历史归属见 [NOTICE](NOTICE)。
+当前 `@wenaixi/dsh-ops-pure` 源码以 **MIT** 许可分发，见 [LICENSE](LICENSE)。上游 dsh-ops 在 `0.3.2` 之前的版本曾内置以 Apache-2.0 许可的 FastCtx 源码；本纯发行线从 0.1.0 起即不含 FastCtx，该源码随后台组件一并移除，当前发行版不再包含任何 FastCtx 代码或二进制。FastCtx 的许可文本与上游声明保留在 `licenses/fastctx/`，历史归属见 [NOTICE](NOTICE)。
 
 Windows 随包 Niubash 及其 WinuxCmd、Git 等组件分别遵循上游许可证；原始许可证、NOTICE 与来源记录随完整载荷保留。Git Bash 仅保留为显式 legacy 后端与源码路径，不再默认下载其可选包。插件 MIT 许可不替代任何第三方许可；见 [NOTICE](NOTICE) 和[升级与卸载](docs/升级与卸载.md)。
 
@@ -170,7 +167,7 @@ dsh-ops与以下项目有协作关系
 
 ## 致谢
 
-早期版本（`0.3.2` 之前）曾内置并分发 [yc-duan](https://github.com/yc-duan) 的 Codex 插件 FastCtx，并使用其源代码提供 Rust 工具面。FastCtx 源码随后台组件一并移除，当前 `native/` 的 Rust 核心为 dsh-ops 原创的 MIT 代码；FastCtx 的许可文本与需要转载的声明仍保留在 `licenses/fastctx/` 与 [NOTICE](NOTICE) 中，作为对历史版本的归属：
+上游 dsh-ops 的早期版本（`0.3.2` 之前）曾内置并分发 [yc-duan](https://github.com/yc-duan) 的 Codex 插件 FastCtx，并使用其源代码提供 Rust 工具面；本纯发行线从 0.1.0 起即不含 FastCtx。FastCtx 源码随后台组件一并移除，当前 `native/` 的 Rust 核心为 dsh-ops 原创的 MIT 代码；FastCtx 的许可文本与需要转载的声明仍保留在 `licenses/fastctx/` 与 [NOTICE](NOTICE) 中，作为对历史版本的归属：
 
 > This product includes FastCtx
 > (https://github.com/yc-duan/fastctx), Copyright (c) 2026 yc-duan,

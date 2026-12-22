@@ -16,15 +16,15 @@ const member = (name) => {
 }
 
 await test('the SDK loader declaration is its selection receipt, not a generic file receipt', () => {
-  const loader = member('ops_load_sdk')
+  const loader = member('load_sdk')
   assert.match(loader, /nextTurn: true/)
   assert.match(loader, /tools: string\[\]/)
   assert.doesNotMatch(loader, /items\?:/, 'the loader does not return file-operation rows')
   assert.doesNotMatch(loader, /reference\?:/, 'the loader does not return storage references')
 })
 
-await test('every generated member is a public ops_ name', () => {
-  const names = [...text.matchAll(/^  "(ops_[a-z_]+)": \(args:/gmu)].map(match => match[1])
+await test('every generated member is a public bare name', () => {
+  const names = [...text.matchAll(/^  "([a-z_]+)": \(args:/gmu)].map(match => match[1])
   assert.equal(names.length, EXPECTED_MEMBERS, 'every PTC-presented capability is declared exactly once')
   assert.equal(new Set(names).size, names.length, 'no member may be declared twice')
 })

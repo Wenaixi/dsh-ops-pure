@@ -1,10 +1,10 @@
 /** Opt-in capture. A disabled row registers nothing and starts no filesystem work. */
 import type { Context } from '../../adapter/dsh/types.js'
 import type {} from '../../adapter/dsh/types.js'
-import { readFileSync } from 'node:fs'
 import { createPanelCollector, resolvePanelConfig } from '../../panel/collect.js'
 import { configObject, editable, settingsConfig } from '../../settings/schema.js'
 import { retired as retiredLegacyRow } from '../../settings/legacy.js'
+import { packageIdentity } from '../../package-manifest.js'
 
 export const name = 'dsh-ops-panel'
 export { resolvePanelConfig }
@@ -14,10 +14,9 @@ export const Config = settingsConfig(value => resolvePanelConfig(configObject(va
   maxSessionBytes: editable('number', 'Maximum bytes per session document (65536–268435456).'),
 })
 function pluginVersion(): string | undefined {
-  try {
-    const value: unknown = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
-    return value && typeof value === 'object' && 'version' in value && typeof value.version === 'string' ? value.version : undefined
-  } catch { return undefined }
+  // The manifest root, not a path relative to this module: a relative read
+  // resolves inside lib/ where no package.json is copied.
+  try { return packageIdentity().version } catch { return undefined }
 }
 export function apply(ctx: Context, rawConfig: unknown): void {
   if (retiredLegacyRow(ctx, 'panel')) return

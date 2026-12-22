@@ -5,11 +5,12 @@
  * so the form logic stays importable (and drivable) without the Host's module
  * loader — see `row-form.tsx`.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Switch } from '../adapter/dsh/browser.js'
 import type { SettingsProps } from './forms.js'
 import { companionStatus } from './detail.js'
 import type { PluginInstaller } from './detail.js'
+import { companionEpoch, subscribeCompanion } from './companion.js'
 import type { RuntimeRemote } from '../settings/runtime-contract.js'
 import { useRuntime } from './runtime.js'
 import { RowForm } from './row-form.js'
@@ -38,7 +39,9 @@ export function RowSettings(props: SettingsProps & { plugins?: PluginInstaller; 
   // the same snapshot the status card does instead of guessing from the config.
   const runtime = useRuntime(api)
   // Installed state changes while the host runs (the status card can install it), so the
-  // page resolves it on open instead of trusting the value captured at boot.
+  // page resolves it on open instead of trusting the value captured at boot, and re-reads
+  // it whenever that card announces an install.
+  const epoch = useSyncExternalStore(subscribeCompanion, companionEpoch)
   const [installed, setInstalled] = useState<boolean>()
   useEffect(() => {
     setInstalled(undefined)
@@ -50,7 +53,7 @@ export function RowSettings(props: SettingsProps & { plugins?: PluginInstaller; 
       setInstalled(state === 'unknown' ? undefined : state === 'present')
     }).catch(() => { if (current) setInstalled(undefined) })
     return () => { current = false }
-  }, [plugins])
+  }, [plugins, epoch])
   return <RowForm {...rest} pwsh7Installed={installed} Switch={Switch}
-    executor={{ api, snapshot: runtime.snapshot, busy: runtime.busy, refresh: () => void runtime.refresh() }} />
+    executor={{ api, snapshot: runtime.snapshot, busy: runtime.busy, message: runtime.message, refresh: () => void runtime.refresh() }} />
 }

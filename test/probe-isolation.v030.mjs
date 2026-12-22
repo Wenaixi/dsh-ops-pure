@@ -58,7 +58,7 @@ async function services(ctx) {
     inner.provide('ptcRuntime', { language: 'typescript' })
   })
 }
-function ownName(mode) { return mode === 'ptc' ? 'ops_load_sdk' : 'ops_discover_tools' }
+function ownName(mode) { return mode === 'ptc' ? 'load_sdk' : 'discover_tools' }
 
 /**
  * Require the live 0.3 contract. `selectRoot` is TypeScript-private in

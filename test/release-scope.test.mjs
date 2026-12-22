@@ -4,6 +4,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { PACKAGE_ROOT, assert, report, test, withTempDir } from './lib/harness.mjs'
+import { relativeImportClosure } from './lib/import-closure.mjs'
 import { NIUBASH_PACKAGE_PATH } from '../lib/cli/niubash-payload.js'
 import { PLATFORMS, workerName } from '../lib/ptc/runtime.js'
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -18,9 +19,7 @@ function fixture(root, targets = PLATFORMS) {
   const pkg = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT,'package.json'),'utf8'))
   const manifest = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT,'dsh-plugin.json'),'utf8'))
   fs.mkdirSync(path.join(root,'bin'),{recursive:true})
-  fs.mkdirSync(path.join(root,'lib/execution'),{recursive:true})
   for (const name of ['native-runtime.mjs','check-release.mjs']) fs.copyFileSync(path.join(PACKAGE_ROOT,'bin',name),path.join(root,'bin',name))
-  fs.copyFileSync(path.join(PACKAGE_ROOT,'lib/execution/runtime.js'),path.join(root,'lib/execution/runtime.js'))
   fs.writeFileSync(path.join(root,'package.json'),JSON.stringify(pkg))
   fs.writeFileSync(path.join(root,'dsh-plugin.json'),JSON.stringify(manifest))
   for (const target of targets) {
@@ -38,8 +37,11 @@ function fixture(root, targets = PLATFORMS) {
   }
   // Share the immutable real frozen fixture across synthetic worker headers; never fake its hash.
   if (targets.includes('win32-x64')) fs.cpSync(path.join(PACKAGE_ROOT, NIUBASH_PACKAGE_PATH), path.join(root, NIUBASH_PACKAGE_PATH), { recursive: true })
+  // The copied subset is the module's own relative-import closure, derived rather than
+  // hand-listed: a new import in execution/runtime.js otherwise breaks all 11 checks with
+  // ERR_MODULE_NOT_FOUND instead of naming the fixture gap.
   for (const relative of ['cli/niubash-payload.js', 'cli/niubash-payload-manifest.json', 'niubash/faces.js',
-    'niubash/seal.js']) {
+    'niubash/seal.js', ...relativeImportClosure('execution/runtime.js')]) {
     const target = path.join(root, 'lib', relative)
     fs.mkdirSync(path.dirname(target), { recursive: true })
     fs.copyFileSync(path.join(PACKAGE_ROOT, 'lib', relative), target)

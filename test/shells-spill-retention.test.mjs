@@ -35,7 +35,7 @@ import {
   spillRetentionConfig,
   sweepSpills,
 } from '../lib/shells/spill-retention.js'
-import { createSpillRetentionRuntime } from '../lib/shells/spill-retention-runtime.js'
+import { createSpillRetentionRuntime, mountSpillRetention } from '../lib/shells/spill-retention-runtime.js'
 
 const CLI = path.join(PACKAGE_ROOT, 'bin', 'dsh-ops.mjs')
 const DAY = 24 * 60 * 60 * 1000
@@ -359,6 +359,27 @@ await test('activation, interval and settlement triggers each run a bounded pass
       await waitFor(() => !fs.existsSync(third), { timeoutMs: 5000, what: 'the interval pass' })
     } finally { byInterval.dispose() }
   })
+})
+
+await test('a later mount with another preset\'s retention configuration warns once and keeps the first runtime', () => {
+  const messages = []
+  const report = message => messages.push(message)
+  const seams = () => ({ report, ledger: makeLedger(), tmpdir: TEST_HOME, intervalMs: 60 * 60 * 1000 })
+  // Disposed synchronously below, so no activation pass ever runs; the seam is only
+  // there to keep the runtime away from the real ledger and temp root.
+  const first = mountSpillRetention(expiredConfig, seams())
+  try {
+    const second = mountSpillRetention({ ...expiredConfig, retentionDays: 7, totalBudgetMiB: 64 }, seams())
+    try {
+      assert.equal(messages.length, 1, 'one warning per conflicting mount, not one per setting')
+      assert.match(messages[0], /retentionDays 1 -> 7/)
+      assert.match(messages[0], /totalBudgetMiB 256 -> 64/)
+      assert.match(messages[0], /first mounted configuration stays in effect/)
+      const same = mountSpillRetention(expiredConfig, seams())
+      same()
+      assert.equal(messages.length, 1, 'an agreeing mount adds no warning')
+    } finally { second() }
+  } finally { first() }
 })
 
 await test('the documented config keys, defaults and bundle patch agree', () => {

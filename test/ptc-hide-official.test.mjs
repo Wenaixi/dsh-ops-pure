@@ -14,7 +14,7 @@ import { mountReplacements } from '../lib/publication/replacements.js'
 import { integration } from '../lib/integration/index.js'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
-import { definitionsOf, isRegistryHost } from './lib/tools-service.mjs'
+import { definitionsOf, isOwnedToolName, isRegistryHost } from './lib/tools-service.mjs'
 process.env.DSH_OPS_LEGACY_ROWS = '1'
 requireWorker('ptc-hide-official')
 
@@ -139,7 +139,7 @@ const waitRestored = async (ctx, owner, names) => {
 }
 const waitPublish = async (ctx, owner, hidden = []) => {
   const deadline = Date.now() + 5000
-  while (!definitionsOf(ctx.get('tools'), owner).some(tool => tool.name.startsWith('ops_'))) {
+  while (!definitionsOf(ctx.get('tools'), owner).some(tool => isOwnedToolName(tool.name))) {
     if (Date.now() > deadline) throw new Error('timed out waiting for PTC publication')
     await new Promise(resolve => setTimeout(resolve, 50))
   }
@@ -197,14 +197,14 @@ await test('loading the SDK does not resurrect the official tools', () => withTe
   const step = await prepareStep(ctx, owner)
   try {
     const run = await executeCall(ctx, { agent: owner, toolSet: step.toolSet, name: 'run_code', callId: 'hide-load',
-      arguments: { description: 'Load grep', code: "return await tools.ops_load_sdk({tools:['grep']})" },
+      arguments: { description: 'Load grep', code: "return await tools.load_sdk({tools:['grep']})" },
       signal: new AbortController().signal })
     assert.equal(run.isError, false, JSON.stringify(run))
   } finally { step.dispose() }
   ctx.emit('session/event', owner.session, { type: 'step/end', turn: 1, step: 1 })
   const after = await capture(ctx, owner)
   assert.equal(has(after.admitted, 'grep'), false, 'selection must not resurrect the official grep')
-  assert.ok(has(after.admitted, 'ops_grep'), 'selected OPS grep becomes callable')
+  assert.ok(has(after.admitted, 'grep'), 'selected OPS grep becomes callable')
 })))
 
 await test('a native child of a PTC parent keeps the official file tools', () => withTempDir('hide-tree', async cwd => fixture(cwd, {}, async ({ ctx, agent }) => {
@@ -231,7 +231,7 @@ await test('a failing presentation probe keeps the official tools', () => withTe
     await owner.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, 'ptc') } })
     agents.push(owner)
     await ctx.serial('agent/created', { agent: owner })
-    const targets = new Map([['read', 'ops_inspect_local_file'], ['glob', 'ops_glob'], ['grep', 'ops_grep']])
+    const targets = new Map([['read', 'inspect_local_file'], ['glob', 'glob'], ['grep', 'grep']])
     let probes = 0
     await ctx.plugin({ apply(inner) {
       mountReplacements(inner, { id: 'probe-fail', targets, gate: { allows: () => true }, keepOfficial: () => false,
@@ -304,7 +304,7 @@ await test('an integration preset keeps every official file tool until it opts i
       c = await capture(ctx, owner)
       // Wait for the publisher to be fully attached: a kept official name before
       // attachment would prove nothing about the default.
-      if (c.admitted.includes('ops_inspect_local_file') && c.admitted.includes('ops_load_sdk')) break
+      if (c.admitted.includes('inspect_local_file') && c.admitted.includes('load_sdk')) break
       if (Date.now() > deadline) throw new Error('timed out waiting for the PTC publication')
       await new Promise(resolve => setTimeout(resolve, 50))
     }
@@ -344,7 +344,7 @@ await test('an unattached projection keeps the official file tools callable', ()
     await owner.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, 'ptc') } })
     agents.push(owner)
     await ctx.serial('agent/created', { agent: owner })
-    const targets = new Map([['read', 'ops_inspect_local_file'], ['glob', 'ops_glob'], ['grep', 'ops_grep']])
+    const targets = new Map([['read', 'inspect_local_file'], ['glob', 'glob'], ['grep', 'grep']])
     await ctx.plugin({ apply(inner) {
       // PTC presentation with an unknown reachability answer: the contract must
       // keep the official tools rather than hide on an unattached projection.

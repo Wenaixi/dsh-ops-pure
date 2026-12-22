@@ -25,6 +25,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { dshHome } from '../paths.js'
 
 /** File name of the ledger inside `DSH_HOME`. */
@@ -35,6 +36,14 @@ export const MAX_SPILL_LEDGER_ENTRIES = 4096
 
 /** POSIX mode of the ledger file: it only ever names paths, but stays private. */
 const LEDGER_MODE = 0o600
+
+/** Cross-process write lock beside the ledger; the whole rewrite runs under it. */
+const LOCK_SUFFIX = '.lock'
+/** Bounded acquisition: 25 tries with a short synchronous backoff, then degrade. */
+const LOCK_ATTEMPTS = 25
+const LOCK_RETRY_MS = 20
+/** A lock this old is reclaimed even when its recorded holder cannot be checked. */
+const LOCK_STALE_MS = 30_000
 
 /** One spill file this plugin's own settlement produced. */
 export interface SpillLedgerEntry {
@@ -127,6 +136,17 @@ function oldestFirst(a: SpillLedgerEntry, b: SpillLedgerEntry): number {
   return a.recordedAt - b.recordedAt || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
 }
 
+/** Synchronous bounded backoff: this module runs inside settlement, which cannot await. */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+/** Whether a recorded lock holder still exists; an unreadable owner counts as alive. */
+function processAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true }
+  catch (error) { return isCode(error, 'EPERM') }
+}
+
 /**
  * The settled-spill ledger.
  *
@@ -141,6 +161,10 @@ export class SpillLedger {
   private readonly now: () => number
   private readonly report: ((message: string) => void) | undefined
   private readonly entriesByPath = new Map<string, SpillLedgerEntry>()
+  /** 本地已修改、需在下次持锁写盘时覆盖磁盘的条目。 */
+  private readonly dirty = new Set<string>()
+  /** 本地已删除、不得被后续合并重新带回磁盘的路径。 */
+  private readonly tombstones = new Set<string>()
   private loaded = false
   private degradedReason: string | null = null
   private reported = false
@@ -225,9 +249,14 @@ export class SpillLedger {
       ...(typeof input.sessionId === 'string' && input.sessionId !== '' ? { sessionId: input.sessionId } : {}),
     }
     this.entriesByPath.set(entry.path, entry)
+    this.dirty.add(entry.path)
+    this.tombstones.delete(entry.path)
     if (this.entriesByPath.size > this.maxEntries) {
       const all = this.entries()
-      for (const stale of all.slice(0, all.length - this.maxEntries)) this.entriesByPath.delete(stale.path)
+      for (const stale of all.slice(0, all.length - this.maxEntries)) {
+        this.entriesByPath.delete(stale.path)
+        this.dirty.delete(stale.path)
+      }
       this.rewrite()
       return
     }
@@ -242,9 +271,16 @@ export class SpillLedger {
   forget(paths: readonly string[]): void {
     if (paths.length === 0) return
     this.load()
-    let changed = false
-    for (const file of paths) if (this.entriesByPath.delete(file)) changed = true
-    if (changed) this.rewrite()
+    const removed: string[] = []
+    for (const file of paths) {
+      this.entriesByPath.delete(file)
+      this.dirty.delete(file)
+      this.tombstones.add(file)
+      removed.push(file)
+    }
+    // The removed paths are excluded from the merged rewrite: another process may
+    // still have them on disk, and re-reading alone would resurrect them.
+    if (removed.length > 0) this.rewrite()
   }
 
   /**
@@ -260,6 +296,7 @@ export class SpillLedger {
       const entry = this.entriesByPath.get(failure.path)
       if (entry === undefined) continue
       this.entriesByPath.set(failure.path, { ...entry, lastError: failure.error })
+      this.dirty.add(failure.path)
       changed = true
     }
     if (changed) this.rewrite()
@@ -275,27 +312,178 @@ export class SpillLedger {
   private appendLine(entry: SpillLedgerEntry): void {
     try {
       this.ensureDirectory()
-      fs.appendFileSync(this.file, JSON.stringify(entry) + '\n', { encoding: 'utf8', mode: LEDGER_MODE })
+      const appended = this.withWriteLock(() => {
+        fs.appendFileSync(this.file, JSON.stringify(entry) + '\n', { encoding: 'utf8', mode: LEDGER_MODE })
+        return true
+      })
+      if (appended === undefined) return
+      this.dirty.delete(entry.path)
       this.ensureMode()
     } catch (error) {
       this.degrade(`append failed: ${describeSpillError(error)}`)
     }
   }
 
-  /** Write the whole in-memory state atomically. */
+  /**
+   * Write the whole state atomically, merging with what other hosts appended.
+   *
+   * A DSH home can be shared by several host processes. Overwriting the file with
+   * this process's memory snapshot would erase their just-appended records (and the
+   * spill files would then never be cleaned). Under an exclusive lock the file is
+   * therefore re-read and merged by path - a newer on-disk record wins, every other
+   * process's entry is kept - and only then written with tmp+rename.
+   */
   private rewrite(): void {
-    const lines = [...this.entriesByPath.values()].sort(oldestFirst).map(entry => JSON.stringify(entry))
-    const body = lines.length === 0 ? '' : lines.join('\n') + '\n'
-    const temporary = `${this.file}.${process.pid}.tmp`
+    const temporary = `${this.file}.${process.pid}.${randomUUID()}.tmp`
     try {
       this.ensureDirectory()
-      fs.writeFileSync(temporary, body, { encoding: 'utf8', mode: LEDGER_MODE })
-      fs.renameSync(temporary, this.file)
+      const kept = this.withWriteLock(() => {
+        const merged = this.readDiskEntries()
+        for (const file of this.tombstones) merged.delete(file)
+        for (const file of this.dirty) {
+          const entry = this.entriesByPath.get(file)
+          if (entry === undefined) {
+            merged.delete(file)
+            continue
+          }
+          const onDisk = merged.get(entry.path)
+          // A record another process wrote later than our snapshot wins; our own
+          // state wins otherwise (it carries this process's deletions and failures).
+          if (onDisk !== undefined && onDisk.recordedAt > entry.recordedAt) continue
+          merged.set(entry.path, entry)
+        }
+        const all = [...merged.values()].sort(oldestFirst)
+        const bounded = all.length > this.maxEntries ? all.slice(all.length - this.maxEntries) : all
+        const body = bounded.length === 0 ? '' : bounded.map(entry => JSON.stringify(entry)).join('\n') + '\n'
+        fs.writeFileSync(temporary, body, { encoding: 'utf8', mode: LEDGER_MODE })
+        fs.renameSync(temporary, this.file)
+        return bounded
+      })
+      if (kept === undefined) return
+      // Adopt the merged view: entries other hosts added are now part of this
+      // process's ledger too, so a later snapshot does not drop them again.
+      this.entriesByPath.clear()
+      for (const entry of kept) this.entriesByPath.set(entry.path, entry)
+      this.dirty.clear()
+      this.tombstones.clear()
       this.modeChecked = false
       this.ensureMode()
     } catch (error) {
       try { fs.rmSync(temporary, { force: true }) } catch { /* best effort */ }
       this.degrade(`write failed: ${describeSpillError(error)}`)
+    }
+  }
+
+  /** Read and normalise the file on disk; a missing file is an empty ledger. */
+  private readDiskEntries(): Map<string, SpillLedgerEntry> {
+    let text: string
+    try {
+      text = fs.readFileSync(this.file, 'utf8')
+    } catch (error) {
+      if (isCode(error, 'ENOENT')) return new Map()
+      throw error
+    }
+    const entries = new Map<string, SpillLedgerEntry>()
+    for (const line of text.split('\n')) {
+      if (line.trim() === '') continue
+      const entry = parseLedgerLine(line)
+      if (entry === undefined) continue
+      entries.delete(entry.path)
+      entries.set(entry.path, entry)
+    }
+    return entries
+  }
+
+  /**
+   * Run one write under the cross-process lock; bounded retries, stale recovery.
+   * @param body - the write, executed while the lock file exists.
+   * @returns the body's value, or undefined when the lock could not be taken.
+   */
+  private withWriteLock<T>(body: () => T): T | undefined {
+    const lock = this.file + LOCK_SUFFIX
+    for (let attempt = 0; attempt < LOCK_ATTEMPTS; attempt++) {
+      const token = randomUUID()
+      let fd: number | undefined
+      try {
+        fd = fs.openSync(lock, 'wx', LEDGER_MODE)
+      } catch (error) {
+        if (!isCode(error, 'EEXIST')) {
+          this.degrade(`lock failed: ${describeSpillError(error)}`)
+          return undefined
+        }
+        if (this.reclaimStaleLock(lock)) continue
+        if (attempt < LOCK_ATTEMPTS - 1) sleepSync(LOCK_RETRY_MS)
+        continue
+      }
+      let created: fs.Stats | undefined
+      try {
+        created = fs.fstatSync(fd)
+        try { fs.fchmodSync(fd, LEDGER_MODE) } catch { /* filesystems without POSIX modes */ }
+        fs.writeSync(fd, JSON.stringify({ pid: process.pid, token, at: this.now() }))
+        fs.closeSync(fd)
+        fd = undefined
+      } catch (error) {
+        if (fd !== undefined) try { fs.closeSync(fd) } catch { /* already closed */ }
+        try {
+          const current = fs.statSync(lock)
+          if (created !== undefined && current.dev === created.dev && current.ino === created.ino) fs.unlinkSync(lock)
+        } catch { /* never delete a replacement lock */ }
+        this.degrade(`lock write failed: ${describeSpillError(error)}`)
+        return undefined
+      }
+      try {
+        return body()
+      } finally {
+        this.releaseLock(lock, token)
+      }
+    }
+    this.degrade('write skipped: the spill ledger lock stayed held')
+    return undefined
+  }
+
+  /** 仅当锁仍记录本次持有的 token 时删除，避免误删新持有者替换的锁。 */
+  private releaseLock(lock: string, token: string): void {
+    try {
+      const owner = JSON.parse(fs.readFileSync(lock, 'utf8')) as { token?: unknown }
+      if (owner?.token !== token) return
+      fs.unlinkSync(lock)
+    } catch { /* gone, unreadable or replaced: leave it for its owner/reclaimer */ }
+  }
+
+  /**
+   * Remove a lock whose holder is provably gone or that is older than the stale window.
+   * @param lock - the lock file.
+   * @returns whether the lock was reclaimed (the caller retries immediately).
+   */
+  private reclaimStaleLock(lock: string): boolean {
+    let info: fs.Stats
+    let text: string
+    try {
+      info = fs.statSync(lock)
+      text = fs.readFileSync(lock, 'utf8')
+    } catch (error) {
+      // The holder released between our open and stat: retry right away.
+      return isCode(error, 'ENOENT')
+    }
+    let owner: { pid?: unknown } = {}
+    try {
+      const parsed: unknown = JSON.parse(text)
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) owner = parsed as { pid?: unknown }
+    } catch { /* a half-written lock */ }
+    const pid = typeof owner.pid === 'number' && Number.isSafeInteger(owner.pid) && owner.pid > 0 ? owner.pid : undefined
+    // 活 pid 的锁永不按 mtime 回收；只有死 pid 或超过窗口的畸形锁才可回收。
+    if (pid !== undefined && processAlive(pid)) return false
+    const stale = this.now() - info.mtimeMs > LOCK_STALE_MS
+    if (pid === undefined && !stale) return false
+    try {
+      // 删除前重新核对身份与内容，避免在观察后换入的新锁被误删。
+      const again = fs.statSync(lock)
+      if (again.dev !== info.dev || again.ino !== info.ino || again.size !== info.size || again.mtimeMs !== info.mtimeMs) return false
+      if (fs.readFileSync(lock, 'utf8') !== text) return false
+      fs.unlinkSync(lock)
+      return true
+    } catch (error) {
+      return isCode(error, 'ENOENT')
     }
   }
 
