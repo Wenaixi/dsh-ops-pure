@@ -18,7 +18,15 @@ export const MODE_SECTION_ORDERS: Readonly<Record<string, number>> = Object.free
 export function modeSectionName(suffix: string): string { return `${TOOLING_SECTION}:${suffix}` }
 export const TOOL_PREFIX = ''
 // The plugin's second layer executes POSIX commands; pwsh7 uses the host tool.
-export function publicToolName(rawName: string) { return `${TOOL_PREFIX}${rawName}` }
+// Two OPS tools would otherwise carry the host tool's exact name (glob/grep).
+// A conditional same-name registration still shadows an inherited Native
+// provider in child scopes even while unadmitted, and the host has no third-state
+// exemption; distinct public names keep replacement and inheritance honest.
+const PUBLIC_TOOL_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  glob: 'glob_files',
+  grep: 'grep_files',
+})
+export function publicToolName(rawName: string) { return `${TOOL_PREFIX}${PUBLIC_TOOL_NAMES[rawName] ?? rawName}` }
 export const BASH_TOOL = publicToolName(IN_PROCESS_TOOLS[0])
 
 /** Resolve the actual command capability, not the presence of a shell executable. */

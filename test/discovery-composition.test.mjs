@@ -10,6 +10,7 @@ import * as discoveryModule from '../lib/discovery/index.js'
 import * as ptcModule from '../lib/ptc/index.js'
 import { applyComponent } from '../lib/index.js'
 import { definition } from '../lib/file/contract.js'
+import { publicToolName } from '../lib/policy.js'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
 import { isRegistryHost, lookupOf, schemasOf, isOwnedToolName } from './lib/tools-service.mjs'
 import { isPresentationProbe } from '../lib/presentation.js'
@@ -140,19 +141,19 @@ await test('overlapping discovery rows restore nearest ownership and preserve un
     assert.equal(lookupOf(ctx.get('tools'), 'stat', parent), external, 'an unrelated global registration must remain visible')
     removeExternal()
     const first = await mountDiscovery(parent.ctx, { allowedTools: ['grep'], alwaysLoaded: ['grep'] })
-    await waitFor(async () => (await names(ctx, parent)).includes('grep') && (await names(ctx, child)).includes('grep'))
+    await waitFor(async () => (await names(ctx, parent)).includes(publicToolName('grep')) && (await names(ctx, child)).includes(publicToolName('grep')))
     assert.equal((await names(ctx, sibling)).includes('grep'), false)
     const old = lookupOf(ctx.get('tools'), 'discover_tools', parent)
     const second = await mountDiscovery(parent.ctx, { allowedTools: ['diff'], alwaysLoaded: ['diff'] })
-    await waitFor(async () => (await names(ctx, parent)).includes('diff') && !(await names(ctx, parent)).includes('grep'))
+    await waitFor(async () => (await names(ctx, parent)).includes(publicToolName('diff')) && !(await names(ctx, parent)).includes(publicToolName('grep')))
     assert.equal((await old.execute({ query: 'select:grep' }, { agent: parent, signal: new AbortController().signal })).status, 'rejected')
     let changes = 0; const observe = ctx.on('tools/change', () => { ++changes })
     await step(ctx, parent); await step(ctx, child)
     assert.ok(changes < 100, 'unchanged publication must converge'); observe()
     await second.dispose()
-    await waitFor(async () => (await names(ctx, parent)).includes('grep') && !(await names(ctx, parent)).includes('diff'))
+    await waitFor(async () => (await names(ctx, parent)).includes(publicToolName('grep')) && !(await names(ctx, parent)).includes(publicToolName('diff')))
     await first.dispose()
-    await waitFor(async () => (await names(ctx, parent)).includes('discover_tools') && !(await names(ctx, parent)).includes('grep'))
+    await waitFor(async () => (await names(ctx, parent)).includes('discover_tools') && !(await names(ctx, parent)).includes(publicToolName('grep')))
     const fileRow = await mountFile()
     await waitFor(async () => (await names(ctx, parent)).includes('read_files'))
     const restriction = await parent.ctx.plugin({ inject: ['tools'], apply(inner) { inner.tools.restrict({ deny: ['read_files'] }) } })
@@ -202,7 +203,7 @@ await test('same-scope PTC rows also use unique owned sections and restore the p
     const first = await mount('stat')
     await waitFor(async () => (await names(ctx, owner)).includes('stat'))
     const second = await mount('grep')
-    await waitFor(async () => (await names(ctx, owner)).includes('grep') && !(await names(ctx, owner)).includes('stat'))
+    await waitFor(async () => (await names(ctx, owner)).includes(publicToolName('grep')) && !(await names(ctx, owner)).includes('stat'))
     const captured = await prepareStep(ctx, owner)
     try {
       assert.equal(captured.assembly.sections.filter(section => section.name.startsWith('dsh-ops:repository-tooling:mode-ptc') && section.text).length, 1)

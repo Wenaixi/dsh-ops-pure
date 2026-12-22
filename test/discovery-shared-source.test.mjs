@@ -14,6 +14,7 @@ import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep, executeCall } from './lib/executor.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { definitionsOf, executableOf, lookupOf } from './lib/tools-service.mjs'
+import { publicToolName } from '../lib/policy.js'
 import { requireWorker, WORKER } from './lib/boundary.mjs'
 requireWorker('discovery-shared-source')
 await test('discovery commits stat/grep next step and withdraws without stopping PTC', () => withTempDir('discovery-shared', async root => {
@@ -49,18 +50,18 @@ await test('discovery commits stat/grep next step and withdraws without stopping
     const first = await prepare()
     for (const api of ['stat', 'grep']) {
       const selected = await call(first, 'discover_tools', { query: `select:${api}` })
-      assert.deepEqual(selected.value.activated, [`${api}`])
-      assert.equal(executableOf(tools, `${api}`, agent, first.toolSet), undefined)
+      assert.deepEqual(selected.value.activated, [publicToolName(api)])
+      assert.equal(executableOf(tools, publicToolName(api), agent, first.toolSet), undefined)
     }
     await ctx.serial('session/event', agent.session, { type: 'step/end', turn: 1, step: 1 })
     const native = await prepare(), stat = executableOf(tools, 'stat', agent, native.toolSet)
     assert.ok(stat)
     const queries = { stat: { path: 'note' }, grep: { pattern: 'fixture', path: '.' } }
     for (const [api, args] of Object.entries(queries)) {
-      const result = await call(native, `${api}`, args)
+      const result = await call(native, publicToolName(api), args)
       assert.equal(result.isError, false, JSON.stringify(result))
       assert.equal(result.value.status, 'completed', JSON.stringify(result))
-      assert.equal(executableOf(tools, `${api}`, sibling), undefined)
+      assert.equal(executableOf(tools, publicToolName(api), sibling), undefined)
     }
     await ctx.serial('session/event', agent.session, { type: 'step/end', turn: 1, step: 2 })
     assert.equal(lookupOf(tools, 'stat', agent), stat, 'unchanged selection preserves identity')
@@ -74,13 +75,13 @@ await test('discovery commits stat/grep next step and withdraws without stopping
     await ptc
     for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve))
     await ctx.serial('agent/created', { agent })
-    for (const api of SHARED_FILE_APIS) assert.equal(definitionsOf(tools, agent).filter(def => def.name === `${api}`).length, 1)
+    for (const api of SHARED_FILE_APIS) assert.equal(definitionsOf(tools, agent).filter(def => def.name === publicToolName(api)).length, 1)
     await select('ptc')
     let step = await prepare()
     const canonical = executableOf(tools, 'stat', agent, step.toolSet)
     assert.ok(canonical.output.schema)
     for (const [api, args] of Object.entries(queries)) {
-      const result = await call(step, 'run_code', { description: api, code: `const result = await tools.${api}(${JSON.stringify(args)}); inspect(JSON.stringify(result));` })
+      const result = await call(step, 'run_code', { description: api, code: `const result = await tools.${publicToolName(api)}(${JSON.stringify(args)}); inspect(JSON.stringify(result));` })
       assert.equal(result.isError, false, JSON.stringify(result))
       assert.equal(result.value.logs.some(line => line.includes('"status":"completed"')), true, JSON.stringify(result))
     }

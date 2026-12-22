@@ -33,8 +33,8 @@ The shared catalogue has 20 entries. The generated PTC SDK contains 18 APIs: 15 
 | --- | --- | --- |
 | `read_files` | Resident bounded UTF-8 ranges from 1-32 files | No command permission gate¹ |
 | `inspect_local_file` | Bounded UTF-8 text lines and hex | No command permission gate¹ |
-| `grep` | Rust regex search, multiple file filters, counts/summaries | No command permission gate¹ |
-| `glob` | Multiple path patterns with exclusions | No command permission gate¹ |
+| `grep_files` | Rust regex search, multiple file filters, counts/summaries | No command permission gate¹ |
+| `glob_files` | Multiple path patterns with exclusions | No command permission gate¹ |
 | `replace` | Mechanical cross-file literal replacement; use host edit for precise changes | No command permission gate¹ |
 | `write_file` / `edit_file` | File writes and atomic edits within one file, retaining revision/CAS | Writes follow current authority¹ |
 | `diff` / `stat` | Compare text and inspect metadata | No command permission gate¹ |
@@ -52,8 +52,8 @@ The shared catalogue has 20 entries. The generated PTC SDK contains 18 APIs: 15 
 
 ## Preset modes — file tools
 
-Standard and Cordis publish the resident OPS file surface: `inspect_local_file`, `glob`
-and `grep`. Load `read_files` and `result` through discovery when needed. The Minimal preset publishes
+Standard and Cordis publish the resident OPS file surface: `inspect_local_file`, `glob_files`
+and `grep_files`. Load `read_files` and `result` through discovery when needed. The Minimal preset publishes
 no resident file tool; its sessions receive the dynamic-loading entry and activate advanced contracts
 through [tool discovery](discovery.md). PTC mode exposes the same capabilities through the typed SDK.
 Routing lists only the tools currently published in that scope.
@@ -76,7 +76,7 @@ Native emits a file header, numbered escaped source lines and revision/continuat
 | `encoding` | `utf-8` | Encoding |
 | `view` | `text` \| `hex` | View mode |
 
-### `glob`
+### `glob_files`
 
 The discovered file-tool schemas include concise field-level help. `pattern` here is a JSON array of quoted strings, unlike the single regex string accepted by `grep` or the literal strings accepted by `replace`. Search defaults, output modes and preview flags are described on the corresponding fields; validation constraints are unchanged.
 
@@ -117,7 +117,7 @@ Dot-prefixed directories (`.github`, `.vscode`, `.config`) are pruned by default
 | `limit` | integer 1–10000 | Maximum entries |
 | `includeHidden` | boolean | Traverse dot-prefixed directories; default `false` |
 
-### `grep`
+### `grep_files`
 
 Search UTF-8 files below `path` with Rust regex, bounded output, paging and optional line context. `pattern` is **one** regex string; filter files with `glob`, an array in the same syntax that tool accepts. **There is no `include` field.** `glob` may contain only exclusions ("everything except"); when `path` is a single file, `glob` is ignored.
 
