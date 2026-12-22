@@ -22,7 +22,9 @@ jobs:
         include:
           - { runner: windows-latest, target: win32-x64, triple: x86_64-pc-windows-msvc }
           - { runner: ubuntu-24.04, target: linux-x64, triple: x86_64-unknown-linux-musl }
-          - { runner: macos-15, target: darwin-arm64, triple: aarch64-apple-darwin }
+          # arm64 运行时由 ci.yml 在真 arm64 主机上验证；这里在 Intel macOS 上交叉编译，
+          # 避免发布被 GitHub 间歇性的 macOS arm64 Runner 容量短缺卡住。
+          - { runner: macos-15-intel, target: darwin-arm64, triple: aarch64-apple-darwin }
           - { runner: macos-15-intel, target: darwin-x64, triple: x86_64-apple-darwin }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
