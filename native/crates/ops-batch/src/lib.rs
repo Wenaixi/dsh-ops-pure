@@ -411,7 +411,8 @@ mod tests {
                             true,
                             vec![root.join(".ssh").to_string_lossy().into_owned()],
                         );
-                        let error = run(dir, store, &req).expect_err("credential destination must fail");
+                        let error =
+                            run(dir, store, &req).expect_err("credential destination must fail");
                         assert_eq!(
                             error.code, "CREDENTIAL_DENIED",
                             "{action} {op} {dest}: {}",
@@ -457,9 +458,13 @@ mod tests {
                 true,
                 vec![root.join("out").join(".ssh").to_string_lossy().into_owned()],
             );
-            let error = paths::copy(dir, "source", "out", &req).expect_err("child destination must be fenced");
+            let error = paths::copy(dir, "source", "out", &req)
+                .expect_err("child destination must be fenced");
             assert_eq!(error.code, "CREDENTIAL_DENIED", "{}", error.message);
-            assert!(!root.join("out").join(".ssh").exists(), "credential child must not be created");
+            assert!(
+                !root.join("out").join(".ssh").exists(),
+                "credential child must not be created"
+            );
 
             let allowed = request(
                 root,
@@ -488,7 +493,12 @@ mod tests {
             );
             let planned = run(dir, store, &plan).expect("plan without credential fence");
             let id = planned["id"].as_str().expect("job id").to_owned();
-            let resume = request(root, json!({ "action": "resume", "id": id }), true, Vec::new());
+            let resume = request(
+                root,
+                json!({ "action": "resume", "id": id }),
+                true,
+                Vec::new(),
+            );
             let error = run(dir, store, &resume).expect_err("resume must authorize destination");
             assert_eq!(error.code, "CREDENTIAL_DENIED", "{}", error.message);
             assert!(!root.join(".env").exists());
@@ -511,7 +521,8 @@ mod tests {
                 true,
                 Vec::new(),
             );
-            let error = run(dir, store, &via_ref).expect_err("operationsRef must authorize destination");
+            let error =
+                run(dir, store, &via_ref).expect_err("operationsRef must authorize destination");
             assert_eq!(error.code, "CREDENTIAL_DENIED", "{}", error.message);
             assert!(!root.join(".env").exists());
         });

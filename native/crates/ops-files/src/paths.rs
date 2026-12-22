@@ -295,7 +295,12 @@ fn scan_node(dir: &Dir, name: &str, kind: Kind, s: &mut Scan, depth: usize) -> R
 }
 // No overwrites: files use CREATE_NEW; directories are created exclusively.
 // A partial copy is intentionally retained and settled as unknown, never silently retried.
-pub fn copy(root: &Dir, source: &str, dest: &str, request: &crate::contract::Request) -> Result<()> {
+pub fn copy(
+    root: &Dir,
+    source: &str,
+    dest: &str,
+    request: &crate::contract::Request,
+) -> Result<()> {
     let (sd, sn) = parent(root, source)?;
     let (dd, dn) = parent(root, dest)?;
     copy_node(&sd, &sn, &dd, &dn, dest, request, 0, &mut 0)

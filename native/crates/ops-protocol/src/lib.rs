@@ -406,8 +406,15 @@ mod tests {
     #[test]
     fn denies_toml_credential_names_like_the_host() {
         let request = denying_request();
-        for denied in ["C:/x/credentials.toml", "C:/x/credentials.yaml", "C:/x/app-credentials.json"] {
-            assert!(request.denies_path(std::path::Path::new(denied)), "{denied} must be denied");
+        for denied in [
+            "C:/x/credentials.toml",
+            "C:/x/credentials.yaml",
+            "C:/x/app-credentials.json",
+        ] {
+            assert!(
+                request.denies_path(std::path::Path::new(denied)),
+                "{denied} must be denied"
+            );
         }
         assert!(!request.denies_path(std::path::Path::new("C:/x/credentials-notes.md")));
     }
@@ -434,7 +441,10 @@ mod tests {
             "/root/.npmrc",
             "/home/u/.cargo/credentials.toml",
         ] {
-            assert!(request.denies_path(std::path::Path::new(denied)), "{denied} must be denied");
+            assert!(
+                request.denies_path(std::path::Path::new(denied)),
+                "{denied} must be denied"
+            );
         }
         for allowed in [
             r"\\server\share\project\plain.txt",
@@ -445,10 +455,15 @@ mod tests {
             "/home/u/project/plain.txt",
             "/root/project/plain.txt",
         ] {
-            assert!(!request.denies_path(std::path::Path::new(allowed)), "{allowed} must stay readable");
+            assert!(
+                !request.denies_path(std::path::Path::new(allowed)),
+                "{allowed} must stay readable"
+            );
         }
         let mut unfenced = denying_request();
         unfenced.deny_credential_names = false;
-        assert!(!unfenced.denies_path(std::path::Path::new(r"\\wsl.localhost\Temp\home\u\.aws\credentials")));
+        assert!(!unfenced.denies_path(std::path::Path::new(
+            r"\\wsl.localhost\Temp\home\u\.aws\credentials"
+        )));
     }
 }
