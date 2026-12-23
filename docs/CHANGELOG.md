@@ -13,7 +13,7 @@
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-23
+## [0.2.1] - 2026-12-23
 
 ### Changed
 
@@ -30,6 +30,10 @@
 
 ### Fixed
 
+- **bare 变体包可正常发布**：`pack-variant.mjs` 生成的 `dsh-ops-pure` 清单沿用了源包的
+  `"private": true`，npm 因而以 `EPRIVATE` 拒绝发布；变体清单现在显式移除该字段。
+  `0.2.0` 的 scoped 包 `@wenaixi/dsh-ops-pure` 曾单独发布成功，本次 `0.2.1` 一并补齐
+  bare 包与 GitHub Release，`0.2.0` 不再作为完整版本。
 - **cache reclaim 的隔离代清理与回收字节统计**：通用循环不再直接改名删除 `ipc-quarantine`，
   隔离代只由 `reclaimBashGenerations` 在 IPC 生命周期锁与租约复核下清理（删除失败也不再留下
   IPC 清单认不出的 `.reclaim-*` 名字）；reused/restored 的 Niubash 兄弟目录只是移动，不再计入
@@ -229,6 +233,6 @@
   配置热更新改/恢复后转储同步、服务不中断；卸载后插件段消失、补丁层无残留。
   隔离实例已删除。
 
-[Unreleased]: https://github.com/Wenaixi/dsh-ops-pure/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/Wenaixi/dsh-ops-pure/releases/tag/v0.2.0
+[Unreleased]: https://github.com/Wenaixi/dsh-ops-pure/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/Wenaixi/dsh-ops-pure/releases/tag/v0.2.1
 [0.1.0]: https://github.com/Wenaixi/dsh-ops-pure/releases/tag/v0.1.0
