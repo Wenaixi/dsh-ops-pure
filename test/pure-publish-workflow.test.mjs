@@ -79,6 +79,13 @@ await test('release notes come from the extractor, not an inline \\z lookahead',
   assert.doesNotMatch(release, /--input-type=module -e/u, 'the inline JS extraction is back')
 })
 
+await test('npm publish receives an explicit ./ tarball path', () => {
+  // npm reads a bare two-segment relative path (dist-release/x.tgz) as the
+  // github:owner/repo shorthand and tries to clone it over SSH; ./ pins it local.
+  assert.doesNotMatch(release, /npm publish "\$TGZ"/u, 'a bare dist-release tarball path is read as an owner/repo shorthand')
+  assert.match(release, /npm publish "\.\/\$TGZ"/u, 'the publish step no longer names the local tarball explicitly')
+})
+
 await test('the gate refuses a tag without a green CI required check', () => {
   const step = stepNamed('gate', 'Require a green CI required check on the tagged commit')
   assert.ok(step, 'the gate no longer requires a green CI required check')

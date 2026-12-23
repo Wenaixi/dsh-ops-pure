@@ -288,7 +288,7 @@ jobs:
           node -e "const j=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8')); if (j.name!==process.argv[2]||j.version!==process.argv[3]) { console.error('::error::tarball is '+j.name+'@'+j.version+', expected '+process.argv[2]+'@'+process.argv[3]); process.exit(1) }" "$PKG_JSON" "@wenaixi/dsh-ops-pure" "$VERSION"
           rm -f "$PKG_JSON"
           echo "publishing scoped tarball: $TGZ"
-          if npm publish "$TGZ" --provenance --access public; then
+          if npm publish "./$TGZ" --provenance --access public; then
             exit 0
           fi
           echo "OIDC publish failed; retrying with NPM_TOKEN" >&2
@@ -296,7 +296,7 @@ jobs:
             echo "::error::no NPM_TOKEN secret and OIDC unavailable"
             exit 1
           fi
-          npm publish "$TGZ" --access public
+          npm publish "./$TGZ" --access public
       - name: Publish bare package to npm (idempotent)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -314,7 +314,7 @@ jobs:
           node -e "const j=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8')); if (j.name!==process.argv[2]||j.version!==process.argv[3]) { console.error('::error::tarball is '+j.name+'@'+j.version+', expected '+process.argv[2]+'@'+process.argv[3]); process.exit(1) }" "$PKG_JSON" "dsh-ops-pure" "$VERSION"
           rm -f "$PKG_JSON"
           echo "publishing bare tarball: $TGZ"
-          if npm publish "$TGZ" --provenance --access public; then
+          if npm publish "./$TGZ" --provenance --access public; then
             exit 0
           fi
           echo "OIDC publish failed; retrying with NPM_TOKEN" >&2
@@ -322,7 +322,7 @@ jobs:
             echo "::error::no NPM_TOKEN secret and OIDC unavailable"
             exit 1
           fi
-          npm publish "$TGZ" --access public
+          npm publish "./$TGZ" --access public
       - name: Create or refresh GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
