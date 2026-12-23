@@ -82,6 +82,9 @@ await test('pack-variant repairs and verifies the variant tarball before printin
   for (const platform of ['linux-x64', 'darwin-arm64', 'darwin-x64']) {
     assert.ok(source.includes(`'${platform}'`), `the repair no longer requires the ${platform} runtime`)
   }
+  // 源包是 private 的；变体是发布物，清单里必须清掉该字段，否则 npm 报 EPRIVATE。
+  assert.match(source, /j\.name = targetName; delete j\.private/u,
+    'pack-variant no longer clears private from the variant manifest')
 })
 
 await test('reject missing targets, duplicates, unknown runtime, traversal, links and corrupt archives without replacing input', () =>

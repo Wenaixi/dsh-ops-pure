@@ -40,7 +40,8 @@ function rewriteJson(rel, fn) {
   writeFileSync(p, JSON.stringify(j, null, 2) + '\n')
 }
 // 1) package.json name + lockfile mirror
-rewriteJson('package.json', j => { j.name = targetName })
+// 源包标记 private 以防误发；变体是正式发布物，必须清掉，否则 npm 报 EPRIVATE。
+rewriteJson('package.json', j => { j.name = targetName; delete j.private })
 // 插件清单的 name 也必须等于包名：validate-manifest 会断言二者一致，
 // 只改 package.json 会让变体包的清单身份停在源包名上。
 if (existsSync(join(staged, 'dsh-plugin.json'))) rewriteJson('dsh-plugin.json', j => { j.name = targetName })
