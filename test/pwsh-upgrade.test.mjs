@@ -198,7 +198,8 @@ await test('a payload release records the package at its declared pin, not the m
     mainArchive(path.join(dist, flatTarball(manifest.name, manifest.version)))
     await writeReleaseRecords(context, [{ pkg, provenance }])
     assert.equal(await stepCheck(context), 0, 'a payload pinned at its own version must pass the release gate')
-    fs.writeFileSync(path.join(stage, 'provenance.json'), JSON.stringify({ ...provenance, version: manifest.version }))
+    // pin 与主版本可能同号，负向用例必须用一个必然不同的合法 semver。
+    fs.writeFileSync(path.join(stage, 'provenance.json'), JSON.stringify({ ...provenance, version: `${payloadPin}-stale` }))
     assert.ok(await stepCheck(context) > 0, 'reporting the main version for the payload must fail')
   })
 })
