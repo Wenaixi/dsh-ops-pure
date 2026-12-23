@@ -13,13 +13,10 @@ diagnostics, while external Native plugins may use the [provider contract](exter
 | `@wenaixi/dsh-ops-pure` | Single-row bundle (card title `dsh-ops`): built-in Standard/Cordis Native tools, PTC typed APIs, Minimal dynamic surface, and optional custom consumers | On | Depends on the selected preset and presentation |
 | `dsh-ops/panel` | Legacy entry retained for old profiles; use `panel.enabled` in the merged row | Off | None; see the [configuration reference](configuration-reference.md) |
 | `dsh-ops/tui` | Legacy entry retained for old profiles; use `tui.enabled` in the merged row | Off | None; see the [sidebar guide](tui-panel.md) |
-| `dsh-ops/mode-ops-ptc` | Legacy mode row retained for old profiles; use the merged row's `ops-ptc` section | On (inert and warns under the merged bundle) | Typed PTC APIs for `ops-ptc` sessions only; publishes nothing under the merged bundle |
 
 The `@wenaixi/dsh-ops-pure` row owns built-in and explicitly configured consumer plans. Native discovery and the PTC SDK loader are independent publication choices; file replacement and host-shell hiding are independent masks. Legacy entries remain only so old profiles can load; new configuration belongs to the single row. The former
 `dsh-ops/shell`, `dsh-ops/file`, `dsh-ops/ptc` and `dsh-ops/hide-official` modules remain as
 unsupported legacy exports for old profiles and are not part of the bundle.
-
-`ops-ptc` is the merged row's fifth built-in mode: the plugin registers the preset at runtime through the host `agentPresets.register` (definition from the shipped `presets/ops-ptc.patch.yml` fragment parsed by the host's `loadOverlayPatches`), so the plugin manager has no matching preset row; disabling or unloading the plugin row removes the preset together with the tool surface. The default preset is never written automatically: the detail page's button makes `ops-ptc` the default once (`applied`/`no-update`/`unavailable`/`failed`), while apply, remount and unload leave the operator's own choice alone; see [Presets and the default mode](presets.md). It publishes only the JSON directory (`discover_tool` and `tool_info`) and adds the YAML-only `batchingGuidance`: the English lesson arrives once as a user-role message on the first accepted pre-step batch (from `prompts/batching-guidance.md`; source kind `dsh-ops:batching-guidance`, no plugin envelope, never the system prompt), and a **root** `run_code` program that breaks one of the three latched shape categories — `bypass`, `plan` or `shape` — queues one short notice (source kind `dsh-ops:batching-notice`) that the next pre-step appends as a user-role message; each category latches once per turn, a compliant program re-arms it, priority is `bypass` → `plan` → `shape`, and the program is never blocked or rewritten. A legacy profile that still names `dsh-ops/mode-ops-ptc` loads that module; under the merged bundle it only warns and stays inert, and its configuration belongs in the merged row's `ops-ptc` section.
 
 The former `dsh-ops/background` component (FastCtx background jobs: `ops_run`, `ops_run_background`, `ops_job_output`, `ops_job_list`, `ops_job_kill`) has been removed. A profile row that still names it loads as a no-op: it accepts any config, publishes nothing, and logs one warning that the row can be deleted.
 
@@ -176,9 +173,8 @@ Each reader separates scan, page, display and reference-capture completeness. A 
 
 The `dsh-ops/mode-ptc` row is on by default and publishes these tools only in sessions composed from
 the PTC preset. Its host row switch preserves explicit disablement and its configured pool. The merged
-row describes it with the `ptc` section; the `ops-ptc` section publishes only the JSON directory and adds the
-batch-call guidance by default (its preset is registered at plugin runtime). See the OPS PTC mode section of
-the [configuration reference](configuration-reference.md).
+row describes it with the `ptc` section, which delivers the batch-call guidance by default. See the
+[configuration reference](configuration-reference.md).
 
 ### `batch`
 
@@ -308,7 +304,6 @@ The on-demand `read_files` is not the counterpart for `read`; Standard and Cordi
 
 The single row exports StandardSchemaV1 validation and public JSON schema descriptors. Its browser
 page uses native Switch controls; see [configuration](configuration-reference.md).
-
 
 ---
 

@@ -33,11 +33,10 @@ import { registryDefinitions } from './host.mjs'
  * "the OPS tools in this scope" cannot filter on spelling: a host tool or the
  * PTC transport (`run_code`) would otherwise slip in, and a prefix filter would
  * now match nothing at all. The registry is the authority for the catalogue
- * tools; `status` (the integration diagnosis) and the PTC directory pair
- * (`discover_tool`, `tool_info`) are published by rows of their own, so they are
- * named here once instead of being re-guessed in every fixture.
+ * tools; `status` (the integration diagnosis) is published by a row of its own,
+ * so it is named here once instead of being re-guessed in every fixture.
  */
-const UNCATALOGUED_TOOL_NAMES = Object.freeze(['status', 'discover_tool', 'tool_info'])
+const UNCATALOGUED_TOOL_NAMES = Object.freeze(['status'])
 export const OWNED_TOOL_NAMES = Object.freeze(new Set([
   ...CAPABILITIES.map(entry => publicToolName(entry.rawName)),
   ...UNCATALOGUED_TOOL_NAMES.map(publicToolName),

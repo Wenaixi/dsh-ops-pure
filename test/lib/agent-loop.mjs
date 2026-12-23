@@ -67,7 +67,7 @@ export async function bootLoop(root, { ptcMode = false, discoveryConfig = {}, pr
   })
   // Without a row the composition is the custom-preset integration fixture; with
   // one it is the shipped single row exactly as a profile mounts it, so a suite
-  // can exercise a real mode (e.g. ops-ptc) instead of a synthetic preset.
+  // can exercise a real mode (e.g. ptc) instead of a synthetic preset.
   const composition = row === undefined
     ? integration({ preset, profile: ptcMode ? 'ptc' : 'native', binaryPath: WORKER, required: true, ...discoveryConfig })
     : { name: 'dsh-ops-shipped-row', apply: inner => applyShippedRow(inner, row) }

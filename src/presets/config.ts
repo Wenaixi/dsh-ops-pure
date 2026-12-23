@@ -14,7 +14,6 @@ import type { ModeId } from './types.js'
 /** One mode row's resolved configuration. */
 export interface ModeConfig extends ResolvedConfig {
   allowedTools: PtcConfig['allowedTools']
-  toolIndexFile: PtcConfig['toolIndexFile']
   alwaysLoaded: PtcConfig['alwaysLoaded']
   /** Explicit first-round disclosure tier; the default 'on-demand' is the legacy path (#986). */
   disclosurePolicy: DisclosurePolicy
@@ -28,7 +27,7 @@ export interface ModeConfig extends ResolvedConfig {
   dynamicTools: boolean
   /** Publish baseline file tools independently of progressive discovery. */
   residentTools: boolean
-  /** Append batching guidance to PTC tool results (YAML-only; defaults on for OPS PTC). */
+  /** Deliver the batching lesson and notices (YAML-only; defaults on for the ptc mode). */
   batchingGuidance: boolean
   /** Emit one structured line per delivered batching notice (YAML-only diagnostics). */
   batchingTelemetry: boolean
@@ -40,14 +39,14 @@ export const MODE_CONFIG_KEYS: readonly string[] = Object.freeze([
   'binaryPath', 'required', 'denyCredentialReads', 'promptPolicy', 'extraGuidance',
   'bashPath', 'publishBashTool', 'allowSystemShellFallback', 'configUpdateVersion',
   'spillRetentionDays', 'spillTotalBudgetMiB', 'spillSweepEnabled',
-  'allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile',
+  'allowedTools', 'alwaysLoaded', 'disclosurePolicy',
   'bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools', 'residentTools',
   'batchingGuidance', 'batchingTelemetry',
 ])
 
-const PTC_KEYS = new Set(['allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile'])
+const PTC_KEYS = new Set(['allowedTools', 'alwaysLoaded', 'disclosurePolicy'])
 /** The mode rows that own a PTC publication surface, hence the disclosure policy. */
-export const PTC_POLICY_MODES: readonly ModeId[] = Object.freeze(['ptc', 'ops-ptc'])
+export const PTC_POLICY_MODES: readonly ModeId[] = Object.freeze(['ptc'])
 /** Boolean switches and gates, each supplying its own default below. */
 const SWITCH_KEYS = new Set(['bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools', 'residentTools', 'batchingGuidance', 'batchingTelemetry'])
 
@@ -68,11 +67,10 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
       throw new ConfigError(`unknown key(s) ${JSON.stringify(key)}; accepted keys are ${MODE_CONFIG_KEYS.map(entry => JSON.stringify(entry)).join(', ')}`)
     }
   }
-  if (Object.hasOwn(raw, 'toolIndexFile') && mode !== undefined && mode !== 'ops-ptc') throw new ConfigError('toolIndexFile applies to the ops-ptc row only')
   // The disclosure policy names a PTC publication tier: a row without a PTC
   // surface must fail loud instead of silently carrying the key.
   if (Object.hasOwn(raw, 'disclosurePolicy') && mode !== undefined && !PTC_POLICY_MODES.includes(mode)) {
-    throw new ConfigError('disclosurePolicy applies to PTC rows only (ptc, ops-ptc)')
+    throw new ConfigError('disclosurePolicy applies to PTC rows only (ptc)')
   }
   const core = Object.fromEntries(Object.entries(raw).filter(([key]) => !PTC_KEYS.has(key) && !SWITCH_KEYS.has(key)))
   const ptc = Object.fromEntries(Object.entries(raw).filter(([key]) => PTC_KEYS.has(key)))
@@ -87,11 +85,11 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
   const resolved = resolveConfig({ ...core, publishBashTool: bash })
   const api = parsePtcConfig(ptc)
   return { ...resolved, allowedTools: api.allowedTools, alwaysLoaded: api.alwaysLoaded,
-    disclosurePolicy: api.disclosurePolicy ?? 'on-demand', toolIndexFile: api.toolIndexFile,
+    disclosurePolicy: api.disclosurePolicy ?? 'on-demand',
     bash, hidePwsh: sw('hidePwsh', true),
     hideOfficialTools: sw('hideOfficialTools', true), dynamicTools: sw('dynamicTools', true),
     residentTools: mode !== 'minimal' && sw('residentTools', true),
-    batchingGuidance: sw('batchingGuidance', mode === 'ops-ptc'), batchingTelemetry: sw('batchingTelemetry', false) }
+    batchingGuidance: sw('batchingGuidance', mode === 'ptc'), batchingTelemetry: sw('batchingTelemetry', false) }
 }
 
 /**
@@ -100,9 +98,6 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
  * @returns field descriptors for the row settings form.
  */
 export function modeFields(mode: ModeId): Record<string, Field> {
-  // The compact directory preset has exactly one meaningful switch: whether the
-  // JSON directory is published. Other keys stay YAML-only.
-  if (mode === 'ops-ptc') return { dynamicTools: editable('boolean', 'Publish the JSON tool directory to this mode.') }
   // Minimal has no resident file surface; enhanced presets expose its switch.
   // Other accepted keys stay YAML-only to keep the settings page small.
   return {

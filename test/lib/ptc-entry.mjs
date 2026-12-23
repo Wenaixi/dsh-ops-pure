@@ -198,10 +198,10 @@ export async function bootEntryGroup(root, { preset = TARGET_PRESET, switches = 
   // must never paste one preset's shipped default onto another preset: an earlier
   // version injected `{ batchingGuidance: true }` into the ptc row, so the
   // environment report "verified" a value the shipped row does not have
-  // (src/presets/config.ts defaults batchingGuidance on for ops-ptc only).
+  // (src/presets/config.ts defaults batchingGuidance on for the ptc mode).
   const row = entryRow(mode ?? 'standard', { worker, switches })
   const environment = await collectEnvironment({ root, preset, mode, worker, row, sandboxMode })
-  const ptcPresentation = executor === 'native' ? false : executor === 'ptc' ? true : mode === 'ops-ptc' || mode === 'ptc'
+  const ptcPresentation = executor === 'native' ? false : executor === 'ptc' ? true : mode === 'ptc'
   try {
     const host = await bootLoop(root, { ptcMode: ptcPresentation, preset, row, hostPlugins })
     return { booted: true, host, root, worker, preset, mode, environment, close: () => host.close() }

@@ -227,7 +227,7 @@ await test('surface, providers, diagnostics, result-admission, and job-wait work
   }
   const sections = []
   ctx.provide('systemPrompt', prompt)
-  const agent = { id: 'a3-agent', session: { id: 'a3-sess', header: { cwd: process.cwd(), agentPreset: 'ops-ptc' } } }
+  const agent = { id: 'a3-agent', session: { id: 'a3-sess', header: { cwd: process.cwd(), agentPreset: 'ptc' } } }
   agent.ctx = createScope(ctx, agent).ctx
 
   // surfaceOf / visibleNames / nativeProviders work without tools.definitions
@@ -273,7 +273,7 @@ await test('surface, providers, diagnostics, result-admission, and job-wait work
   admission.dispose()
 
   // diagnostics works without tools.resolve() or tools.definitions(), single-line RUNTIME_UNAVAILABLE
-  await ctx.plugin(integration({ preset: 'ops-ptc', profile: 'ptc', binaryPath: path.join(tmpdir(), 'nonexistent-alpha3-worker-' + Date.now()) }))
+  await ctx.plugin(integration({ preset: 'ptc', profile: 'ptc', binaryPath: path.join(tmpdir(), 'nonexistent-alpha3-worker-' + Date.now()) }))
   const diag = await diagnose(ctx, agent)
   const runtimeIssue = diag.issues.find(i => i.code === 'RUNTIME_UNAVAILABLE')
   assert.ok(runtimeIssue, 'diagnostics reports missing worker on alpha.3 without ADMISSION_UNAVAILABLE')

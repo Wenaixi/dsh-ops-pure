@@ -35,32 +35,32 @@ const ROW_RESIDENT_OFF = ['load_sdk']
 
 await test('resolver: the five legacy inputs land where the truth table claims', () => {
   const base = resolveMergedConfig()
-  assert.equal(base['ops-ptc'].enabled, true)
-  assert.equal(base['ops-ptc'].config.dynamicTools, true)
-  assert.equal(base['ops-ptc'].config.residentTools, true)
-  assert.deepEqual(base['ops-ptc'].config.allowedTools, PTC_LOADABLE_TOOLS)
-  assert.deepEqual(base['ops-ptc'].config.alwaysLoaded, [])
+  assert.equal(base.ptc.enabled, true)
+  assert.equal(base.ptc.config.dynamicTools, true)
+  assert.equal(base.ptc.config.residentTools, true)
+  assert.deepEqual(base.ptc.config.allowedTools, PTC_LOADABLE_TOOLS)
+  assert.deepEqual(base.ptc.config.alwaysLoaded, [])
   // Row 2: the global switch gates every mode and preserves saved intent.
   const global = resolveMergedConfig({ global: { dynamicTools: false } })
   assert.equal(global.global.dynamicTools, false)
-  for (const mode of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']) {
+  for (const mode of ['minimal', 'standard', 'ptc', 'cordis']) {
     assert.equal(dynamicForMode(global[mode], global.global), false, mode)
     assert.equal(effectiveMode(global[mode], global.global).dynamicTools, false, mode)
   }
-  assert.equal('dynamicTools' in (global['ops-ptc'].raw ?? {}), false, 'an absent row key still means on')
+  assert.equal('dynamicTools' in (global.ptc.raw ?? {}), false, 'an absent row key still means on')
   // Row 3: a row-level off gates that row only.
-  const row = resolveMergedConfig({ 'ops-ptc': { dynamicTools: false } })
-  assert.equal(effectiveMode(row['ops-ptc'], row.global).dynamicTools, false)
-  assert.equal(dynamicForMode(row['ops-ptc'], row.global), false)
+  const row = resolveMergedConfig({ ptc: { dynamicTools: false } })
+  assert.equal(effectiveMode(row.ptc, row.global).dynamicTools, false)
+  assert.equal(dynamicForMode(row.ptc, row.global), false)
   assert.equal(dynamicForMode(row.standard, row.global), true, 'row-level off leaves other rows on')
   // Row 4: alwaysLoaded rides the resident set while the loader is off.
-  const always = resolveMergedConfig({ 'ops-ptc': { dynamicTools: false, alwaysLoaded: ['stat'] } })
-  assert.deepEqual(always['ops-ptc'].config.alwaysLoaded, ['stat'])
-  assert.deepEqual(always['ops-ptc'].config.allowedTools, PTC_LOADABLE_TOOLS, 'the cap is untouched')
-  assert.equal(always['ops-ptc'].config.dynamicTools, false)
+  const always = resolveMergedConfig({ ptc: { dynamicTools: false, alwaysLoaded: ['stat'] } })
+  assert.deepEqual(always.ptc.config.alwaysLoaded, ['stat'])
+  assert.deepEqual(always.ptc.config.allowedTools, PTC_LOADABLE_TOOLS, 'the cap is untouched')
+  assert.equal(always.ptc.config.dynamicTools, false)
   // Row 5: residentTools is row-local; there is no global resident switch.
-  const resident = resolveMergedConfig({ 'ops-ptc': { residentTools: false } })
-  assert.equal(resident['ops-ptc'].config.residentTools, false)
+  const resident = resolveMergedConfig({ ptc: { residentTools: false } })
+  assert.equal(resident.ptc.config.residentTools, false)
   assert.equal(resident.global.dynamicTools, true)
 })
 
@@ -85,10 +85,10 @@ await test('today alwaysLoaded escapes the allowedTools cap with no diagnostic (
   // startup list is validated against the loadable pool only, never against
   // allowedTools, and a residentTools:false row keeps the list in config while
   // publication drops it. Whether to diagnose is a maintainer decision (#985).
-  const escaped = resolveModeConfig({ allowedTools: ['grep'], alwaysLoaded: ['stat'] }, 'ops-ptc')
+  const escaped = resolveModeConfig({ allowedTools: ['grep'], alwaysLoaded: ['stat'] }, 'ptc')
   assert.deepEqual(escaped.allowedTools, ['grep'])
   assert.deepEqual(escaped.alwaysLoaded, ['stat'], 'stat stays resident though the cap omits it')
-  const suppressed = resolveModeConfig({ residentTools: false, alwaysLoaded: ['stat'] }, 'ops-ptc')
+  const suppressed = resolveModeConfig({ residentTools: false, alwaysLoaded: ['stat'] }, 'ptc')
   assert.equal(suppressed.residentTools, false)
   assert.deepEqual(suppressed.alwaysLoaded, ['stat'], 'kept in config; publication drops the resident set')
 })
@@ -123,7 +123,7 @@ async function setup(cwd, mode, switches, global = {}) {
   ctx.provide('agents', { list: () => [...agents] })
   ctx.provide('agentPresets', { composedPreset: inner => presets.get(scopeParentOf(scopeOf(inner))) })
   const config = { global, discovery: { binaryPath: WORKER, required: true } }
-  for (const id of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']) config[id] = { enabled: id === mode,
+  for (const id of ['minimal', 'standard', 'ptc', 'cordis']) config[id] = { enabled: id === mode,
     binaryPath: WORKER, required: true, ...(id === mode ? switches : {}) }
   await ctx.plugin({ name: 'ptc-config-truth-fixture', apply: inner => apply(inner, config) })
   const id = 'truth-' + ++sequence, preset = await scoped(ctx, { preset: id })
@@ -132,7 +132,7 @@ async function setup(cwd, mode, switches, global = {}) {
     parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
   const agent = { id, session: { id, mode: 'danger-full-access', header: { cwd }, append() {}, read() { return [] } } }
   agent.ctx = await scoped(preset, agent, scopeOf(preset))
-  if (mode === 'ptc' || mode === 'ops-ptc') await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply: inner => { selectExecutor(inner, 'ptc') } })
+  if (mode === 'ptc') await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply: inner => { selectExecutor(inner, 'ptc') } })
   agents.push(agent)
   await ctx.serial('agent/created', { agent })
   await step(ctx, agent)
@@ -229,7 +229,7 @@ await test('legacy off with allowedTools=[grep,stat] is not a full-tier set', as
   assert.equal(demandSet.includes('grep'), false, 'on-demand also keeps grep off the first round')
 })
 
-await test('the ptc row publishes the same first-round set as ops-ptc', async () => {
+await test('the ptc row publishes inspect + loader by default', async () => {
   const set = await firstRoundOps('ptc', {}, {}, 'inspect_local_file')
   assert.deepEqual(set, ROW_DEFAULT)
 })

@@ -20,10 +20,9 @@ const PTC_MEMBERS = CAPABILITIES.filter(entry => 'parameters' in entry && entry.
 const DISCOVERABLE = Object.keys(DISCOVERY_TERMS).sort()
 const STALE = /ops_(?:read_many|edit_many|table_read|doc_read|pdf_read|sdk|discover)\b|\b(?:read_many|edit_many|table_read|doc_read|pdf_read)\b/u
 
-// The names the current surface publishes: the registry, plus the two directory
-// APIs and the diagnostics tool that are registered outside it. Longest first so
-// `discover_tools` is tried before `discover_tool`.
-const OPS_PUBLIC_NAMES = [...CAPABILITIES.map(entry => entry.rawName), 'discover_tool', 'tool_info', 'status']
+// The names the current surface publishes: the registry, plus the diagnostics
+// tool registered outside it.
+const OPS_PUBLIC_NAMES = [...CAPABILITIES.map(entry => entry.rawName), 'status']
   .sort((a, b) => b.length - a.length)
 // A document that records history keeps the names of its time; a present-tense
 // guide must not. PROVENANCE, dated TASK records, design decisions, measurement
@@ -293,17 +292,6 @@ await test('docs import this package by its own name', () => {
   }
 })
 
-// #46: the preset description the docs quote is the one the shipped fragment
-// carries; read it from the fragment so a hand-copied line cannot drift again.
-await test('the documented ops-ptc preset description matches the shipped fragment', () => {
-  const fragment = read('presets/ops-ptc.patch.yml')
-  const description = /^\s*description: (.+)$/mu.exec(fragment)?.[1]?.trim()
-  assert.ok(description, 'presets/ops-ptc.patch.yml has no description line')
-  for (const file of ['docs/配置参考.md', 'docs/configuration-reference.md', 'docs/presets.md', 'docs/预设与默认模式.md']) {
-    assert.ok(read(file).includes(description), `${file} does not quote the fragment's preset description ${JSON.stringify(description)}`)
-  }
-})
-
 // #47: the macOS guide must configure the merged row's standard section, the same
 // shape the usage guide gives; the legacy mode-standard row is not part of the
 // single inserted bundle row, so following it changes nothing.
@@ -549,21 +537,10 @@ await test('the manual acceptance checklist follows the single-row architecture'
     for (const stale of [/six-row/iu, /seven (?:unique )?(?:OPS )?IDs/iu, /七个唯一 OPS ID/u, /discovery row/iu, /discovery 行/iu]) {
       assert.doesNotMatch(text, stale, `${file} still validates the 0.4.0 row layout: ${stale}`)
     }
-    for (const topic of ['ops-ptc', 'panel', 'tui']) assert.ok(text.includes(topic), `${file} never checks ${topic}`)
+    for (const topic of ['panel', 'tui']) assert.ok(text.includes(topic), `${file} never checks ${topic}`)
   }
   assert.equal(fs.existsSync(path.join(PACKAGE_ROOT, 'docs/history/manual-validation-0.4.0.md')), true,
     'the 0.4.0 checklist was not archived')
-})
-
-// ops-ptc is a PTC row: PTC_POLICY_MODES and DISCLOSURE_SECTIONS both include it,
-// so only non-PTC rows reject disclosurePolicy.
-await test('the preset docs do not deny ops-ptc the PTC disclosure policy', () => {
-  for (const file of ['docs/presets.md', 'docs/预设与默认模式.md']) {
-    const text = read(file)
-    assert.doesNotMatch(text, /no `bashPath` or `disclosurePolicy`|无 `bashPath`\/`disclosurePolicy`/u,
-      `${file} still says ops-ptc rejects disclosurePolicy`)
-    assert.match(text, /disclosurePolicy`[^。\n]*(?:YAML-only|仅 YAML)/u, `${file} no longer explains the YAML-only disclosure policy`)
-  }
 })
 
 // #23: the issue templates are this repository's front door; sending a pure-line

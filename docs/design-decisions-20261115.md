@@ -6,7 +6,7 @@ Scope: `src/publication/ptc.ts`, `src/publication/replacements.ts`, `src/consume
 
 ## Context
 
-`hideOfficialTools` is documented as hiding the official file tools a mode replaces. In practice it is inert for every PTC-based preset (`ptc`, `ops-ptc`, custom PTC presets): `MODE_PLANS` declares `nativeFiles: false` for them, and `replacementTargets` gates file targets behind `config.hideOfficialTools && plan.nativeFiles`, so the target map only ever contains the Windows shell names. `mountReplacements` is mounted (Windows targets are non-empty) but never sees `read`/`glob`/`grep`.
+`hideOfficialTools` is documented as hiding the official file tools a mode replaces. In practice it is inert for every PTC-based preset (`ptc`, custom PTC presets): `MODE_PLANS` declares `nativeFiles: false` for them, and `replacementTargets` gates file targets behind `config.hideOfficialTools && plan.nativeFiles`, so the target map only ever contains the Windows shell names. `mountReplacements` is mounted (Windows targets are non-empty) but never sees `read`/`glob`/`grep`.
 
 The PTC projection keeps the official SDK bindings (`tools.grep`, `tools.read`, ...) while `ops_*` bindings load on demand, so the model can choose the weaker official API even when the switch is on.
 
@@ -15,7 +15,7 @@ This is treated as a defect, not a policy: the acceptance record in `docs/file-c
 ## Decision
 
 1. Fix the existing `hideOfficialTools`; add no new switch; defaults unchanged.
-2. Apply by runtime PTC presentation, not by preset id: `ptc`, `ops-ptc`, custom PTC presets. `minimal` stays out.
+2. Apply by runtime PTC presentation, not by preset id: `ptc`, custom PTC presets. `minimal` stays out.
 3. Hidden set = keys of `RAW_OFFICIAL_REPLACEMENTS` (currently `read`, `glob`, `grep`), so it follows the table.
 4. `write`, `edit`, `read_image` stay visible.
 5. Carrier: extend the shadow `when` in `mountReplacements` (option B), not `ctx.tools.restrict`.

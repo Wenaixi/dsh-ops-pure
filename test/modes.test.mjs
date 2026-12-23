@@ -18,7 +18,6 @@ import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import * as Standard from '../lib/components/mode-standard/index.js'
 import * as Cordis from '../lib/components/mode-cordis/index.js'
 import * as Ptc from '../lib/components/mode-ptc/index.js'
-import * as OpsPtc from '../lib/components/mode-ops-ptc/index.js'
 import { MODE_IDS, MODE_PRESET } from '../lib/modes/types.js'
 import { PTC_RESIDENT_TOOLS } from '../lib/ptc/config.js'
 process.env.DSH_OPS_LEGACY_ROWS = '1'
@@ -102,21 +101,13 @@ await test('replacement targets map each mode to the tools it hides, platform by
   const ptcWin = replacementTargets('ptc', 'win32', true)
   assert.deepEqual([...ptcWin.keys()].sort(), ['glob', 'grep', 'pwsh', 'pwsh_persistent', 'read'].sort())
   assert.equal(ptcWin.get('pwsh'), BASH_TOOL)
-  assert.deepEqual([...replacementTargets('ops-ptc', 'win32', true).keys()].sort(), ['glob', 'grep', 'read'].sort(), 'ops-ptc publishes no Bash')
-  for (const mode of ['ptc', 'ops-ptc']) assert.deepEqual([...replacementTargets(mode, 'linux', true).keys()].sort(), ['glob', 'grep', 'read'].sort(), mode)
+  assert.deepEqual([...replacementTargets('ptc', 'linux', true).keys()].sort(), ['glob', 'grep', 'read'].sort())
   assert.deepEqual(residentTools('standard'), RESIDENT)
   assert.deepEqual(residentTools('cordis'), RESIDENT)
   assert.deepEqual(residentTools('minimal'), [])
   assert.deepEqual(residentTools('ptc'), [])
   assert.equal(MODE_PLANS.minimal.section, null)
   assert.equal(MODE_PLANS.ptc.section, 'ptc')
-  // OPS PTC is the compact directory plan: no Bash, no native residents and no
-  // discovery population; the JSON directory is its first-round surface.
-  assert.equal(MODE_IDS.includes('ops-ptc'), true)
-  assert.equal(MODE_PRESET['ops-ptc'], 'ops-ptc')
-  assert.deepEqual(residentTools('ops-ptc'), [])
-  assert.deepEqual(MODE_PLANS['ops-ptc'], { ...MODE_PLANS.ptc, shell: false, typedDiscovery: true, section: 'ops-ptc' })
-  assert.equal(MODE_PLANS['ops-ptc'].section, 'ops-ptc')
 })
 
 if (!fs.existsSync(WORKER)) skipSuite('modes', `no native worker at ${path.relative(process.cwd(), WORKER)}; run npm run build:ptc`)
@@ -354,55 +345,15 @@ await test('a mode row keeps one consumer state per Cordis root', async () => {
   const ctx = new Context(); ctx.logger.level = 0
   try {
     const firstConfig = { residentTools: true }, secondConfig = { residentTools: false }
-    const first = joinMode(ctx, 'ops-ptc', firstConfig)
-    const second = joinMode(ctx, 'ops-ptc', secondConfig)
+    const first = joinMode(ctx, 'ptc', firstConfig)
+    const second = joinMode(ctx, 'ptc', secondConfig)
     assert.equal(enabledModes(ctx).size, 1, 'one row per mode and Cordis root')
-    assert.equal(enabledModes(ctx).get('ops-ptc'), secondConfig)
+    assert.equal(enabledModes(ctx).get('ptc'), secondConfig)
     first()
-    assert.equal(enabledModes(ctx).get('ops-ptc'), secondConfig, 'a superseded disposer never removes the newer registration')
+    assert.equal(enabledModes(ctx).get('ptc'), secondConfig, 'a superseded disposer never removes the newer registration')
     second()
-    assert.equal(enabledModes(ctx).has('ops-ptc'), false)
+    assert.equal(enabledModes(ctx).has('ptc'), false)
   } finally { await ctx.fiber.dispose() }
 })
-
-await test('mode-ops-ptc serves its own preset with the JSON directory, not the plain PTC one', () => withTempDir('mode-ops-ptc', async cwd => {
-  const { ctx, names, mint } = await boot()
-  try {
-    const NodePtc = (await import('@deepseek-ai/dsh-ptc-runtime-node')).default
-    const FileSystem = (await import('@deepseek-ai/dsh-fs-local')).default
-    await ctx.plugin(FileSystem, {})
-    await ctx.plugin(NodePtc, {})
-    const row = await ctx.plugin(OpsPtc, { required: true })
-    const agent = await mint({ preset: 'ops-ptc', presentation: 'ptc', cwd })
-    await waitFor(() => names(agent).includes(publicToolName('discover_tool')) && names(agent).includes(publicToolName('tool_info')), { what: 'ops-ptc directory publication' })
-    for (const name of OFFICIAL) assert.ok(names(agent).includes(name), `official ${name} stays visible`)
-    assert.equal(names(agent).includes(publicToolName('load_sdk')), false)
-    // The host may still expose its own resident tools; OPS PTC adds no resident API.
-    assert.equal(names(agent).includes(publicToolName('discover_tools')), false)
-    const plain = await mint({ preset: 'ptc', presentation: 'ptc', cwd })
-    const standard = await mint({ preset: 'standard', cwd })
-    await wait(300)
-    assert.equal(names(plain).includes(publicToolName('discover_tool')), false)
-    assert.equal(names(standard).includes(publicToolName('discover_tool')), false)
-    await row.dispose()
-  } finally { await shutdown(ctx) }
-}))
-await test('mode-ops-ptc dynamicTools off withdraws the directory entirely', () => withTempDir('mode-ops-ptc-static', async cwd => {
-  const { ctx, names, mint } = await boot()
-  try {
-    const NodePtc = (await import('@deepseek-ai/dsh-ptc-runtime-node')).default
-    const FileSystem = (await import('@deepseek-ai/dsh-fs-local')).default
-    await ctx.plugin(FileSystem, {})
-    await ctx.plugin(NodePtc, {})
-    await ctx.plugin(OpsPtc, { required: true, dynamicTools: false })
-    const agent = await mint({ preset: 'ops-ptc', presentation: 'ptc', cwd })
-    await wait(500)
-    assert.equal(names(agent).includes(publicToolName('discover_tool')), false, JSON.stringify(names(agent)))
-    assert.equal(names(agent).includes(publicToolName('tool_info')), false, JSON.stringify(names(agent)))
-    assert.equal(names(agent).includes(publicToolName('load_sdk')), false)
-    // The host may still expose its own resident tools; OPS PTC adds no resident API.
-    assert.equal(names(agent).includes(publicToolName('discover_tools')), false)
-  } finally { await shutdown(ctx) }
-}))
 
 report('modes')

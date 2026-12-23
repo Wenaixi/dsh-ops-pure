@@ -21,7 +21,7 @@ and reports each account as raw UTF-8 bytes with an item-name list.
 ## The four accounts
 
 Readings below are one run at commit `205cb94`, plugin 0.5.5, host
-0.2.2-rc.1, linux-x64, staged worker sha256 `2b5f988d…`, preset `ops-ptc`,
+0.2.2-rc.1, linux-x64, staged worker sha256 `2b5f988d…`, preset `ops-ptc` (the removed directory mode; historical reading),
 resident + dynamic + batching guidance on, official read/glob/grep mounted.
 Absolute bytes are only comparable inside this configuration. The history row records
 the current composition: the lesson is a user message on the first request and stays in

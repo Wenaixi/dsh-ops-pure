@@ -61,3 +61,60 @@ export function retired(ctx: Context | null | undefined, name: string): boolean 
   ctx.logger?.warn?.(`dsh-ops: the saved "${name}" row is retired; the single dsh-ops row configures it. Remove that patch entry.`)
   return true
 }
+
+/** The preset this version no longer registers. */
+const RETIRED_PRESET = 'ops-ptc'
+/** The profile entry whose volatile `selectedDefault` names the default preset. */
+const REGISTRY_NAMESPACE = 'agent-preset-registry'
+
+/** The registry fields the retired-default migration reads. */
+interface PresetRegistry {
+  readonly config: { readonly default: string; readonly selectedDefault?: { get(): string | undefined } }
+  readonly defaultId: string
+}
+
+/** The settings service slice the migration writes through. */
+interface SettingsService { update(namespace: string, patch: Record<string, unknown>): Promise<unknown> }
+
+/**
+ * Restore the host default when a profile still names the removed ops-ptc preset.
+ *
+ * The preset is gone in this version, but an older profile may have saved it as
+ * the default agent preset. Composing a new session against a preset that no
+ * longer exists fails, so the host default is written back through the same
+ * settings service the settings page uses. Only a saved value that still names
+ * the removed preset is touched; any other selection is the operator's choice.
+ * Best effort: a host without a usable settings service is told what to fix
+ * instead of guessing.
+ * @param root - the row context that owns the warning sink.
+ */
+export function retireOpsPtcDefault(root: Context): void {
+  root.inject(['agentPresets'], ctx => {
+    const registry = ctx.get('agentPresets') as PresetRegistry | undefined
+    if (registry === undefined) return
+    const selected = (): string | undefined => {
+      try {
+        const value = registry.defaultId
+        return typeof value === 'string' && value !== '' ? value : undefined
+      } catch { return undefined }
+    }
+    if (selected() !== RETIRED_PRESET) return
+    let fallback: string | undefined
+    try {
+      const host = registry.config?.default
+      if (typeof host === 'string' && host !== '' && host !== RETIRED_PRESET) fallback = host
+    } catch { /* an unreadable config leaves no fallback to prove */ }
+    if (fallback === undefined) {
+      root.logger?.warn?.('dsh-ops: the profile still names the removed ops-ptc preset as its default; choose another default on the host settings page.')
+      return
+    }
+    const settings = ctx.get('settings') as SettingsService | undefined
+    if (typeof settings?.update !== 'function') {
+      root.logger?.warn?.('dsh-ops: the host settings service is unavailable, so the removed ops-ptc default was not changed; choose another default on the host settings page.')
+      return
+    }
+    void settings.update(REGISTRY_NAMESPACE, { selectedDefault: fallback }).then(
+      () => root.logger?.warn?.(`dsh-ops: restored the default agent preset to ${fallback}, because the ops-ptc preset was removed.`),
+      error => root.logger?.warn?.(`dsh-ops: cannot persist the default agent preset: ${error instanceof Error ? error.message : String(error)}; the profile still names the removed ops-ptc preset.`))
+  })
+}

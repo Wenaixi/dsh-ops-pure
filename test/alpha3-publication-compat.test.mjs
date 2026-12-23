@@ -207,7 +207,7 @@ function createAlpha3Host(ctx, { ptc = false } = {}) {
   return { tools, deniedFor }
 }
 
-function attachAgent(ctx, host, id, preset = 'ops-ptc') {
+function attachAgent(ctx, host, id, preset = 'ptc') {
   const agent = { id, session: { id, mode: 'danger-full-access', header: { cwd: process.cwd(), agentPreset: preset } } }
   const scoped = createScope(ctx, agent)
   const scopedTools = host.tools.forScope(agent)
@@ -269,7 +269,7 @@ await test('replacements hides glob/grep in alpha.3 on-demand PTC before ops_loa
     },
   })
   for (const name of ['read', 'glob', 'grep']) host.tools.register(makeTool(name))
-  const { agent, dispose } = attachAgent(ctx, host, 'ptc-hide', 'ops-ptc')
+  const { agent, dispose } = attachAgent(ctx, host, 'ptc-hide', 'ptc')
   const agents = [agent]
   ctx.provide('agents', { list: () => agents })
 
@@ -297,7 +297,7 @@ await test('replacements hides glob/grep in alpha.3 on-demand PTC before ops_loa
     }
 
     await ctx.plugin(inner => mountReplacements(inner, {
-      id: 'ops-ptc',
+      id: 'ptc',
       targets: new Map([['read', publicToolName('inspect_local_file')], ['glob', publicToolName('glob')], ['grep', publicToolName('grep')]]),
       gate: { allows: () => true },
       keepOfficial: () => keep,
@@ -375,7 +375,7 @@ await test('ptc, native, and discovery controllers publish via include() + whenS
       }
     },
   })
-  const ptcEntry = attachAgent(ctx, host, 'ptc-a3', 'ops-ptc')
+  const ptcEntry = attachAgent(ctx, host, 'ptc-a3', 'ptc')
   const nativeEntry = attachAgent(ctx, host, 'native-a3', 'standard')
   const agents = [ptcEntry.agent, nativeEntry.agent]
   ctx.provide('agents', { list: () => agents })

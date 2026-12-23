@@ -38,7 +38,7 @@ async function scoped(parent, key, parentKey) {
   return result
 }
 
-/** The same merged-row fixture resident-switch uses, restricted to the ops-ptc row. */
+/** The same merged-row fixture resident-switch uses, restricted to the ptc row. */
 async function setup(cwd, { batchingGuidance = true } = {}) {
   const { ctx } = await bootHost({ withWorkingDirectory: true })
   await ctx.plugin(Subprocess); await ctx.plugin(Sandbox); await ctx.plugin(FileSystem); await ctx.plugin(NodePtc)
@@ -47,13 +47,11 @@ async function setup(cwd, { batchingGuidance = true } = {}) {
   ctx.provide('agents', { list: () => [...agents] })
   ctx.provide('agentPresets', { composedPreset: inner => presets.get(scopeParentOf(scopeOf(inner))) })
   const config = { global: {}, discovery: { binaryPath: WORKER, required: true } }
-  // Exactly one row per built-in mode: the mechanical ops-ptc -> ptc replacement
-  // left 'ptc' twice and dropped ops-ptc, so the fixture silently covered four
-  // modes instead of five. Only the ptc row is enabled; ops-ptc is present and off.
+  // Exactly one row per built-in mode. Only the ptc row is enabled.
   for (const id of MODE_IDS) config[id] = { enabled: id === 'ptc',
     binaryPath: WORKER, required: true, ...(id === 'ptc' ? { residentTools: true, dynamicTools: true, batchingGuidance, alwaysLoaded: ['stat'], allowedTools: ['stat'] } : {}) }
   // The fixture must carry every built-in mode exactly once; a dropped mode is
-  // invisible until something asks for it, which is how ops-ptc disappeared.
+  // invisible until something asks for it.
   assert.deepEqual(Object.keys(config).filter(key => MODE_IDS.includes(key)).sort(), [...MODE_IDS].sort())
   await ctx.plugin({ name: 'prompt-user-teaching-fixture', apply: inner => apply(inner, config) })
   const id = 'user-teaching-' + ++sequence, preset = await scoped(ctx, { preset: id })

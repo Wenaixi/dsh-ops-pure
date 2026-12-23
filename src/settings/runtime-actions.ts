@@ -14,9 +14,7 @@ import { companionVersion } from './companion.js'
 import { effectiveMode, resolveMergedConfig } from './merged.js'
 import type { UpgradeProcessResult } from '../shells/pwsh-upgrade.js'
 import { parseAction, parseSelection } from './runtime-contract.js'
-import type { WizardActions } from './wizard-actions.js'
-import type { WizardCatalog, WizardChoice, WizardResult } from './wizard-contract.js'
-import type { DefaultPresetResult, RuntimeAction, RuntimePlan, RuntimeResult, RuntimeSnapshot, RuntimeSelection, RuntimeSelectionRequest,
+import type { RuntimeAction, RuntimePlan, RuntimeResult, RuntimeSnapshot, RuntimeSelection, RuntimeSelectionRequest,
   BashResolutionView, BashSourceKind, ModeBashView } from './runtime-contract.js'
 
 export type RuntimeProcessRunner = (argv: readonly string[], signal: AbortSignal) => Promise<UpgradeProcessResult>
@@ -28,10 +26,6 @@ export interface RuntimeActionOptions {
   now?: () => number
   /** The composed row configuration the mounted fiber owns, for the shell resolutions. */
   config?: () => unknown
-  /** The one-shot default-preset action; absent when the preset is not registered. */
-  applyDefaultPreset?: () => Promise<DefaultPresetResult>
-  /** The catalog wizard; absent in fixtures that only exercise the shell actions. */
-  wizard?: WizardActions
 }
 type Preview = Omit<RuntimePlan, 'id'>
 const failure = (status: RuntimeResult['status'], message: string, effectState: RuntimeResult['effectState'] = 'none'): RuntimeResult => ({ status, message, effectState })
@@ -39,45 +33,14 @@ const digest = (value: unknown): string => createHash('sha256').update(JSON.stri
 
 export class RuntimeActions {
   readonly typertRemote: TypertGatewayBinding<this> = Object.freeze({ service: this, serviceKey: 'opsSettings', namespace: 'opsSettings' })
-  private readonly options: Required<Omit<RuntimeActionOptions, 'run' | 'config' | 'applyDefaultPreset' | 'wizard'>>
-    & Pick<RuntimeActionOptions, 'run' | 'config' | 'applyDefaultPreset' | 'wizard'>
+  private readonly options: Required<Omit<RuntimeActionOptions, 'run' | 'config'>>
+    & Pick<RuntimeActionOptions, 'run' | 'config'>
   private readonly plans = new Map<string, { action: RuntimeAction; fingerprint: string; expires: number }>()
   private readonly lifetime = new AbortController()
   private busy = false
   private readonly active = new Set<Promise<RuntimeResult>>()
   constructor(options: RuntimeActionOptions) {
     this.options = { env: process.env, platform: process.platform, arch: process.arch, now: Date.now, ...options }
-  }
-  /**
-   * The catalog wizard's routes. A deployment without the wizard answers the page's
-   * call instead of throwing a gateway error, so the card can say what is missing.
-   * @returns the dropdown contents.
-   */
-  async wizardModels(): Promise<WizardCatalog> {
-    return this.options.wizard === undefined
-      ? { status: 'unavailable', models: [], note: 'the catalog wizard is not mounted in this deployment' }
-      : this.options.wizard.models()
-  }
-  /**
-   * Ask one model for catalog entries. The only call in this package that spends the
-   * operator's model quota, which is why it exists solely behind an explicit click.
-   * @param choice - the route the operator picked.
-   * @returns what was written, or why nothing was.
-   */
-  async wizardRun(choice: WizardChoice): Promise<WizardResult> {
-    return this.options.wizard === undefined
-      ? { status: 'unavailable', message: 'the catalog wizard is not mounted in this deployment' }
-      : this.options.wizard.run(choice)
-  }
-  /**
-   * Remember one route without calling it.
-   * @param choice - the route to store.
-   * @returns the refreshed list.
-   */
-  async wizardRemember(choice: WizardChoice): Promise<WizardCatalog> {
-    return this.options.wizard === undefined
-      ? { status: 'unavailable', models: [], note: 'the catalog wizard is not mounted in this deployment' }
-      : this.options.wizard.remember(choice)
   }
   snapshot(): RuntimeSnapshot {
     const powerShell = hostPwshUpgradePlan(this.options)
@@ -124,19 +87,6 @@ export class RuntimeActions {
   select(request: RuntimeSelectionRequest): RuntimeSelection {
     const parsed = parseSelection(request)
     return selectBashRuntime(parsed.source, { ...this.options, ...(parsed.path === undefined ? {} : { path: parsed.path }) })
-  }
-  /**
-   * Make OPS (PTC) the default preset for new sessions, exactly once.
-   *
-   * This is the only path that writes the profile default: no apply, remount or
-   * unload touches it, so an operator choice can never be overridden behind their back.
-   * @returns what the preset registration reported; never throws.
-   */
-  async applyDefaultPreset(): Promise<DefaultPresetResult> {
-    const action = this.options.applyDefaultPreset
-    if (action === undefined) return { status: 'unavailable',
-      message: 'the OPS (PTC) preset is not registered right now, so the default preset was not changed.' }
-    return action()
   }
   private preview(action: RuntimeAction): { public: Preview; fingerprint: string } {
     let preview: Preview, facts: unknown
@@ -224,9 +174,6 @@ export class RuntimeActions {
   async dispose(): Promise<void> {
     this.lifetime.abort(new Error('Shell settings component unloaded'))
     this.plans.clear()
-    // The wizard's run is not in `active` (it is not a runtime action), so it is
-    // awaited through its own lifetime: an unload must not leave a model call
-    // spending quota or writing a catalog after the component is gone.
-    await Promise.allSettled([...this.active, this.options.wizard?.dispose() ?? Promise.resolve()])
+    await Promise.allSettled([...this.active])
   }
 }

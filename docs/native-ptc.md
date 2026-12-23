@@ -69,10 +69,9 @@ The session must already use DSH's **PTC-only** presentation. The component does
 not force presentation, replace the registry, or create a REPL. It recognizes the
 host's public prompt assembly (`tools:ptc-only` section plus the reserved-only wire
 schema), not private `modeFor`, run_code existence alone or a guessed session key.
-This PTC row publishes its independent SDK only in PTC-only scopes. Ordinary `ptc` keeps `inspect` and the
-loader resident; `ops-ptc` publishes only the JSON directory `discover_tool` and `tool_info`, and a
-selected entry mounts on the next model step. It adds no bindings or extra prompt in Native scopes.
-普通 `ptc` 初始常驻 inspect 与 loader；`ops-ptc` 首轮只发布 JSON 目录，选择在下一模型步骤挂载。 The file row independently supplies Native result page/release; see [result budgets](result-budgets.md#native-and-ptc-reference-pages). 文件组件独立提供 Native 引用分页/释放，详见[结果预算](结果预算.md#native-与-ptc-引用分页)。
+This PTC row publishes its independent SDK only in PTC-only scopes. The `ptc` row keeps `inspect` and the
+loader resident and delivers the batching guidance by default. It adds no bindings or extra prompt in Native scopes.
+普通 `ptc` 初始常驻 inspect 与 loader，并默认开启批量调用提示。 The file row independently supplies Native result page/release; see [result budgets](result-budgets.md#native-and-ptc-reference-pages). 文件组件独立提供 Native 引用分页/释放，详见[结果预算](结果预算.md#native-与-ptc-引用分页)。
 The host generates SDK declarations from the same tool schemas; no duplicate guide
 or dynamic plan IDs are added to the system prefix.
 

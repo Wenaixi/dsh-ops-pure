@@ -19,7 +19,7 @@ await test('input class 1 (key absent): every surface keeps the legacy default a
   // The parsed contract gains a defaulted field; the effective slice and every
   // published surface stay letter-identical to the pre-D2 baseline.
   assert.equal(parsePtcConfig({}).disclosurePolicy, 'on-demand')
-  for (const mode of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']) {
+  for (const mode of ['minimal', 'standard', 'ptc', 'cordis']) {
     assert.equal(resolveModeConfig({}, mode).disclosurePolicy, 'on-demand', mode)
   }
 })
@@ -27,7 +27,7 @@ await test('input class 1 (key absent): every surface keeps the legacy default a
 await test('input class 2 (legal value): on-demand and full parse and ride the settings path', () => {
   assert.equal(parsePtcConfig({ disclosurePolicy: 'on-demand' }).disclosurePolicy, 'on-demand')
   assert.equal(parsePtcConfig({ disclosurePolicy: 'full' }).disclosurePolicy, 'full')
-  for (const mode of ['ptc', 'ops-ptc']) {
+  for (const mode of ['ptc']) {
     assert.equal(resolveModeConfig({ disclosurePolicy: 'full' }, mode).disclosurePolicy, 'full', mode)
     assert.equal(resolveModeConfig({ disclosurePolicy: 'on-demand' }, mode).disclosurePolicy, 'on-demand', mode)
   }
@@ -62,7 +62,7 @@ await test('modes without a PTC surface reject the key with a readable diagnosti
   // precedent for cross-surface keys).
   for (const mode of ['minimal', 'standard', 'cordis']) {
     assert.throws(() => resolveModeConfig({ disclosurePolicy: 'full' }, mode),
-      /disclosurePolicy applies to PTC rows only \(ptc, ops-ptc\)/, mode)
+      /disclosurePolicy applies to PTC rows only \(ptc\)/, mode)
     assert.throws(() => resolveModeConfig({ disclosurePolicy: 'full' }, mode), /disclosurePolicy/, mode)
   }
 })
@@ -95,49 +95,49 @@ await test('legacy configs never gain the key; the global switch never rewrites 
   const inputs = [
     {},
     { global: { dynamicTools: false } },
-    { 'ops-ptc': { dynamicTools: false } },
-    { 'ops-ptc': { dynamicTools: false, alwaysLoaded: ['stat'] } },
-    { 'ops-ptc': { residentTools: false } },
+    { 'ptc': { dynamicTools: false } },
+    { 'ptc': { dynamicTools: false, alwaysLoaded: ['stat'] } },
+    { 'ptc': { residentTools: false } },
   ]
   for (const raw of inputs) {
     const merged = resolveMergedConfig(raw)
-    for (const mode of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']) {
+    for (const mode of ['minimal', 'standard', 'ptc', 'cordis']) {
       const slice = effectiveMode(merged[mode], merged.global)
       assert.equal('disclosurePolicy' in slice, false, 'the effective slice stays letter-identical', mode)
       assert.equal('disclosurePolicy' in (merged[mode].raw ?? {}), false, mode)
     }
     assert.equal(merged.ptc.config.disclosurePolicy, 'on-demand')
-    assert.equal(merged['ops-ptc'].config.disclosurePolicy, 'on-demand')
+    assert.equal(merged['ptc'].config.disclosurePolicy, 'on-demand')
     // hostConfig is the save-path serializer: it never auto-writes the key.
     const saved = hostConfig(raw)
-    for (const mode of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']) {
+    for (const mode of ['minimal', 'standard', 'ptc', 'cordis']) {
       assert.equal('disclosurePolicy' in saved[mode], false, 'an upgrade or save never picks full for the user')
     }
   }
 })
 
 await test('the explicit full tier never overrides the bundle switch (sign-off item 2)', () => {
-  const saved = { 'ops-ptc': { disclosurePolicy: 'full' } }
+  const saved = { 'ptc': { disclosurePolicy: 'full' } }
   const on = resolveMergedConfig(saved)
-  assert.equal(effectiveMode(on['ops-ptc'], on.global).disclosurePolicy, 'full')
-  assert.equal(resolveModeConfig(effectiveMode(on['ops-ptc'], on.global), 'ops-ptc').disclosurePolicy, 'full')
+  assert.equal(effectiveMode(on['ptc'], on.global).disclosurePolicy, 'full')
+  assert.equal(resolveModeConfig(effectiveMode(on['ptc'], on.global), 'ptc').disclosurePolicy, 'full')
   const off = resolveMergedConfig({ global: { dynamicTools: false }, ...saved })
   // The saved intent is kept; only the effective slice stops applying, exactly
   // like the existing dynamicTools AND gate keeps the operator's intent.
-  assert.equal(off['ops-ptc'].config.disclosurePolicy, 'full')
-  assert.equal(off['ops-ptc'].raw?.disclosurePolicy, 'full')
-  assert.equal(hostConfig({ global: { dynamicTools: false }, ...saved })['ops-ptc'].disclosurePolicy, 'full')
-  assert.equal(effectiveMode(off['ops-ptc'], off.global).disclosurePolicy, 'on-demand', 'the bundle switch keeps its veto')
-  assert.equal(resolveModeConfig(effectiveMode(off['ops-ptc'], off.global), 'ops-ptc').disclosurePolicy, 'on-demand')
-  assert.equal(effectiveMode(off['ops-ptc'], off.global).dynamicTools, false)
+  assert.equal(off['ptc'].config.disclosurePolicy, 'full')
+  assert.equal(off['ptc'].raw?.disclosurePolicy, 'full')
+  assert.equal(hostConfig({ global: { dynamicTools: false }, ...saved })['ptc'].disclosurePolicy, 'full')
+  assert.equal(effectiveMode(off['ptc'], off.global).disclosurePolicy, 'on-demand', 'the bundle switch keeps its veto')
+  assert.equal(resolveModeConfig(effectiveMode(off['ptc'], off.global), 'ptc').disclosurePolicy, 'on-demand')
+  assert.equal(effectiveMode(off['ptc'], off.global).dynamicTools, false)
   // The row switch keeps its loader-only meaning; the full tier publishes no
   // loader, so a row that also turns the loader off keeps its explicit tier.
-  const rowOff = resolveMergedConfig({ 'ops-ptc': { disclosurePolicy: 'full', dynamicTools: false } })
-  assert.equal(effectiveMode(rowOff['ops-ptc'], rowOff.global).disclosurePolicy, 'full')
+  const rowOff = resolveMergedConfig({ 'ptc': { disclosurePolicy: 'full', dynamicTools: false } })
+  assert.equal(effectiveMode(rowOff['ptc'], rowOff.global).disclosurePolicy, 'full')
   // Flipping the global switch alone never writes the key anywhere.
   for (const global of [{ dynamicTools: false }, { dynamicTools: true }]) {
     const flipped = resolveMergedConfig({ global })
-    assert.equal('disclosurePolicy' in (flipped['ops-ptc'].raw ?? {}), false, JSON.stringify(global))
+    assert.equal('disclosurePolicy' in (flipped['ptc'].raw ?? {}), false, JSON.stringify(global))
   }
 })
 

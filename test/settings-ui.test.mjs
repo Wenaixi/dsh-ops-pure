@@ -165,12 +165,11 @@ await test('the existing PTC disclosure card picks the tier', async () => {
     await click(button(view.container, en.reset))
     assert.equal(card.querySelectorAll('input[type=radio]')[0].checked, true, 'reset restores the saved tier')
     assert.deepEqual(writes, [], 'a cancelled edit is never written')
-    // Saving the full tier writes all PTC rows once.
+    // Saving the full tier writes the PTC row once.
     await click(card.querySelectorAll('input[type=radio]')[1])
     await click(button(view.container, en.save))
     assert.deepEqual(writes[0], [
       { op: 'set', path: ['ptc', 'disclosurePolicy'], value: 'full' },
-      { op: 'set', path: ['ops-ptc', 'disclosurePolicy'], value: 'full' },
     ])
   } finally { await view.close() }
 })

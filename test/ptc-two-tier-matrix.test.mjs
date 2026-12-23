@@ -109,7 +109,7 @@ async function scoped(parent, key, parentKey) {
   return result
 }
 
-/** Boot one ops-ptc preset row exactly as the shipped settings compose it. */
+/** Boot the ptc preset row exactly as the shipped settings compose it. */
 async function bootPresetRow(cwd, row) {
   const sandboxMode = row.sandboxMode ?? 'danger-full-access'
   const { ctx } = await bootHost({ withWorkingDirectory: true })
@@ -119,9 +119,7 @@ async function bootPresetRow(cwd, row) {
   ctx.provide('agents', { list: () => [...agents] })
   ctx.provide('agentPresets', { composedPreset: inner => presets.get(scopeParentOf(scopeOf(inner))) })
   const config = { global: row.global ?? {}, discovery: { binaryPath: WORKER, required: true } }
-  // One row per built-in mode: the duplicated 'ptc' literal was the mechanical
-  // ops-ptc -> ptc replacement and left the fixture with four modes, not five.
-  // Only the ptc row is enabled; ops-ptc stays present and off.
+  // One row per built-in mode. Only the ptc row is enabled.
   for (const id of MODE_IDS) config[id] = { enabled: id === 'ptc', binaryPath: WORKER, required: true,
     // The shell slot is out of scope for this matrix and must not decide the
     // replacement surface: on a Windows host without a pinned Bash payload the

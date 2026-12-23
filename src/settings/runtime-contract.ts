@@ -1,7 +1,5 @@
 /** Shared strict descriptors for operator-only settings actions; no host value imports. */
 import type { InvocationDescriptor, RemoteResult, TypertCodec } from '../adapter/dsh/types.js'
-import { parseWizardChoice } from './wizard-contract.js'
-import type { WizardRemote } from './wizard-contract.js'
 export const RUNTIME_ACTIONS = ['install-bash', 'remove-bash', 'upgrade-pwsh'] as const
 export type RuntimeAction = typeof RUNTIME_ACTIONS[number]
 /** The executors an operator may choose: the packaged Niubash rung, or a Git Bash/MSYS executable. */
@@ -67,26 +65,11 @@ export interface RuntimeSelectionRequest {
   source: BashSource
   path?: string
 }
-export interface RuntimeRemote extends WizardRemote {
+export interface RuntimeRemote {
   snapshot(): Promise<RemoteResult<RuntimeSnapshot>>
   plan(action: RuntimeAction): Promise<RemoteResult<RuntimePlan>>
   select(selection: RuntimeSelectionRequest): Promise<RemoteResult<RuntimeSelection>>
   execute(id: string, signal?: AbortSignal): Promise<RemoteResult<RuntimeResult>>
-  /** One operator click: make the OPS (PTC) preset the default for new sessions. */
-  applyDefaultPreset(): Promise<RemoteResult<DefaultPresetResult>>
-}
-
-/**
- * The answer to one explicit default-preset action.
- *
- * Nothing writes the profile default on its own any more; this result exists so the
- * button can say what happened instead of guessing.
- */
-export interface DefaultPresetResult {
-  status: 'applied' | 'no-update' | 'unavailable' | 'failed'
-  message: string
-  /** The default preset the host reports after the call, when it can be read. */
-  defaultPreset?: string
 }
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespaceMap { opsSettings: RuntimeRemote }
@@ -123,7 +106,6 @@ function planId(value: unknown): string {
   return value
 }
 const jsonResult = codec('RuntimeResult', value => value)
-const wizardChoice = codec('WizardChoice', parseWizardChoice)
 function method(name: string, parameter?: { wire: string; codec: TypertCodec }, cancellable = false): InvocationDescriptor {
   return { id: `dsh-ops#opsSettings/${name}`, service: 'opsSettings', namespace: 'opsSettings', method: name,
     invocation: { kind: 'direct' }, result: jsonResult,
@@ -135,11 +117,5 @@ export const RUNTIME_DESCRIPTORS: readonly InvocationDescriptor[] = Object.freez
   method('snapshot'), method('plan', { wire: 'action', codec: codec('RuntimeAction', parseAction) }),
   method('select', { wire: 'selection', codec: codec('BashSelection', parseSelection) }),
   method('execute', { wire: 'id', codec: codec('RuntimePlanId', planId) }, true),
-  method('applyDefaultPreset'),
-  // The catalog wizard's three calls. Each one is a single explicit operator action:
-  // listing routes is free, running spends the operator's quota, remembering writes
-  // only this plugin's own memory file.
-  method('wizardModels'), method('wizardRun', { wire: 'choice', codec: wizardChoice }),
-  method('wizardRemember', { wire: 'choice', codec: wizardChoice }),
 ])
 export const RUNTIME_REMOTE = Object.freeze({ package: 'dsh-ops', descriptors: RUNTIME_DESCRIPTORS })

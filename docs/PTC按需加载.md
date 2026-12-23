@@ -21,31 +21,6 @@ PTC 行配置由统一配置入口验证：
 
 先检查 Outcome.status 再使用 data。部分结果保留覆盖信息及 continuation；失败保留错误代码、影响状态和重试策略。加载器不执行文件操作，也不授予文件系统权限。本页不声称 token 基准或 IO 提速。
 
-## OPS PTC JSON 工具目录
-
-`ops-ptc` 首轮只向 `run_code` 暴露 `discover_tool` 与 `tool_info` 这两个目录 API。`ops-ptc` 不发布常驻文件工具，也没有 SDK 加载器（旧的常驻工具与加载器已移除）；普通 `ptc` 保持类型化 SDK 不变。插件级 `status` 诊断与其他内置模式一致照常挂载；它不属于目录条目，选中任何条目也不会挂载它。
-
-- `tools.discover_tool({ query: "workspace search" })` 搜索目录，返回条目 ID、名称、极短说明及其挂载点：executor 条目是 Rust 执行器，v2 host 条目是宿主自己的工具名。
-- 用 `{ query: "my-search" }` 或 `{ query: "id:my-search" }` 精确选择；step 提交后，下一模型步骤才出现映射的原生 OPS 工具，或点名的宿主工具。
-- `tools.tool_info({ id: "my-search" })` 返回该作用域实际发布的描述：executor 条目与仍然暴露的宿主工具取活注册表，工具当前未注册时回退到目录行。只读，不挂载、不执行。
-
-内置目录在包根 `catalogs/ops-tools.json`，随包发布、可直接评审和修改。用户可在 DSH home 下另建 JSON，并在 `ops-ptc` 分区配置 `toolIndexFile: catalogs/tools.json`。用户条目只追加，不能覆盖内置 ID。格式：
-
-```json
-{
-  "version": 1,
-  "tools": [
-    { "id": "my-search", "name": "Search project", "description": "Search workspace files", "executor": "grep" }
-  ]
-}
-```
-
-JSON 条目要么是 executor 条目——引用已实现、配置允许且 sandbox 授权的 OPS executor——要么是 version 2 目录里的 host 条目（`kind: "host"` 加 `target`）：后者指向作用域里已经发布的工具，选中它只是放开作用域锁，让该工具按宿主自己的定义原样出现。version 1 目录只承载 executor 条目。两种形式都不能增加参数、修改 schema、提供 shell 命令或执行代码；host 条目沿用原工具名、schema、权限和 runtime。文件最大 256 KiB、最多 256 条；`name` 限 80 字符，`description` 限 96 字符。用户目录无法读取、解析或校验失败时会在日志中点名并被忽略，`ops-ptc` 继续使用内置目录而不是整体消失；内置目录损坏则仍然初始化失败。路径不能逃逸 DSH home。
-
-目录条目——内置与用户文件条目一视同仁——只要 admission 允许当前作用域触达，就会进入系统提示词目录；此前按 `source` 过滤用户条目的规则已取消。用户条目经过三道闸才能进入：解析器只接受单行可打印的 `name` 与 `description`，控制字符、格式字符（零宽与 bidi）以及行/段分隔符一律拒绝；权威描述来自活定义，`tool_info` 返回的是实际定义而不是文件里的原文；每条获准条目渲染成固定的一行 `- id: name — description`，所以这段文本始终是数据，不会变成结构或指令。条目从目录里消失只有一个原因：admission 拒绝了它——当前 sandbox 权限或作用域的 pool——而不是因为它来自用户文件。
-
-English: [Progressive PTC SDK loading](./ptc-sdk-loading.md).
-
 ## 返回形状与宿主边界
 
 Glob 的 `paths` 返回字符串；`details` 返回 `{path, bytes, modified, kind?}`。Grep 的
@@ -61,11 +36,11 @@ receipt，包含各自的 `items`、`complete`、`nextOffset` 或 `error`。PTC 
 声明，或让返回类型随 `outputMode` 参数变化，需要宿主扩展。仅修改包内 `.d.ts` 无法
 修复该提示文本。这仍是 #865 的宿主依赖；OPS 不替换宿主渲染器，也不另加一套声明块。
 
-ops-ptc 批量教程与提醒和共享 SDK 分开。示例使用真实行形状、检查返回的失败，不假定
+PTC 批量教程与提醒和共享 SDK 分开。示例使用真实行形状、检查返回的失败，不假定
 普通局部变量跨程序保留。绕过提醒区分字面 shell 文件操作与命令输出过滤（如
 `git diff | head`）；不能确定的 shell 语法不触发确定性的指控。以当前 SDK 为准，
-只加载缺失的 API。关闭 `batchingGuidance` 不注入教程或提醒；原版 PTC 和 Native
-不会因此默认带上 ops-ptc 教程。
+只加载缺失的 API。关闭 `batchingGuidance` 不注入教程或提醒；Native
+不会因此默认带上 PTC 教程。
 
 ## 精简加载器指导
 

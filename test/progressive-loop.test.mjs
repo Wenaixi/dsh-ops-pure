@@ -110,10 +110,10 @@ await test('the isolated entry truly routes one PTC request and records its envi
     assert.equal(report.environment.networkModelRequests, 0)
     // The row's real shipped defaults, read back from the resolved config. The
     // scaffold injects nothing, so these are the actual `ptc` values: guidance
-    // defaults on for ops-ptc only (src/presets/config.ts:94), and the shell slot
+    // defaults on for the ptc mode (src/presets/config.ts), and the shell slot
     // keeps its own default.
-    assert.equal(report.environment.switches.batchingGuidance, false,
-      'the ptc row ships batching guidance off; only ops-ptc defaults it on')
+    assert.equal(report.environment.switches.batchingGuidance, true,
+      'the ptc row ships batching guidance on')
     assert.equal(report.environment.switches.residentTools, true)
     assert.equal(report.environment.switches.dynamicTools, true)
     assert.equal(report.environment.switches.bash, true)

@@ -17,7 +17,7 @@ and must say so.
 - the real AgentLoop and Session with a scripted provider — no network model
   request is ever made;
 - the shipped single row (`apply` from the package entry) mounted with only
-  the target mode enabled, exactly as a profile mounts it, so the ops-ptc row's
+  the target mode enabled, exactly as a profile mounts it, so the ptc row's
   real defaults are what the group runs;
 - a root directory inside the suite's throwaway `DSH_HOME` — `node test/run.mjs`
   creates one home per suite, and the entry refuses any root outside it.

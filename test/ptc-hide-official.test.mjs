@@ -73,10 +73,7 @@ let serial = 0
  * Boot one legacy ptc mode row on a real host with the official fixture tools.
  *
  * The fixture used to take a `mode` parameter that every caller passed as
- * `'ptc'`; it is deleted rather than kept as a constant. The typed-directory
- * preset (`ops-ptc`) has no hiding contract to assert here: the consumer skips
- * the replacement controller for typed discovery (`src/consumer/mount.ts`), so
- * it never withdraws the official file tools in the first place.
+ * `'ptc'`; it is deleted rather than kept as a constant.
  */
 async function fixture(cwd, options, body, make = definition) {
   const { ctx } = await bootHost()

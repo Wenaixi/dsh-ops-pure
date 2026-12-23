@@ -4,7 +4,7 @@
 
 ## Legacy `lean-ptc` section
 
-The short-lived top-level `lean-ptc` section is read once as `ops-ptc`; if both sections exist, `ops-ptc` wins. `lean-ptc` is no longer a section or preset id, so remove the old key when convenient. Existing profile values are not silently deleted.
+The `ops-ptc` mode and its short-lived `lean-ptc` alias were removed. Both top-level sections are now ignored: the row logs one warning and keeps loading, and a default agent preset that still names `ops-ptc` is restored to the host default on apply. Remove the old keys when convenient.
 
 ## Binary locations and update cleanup
 

@@ -5,9 +5,9 @@
  * `@wenaixi/dsh-ops-pure` and as the `dsh-ops-pure` variant (scripts/pack-variant.mjs
  * rewrites package.json and the client row key before rebuilding), and a profile's
  * row id is whatever name the installed manifest carries. Every self-reference -
- * the settings namespace the catalog wizard writes, the profile dependency it
- * installs, the companion link it detects - therefore reads the manifest instead of
- * spelling a name that a rename would leave behind.
+ * the settings namespace, the profile dependency it installs, the companion link
+ * it detects - therefore reads the manifest instead of spelling a name that a
+ * rename would leave behind.
  *
  * @module dsh-ops/package-manifest
  */

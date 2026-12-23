@@ -12,7 +12,6 @@ import { assert, test, report, withTempDir, wait, waitFor } from './lib/harness.
 import { bootHost, shutdown } from './lib/host.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import * as ptcModule from '../lib/ptc/index.js'
-import { mountPtc } from '../lib/publication/ptc.js'
 import { withToolChange } from '../lib/tool-changes.js'
 import { isPresentationProbe } from '../lib/presentation.js'
 import { mountNativeCatalogue } from './lib/native-catalogue.mjs'
@@ -31,7 +30,7 @@ async function visible(ctx, agent) {
   try { return schemasOf(ctx.get('tools'), agent, captured.toolSet).map(tool => tool.name).filter(isOwnedToolName).sort() }
   finally { captured.dispose() }
 }
-async function setup(root, { native = false, config = {}, real = false, catalog = false } = {}) {
+async function setup(root, { native = false, config = {}, real = false } = {}) {
   const { ctx } = await bootHost({ withWorkingDirectory: true })
   const agents = []; ctx.provide('agents', { list: () => agents })
   await ctx.plugin(Subprocess); await ctx.plugin(Sandbox); await ctx.plugin(FileSystem)
@@ -42,9 +41,7 @@ async function setup(root, { native = false, config = {}, real = false, catalog 
   if (real) await ctx.plugin(NodePtc, {})
   const mountFile = target => mountNativeCatalogue(target, { binaryPath: WORKER, required: true })
   if (native) await mountFile(ctx)
-  const component = await ctx.plugin(catalog ? { apply(inner) {
-    mountPtc(inner, { binaryPath: WORKER, required: true, ...config }, { typedDiscovery: true, allows: () => true })
-  } } : ptc, { binaryPath: WORKER, required: true, ...config })
+  const component = await ctx.plugin(ptc, { binaryPath: WORKER, required: true, ...config })
   async function agent(mode = 'ptc', parent) {
     const id = 'sdk-' + ++serial
     // The real PTC runtime executes a host package entry outside the temporary workspace;
@@ -54,7 +51,7 @@ async function setup(root, { native = false, config = {}, real = false, catalog 
     await value.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { value.lift = selectExecutor(inner, mode) } })
     agents.push(value)
     await ctx.serial('agent/created', { agent: value })
-    await waitFor(() => registeredOf(ctx.tools, catalog ? 'discover_tool' : 'load_sdk', value) !== undefined, { what: 'the PTC row has attached stable scoped definitions' })
+    await waitFor(() => registeredOf(ctx.tools, 'load_sdk', value) !== undefined, { what: 'the PTC row has attached stable scoped definitions' })
     return value
   }
   return { ctx, component, agent, mountFile }
@@ -352,57 +349,4 @@ await test('registry and prompt notifications never spend an admission probe wit
   })
 })
 
-await test('ops-ptc publishes only the JSON directory and tool info, then admits one exact tool on the next step', async () => {
-  await withTempDir('ops-ptc-catalog', async root => {
-    const { ctx, agent } = await setup(root, { real: true, catalog: true })
-    try {
-      fs.writeFileSync(path.join(root, 'note.txt'), 'test')
-      const owner = await agent(), sibling = await agent()
-      assert.deepEqual(await visible(ctx, owner), ['discover_tool', 'tool_info'])
-      const initial = await assembleFor(ctx, owner)
-      assert.deepEqual(initial.tools.map(tool => tool.name), ['run_code'])
-      const promptText = initial.sections.filter(section => section.name.startsWith('tools:')).map(section => section.text).join(' ')
-      assert.ok(promptText.includes('discover_tool') && promptText.includes('tool_info'), 'both directory entries are described')
-      // Word-bounded: the bare names are short enough that a substring test
-      // would also hit ordinary prose like "status" or "state".
-      assert.doesNotMatch(promptText, /\bstat\b/)
-      assert.doesNotMatch(promptText, /\bload_sdk\b/)
-      const receipt = await code(ctx, owner, `const matches = await tools.discover_tool({query:'inspect file'});
-        const searchMatches = await tools.discover_tool({query:'workspace search'});
-        const info = await tools.tool_info({id:'stat'});
-        const selected = await tools.discover_tool({query:'id:stat'});
-        return {matches, searchMatches, info, selected, mounted: Object.hasOwn(tools, 'stat')};`)
-      assert.ok(receipt.matches.data.matches.some(item => item.id === 'stat'))
-      assert.ok(receipt.searchMatches.data.matches.some(item => item.id === 'search'))
-      assert.equal(receipt.info.status, 'completed', JSON.stringify(receipt.info))
-      assert.equal(receipt.info.data?.id, 'stat')
-      assert.equal(receipt.info.data?.executor, 'stat')
-      // The directory entry carries only a short blurb; tool_info must answer with the exact
-      // mounted executor description (parameters and failure contract included), never the
-      // blurb. Comparing both directions makes a copied short text red, not just "non-empty".
-      const catalogStat = receipt.matches.data.matches.find(item => item.id === 'stat')
-      assert.ok(catalogStat, 'the directory lists the stat entry')
-      assert.notEqual(receipt.info.data?.description, catalogStat.description, 'tool_info must not echo the directory blurb')
-      // `tool_info` owes the model the text this scope actually publishes. A shared file tool
-      // is registered from the Native runtime definition, not from the PTC projection contract,
-      // so the registry entry is the oracle: answering from the projection would describe a
-      // tool the model never mounts.
-      const mounted = registeredOf(ctx.get('tools'), publicToolName('stat'), owner)
-      assert.ok(mounted, 'the stat tool is mounted in this scope')
-      assert.equal(receipt.info.data?.description, mounted.description)
-      assert.equal(receipt.selected.status, 'completed', JSON.stringify(receipt.selected))
-      assert.equal(receipt.selected.data?.tool, 'stat', JSON.stringify(receipt.selected))
-      assert.equal(receipt.mounted, false)
-      assert.deepEqual(await visible(ctx, owner), ['discover_tool', 'tool_info'])
-      await step(ctx, owner)
-      assert.deepEqual(await visible(ctx, owner), ['discover_tool', 'stat', 'tool_info'])
-      assert.deepEqual(await visible(ctx, sibling), ['discover_tool', 'tool_info'])
-      assert.equal((await code(ctx, owner, `return await tools.stat({path:'note.txt'});`)).data.exists, true)
-      sibling.session.mode = 'read-only'
-      const blocked = await direct(ctx, sibling, 'discover_tool', { query: 'id:write' })
-      assert.equal(blocked.status, 'rejected')
-      assert.equal(blocked.error.code, 'POLICY_DENIED')
-    } finally { await shutdown(ctx) }
-  })
-})
 report('ptc-sdk')

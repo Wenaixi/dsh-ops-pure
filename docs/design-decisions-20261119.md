@@ -23,8 +23,7 @@ the V slices measure them.
 
 ## The truth table
 
-Mode `ops-ptc` (the `ptc` row publishes the same first-round set; only
-`batchingGuidance` differs). Measured on Linux, `danger-full-access`, native worker
+Mode `ptc`. Measured on Linux, `danger-full-access`, native worker
 present, real PTC presentation, the host's official `read`/`glob`/`grep` left visible;
 `ops_bash` is absent because POSIX rows keep the host shell.
 
@@ -32,9 +31,9 @@ present, real PTC presentation, the host's official `read`/`glob`/`grep` left vi
 | --- | --- | --- | --- | --- | --- |
 | 1 | defaults (no keys) | `ops_inspect_local_file`, `ops_load_sdk` | the sixteen-API pool below | yes | `tools.ops_inspect_local_file` and `tools.ops_load_sdk` work; a `ops_load_sdk({tools:['grep']})` receipt completes but `ops_grep` is callable only in the **next** program |
 | 2 | `global: {dynamicTools: false}` | `ops_inspect_local_file` | none | no | `tools.ops_inspect_local_file` works; there is no `tools.ops_load_sdk` |
-| 3 | `ops-ptc: {dynamicTools: false}` | `ops_inspect_local_file` | none | no | same set as row 2 (one AND gate, two sides); only the scope differs — see note |
-| 4 | row 3 plus `ops-ptc: {alwaysLoaded: [stat]}` | `ops_inspect_local_file`, `ops_stat` | none | no | both bindings work in the first program |
-| 5 | `ops-ptc: {residentTools: false}` | `ops_load_sdk` | the sixteen-API pool below | yes | the loader is the only binding; `ops_inspect_local_file` is unreachable — `ops_load_sdk({tools:['inspect_local_file']})` answers `INVALID_ARGUMENT` |
+| 3 | `ptc: {dynamicTools: false}` | `ops_inspect_local_file` | none | no | same set as row 2 (one AND gate, two sides); only the scope differs — see note |
+| 4 | row 3 plus `ptc: {alwaysLoaded: [stat]}` | `ops_inspect_local_file`, `ops_stat` | none | no | both bindings work in the first program |
+| 5 | `ptc: {residentTools: false}` | `ops_load_sdk` | the sixteen-API pool below | yes | the loader is the only binding; `ops_inspect_local_file` is unreachable — `ops_load_sdk({tools:['inspect_local_file']})` answers `INVALID_ARGUMENT` |
 | T | **implemented — see the D3 addendum**: an explicit full selection with `allowedTools: [grep, stat]` | `ops_grep`, `ops_stat` (per #979 §2) | — | no (per #979 §2) | every allowed API callable in the first program; read-only sessions still exclude write APIs |
 
 The default loadable pool (rows 1 and 5) is exactly:
@@ -177,11 +176,11 @@ Card [#986](https://github.com/T-Auto/dsh-ops/issues/986), on top of this table'
 branch. This addendum records what D2 locked and resolves sign-off item 2's
 precedence question conservatively; publication of the full tier remains D3.
 
-**The key.** The `ptc` and `ops-ptc` rows accept a YAML-only
+**The key.** The `ptc` row accepts a YAML-only
 `disclosurePolicy: 'on-demand' | 'full'` (default `'on-demand'` = the legacy path
 of this table, letter for letter). Illegal values are errors naming the key and
 the received value or type; non-PTC rows (`minimal`, `standard`, `cordis`)
-reject the key with `disclosurePolicy applies to the ptc and ops-ptc rows only`.
+reject the key with `disclosurePolicy applies to PTC rows only (ptc)`.
 The builtin consumer plan slice and custom integrations keep the legacy default
 until D3/D4 teach them the tier.
 

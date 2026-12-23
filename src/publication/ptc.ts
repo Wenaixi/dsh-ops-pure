@@ -3,21 +3,14 @@ import type { Agent, Context, Fiber, ToolActivationContext, ToolDefinition, Tool
 import { loadUserMessage } from '../adapter/dsh/host.js'
 import { resolvePtcConfig } from '../config.js'
 import { acquirePtcFile, acquireSharedFile, isSharedFileApi } from './scope-owner.js'
-import { publishedDefinition, type PublicationLease } from './registrar.js'
+import type { PublicationLease } from './registrar.js'
 import type { FileToolName } from '../capabilities/registry.js'
 import { capability } from '../capabilities/registry.js'
 import { publicToolName } from '../policy.js'
 import { definition, PTC_SECTION } from '../projections/ptc/contract.js'
 import { requestedApis, sdkDefinition } from '../projections/ptc/loader.js'
-import { discoveryDefinition, requestedIndexQuery } from '../projections/ptc/discovery.js'
-import { toolInfoDefinition, requestedToolInfoId } from '../projections/ptc/tool-info.js'
-import { loadToolIndex, searchToolIndex } from '../ptc/tool-index.js'
-import { hostToolKnown, mountSurfaceLock } from '../ptc/surface-lock.js'
-import type { SurfaceLock } from '../ptc/surface-lock.js'
-import type { IndexedTool } from '../ptc/tool-index.js'
 import { renderSdkDirectory } from '../projections/ptc/directory.js'
 import type { ApiName } from '../ptc/config.js'
-import { PTC_RESIDENT_TOOLS } from '../ptc/config.js'
 import { disclosurePlan } from '../ptc/disclosure.js'
 import { ownPtcScopes } from '../ptc/ownership.js'
 import {
@@ -37,7 +30,7 @@ import { visibleNames } from './surface.js'
 import { publicationRegistration, publicationReady } from './reentry.js'
 import { retired as retiredLegacyRow } from '../settings/legacy.js'
 import { emitToolChange, withToolChange } from './changes.js'
-import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup, type ToolStepOrSet } from '../adapter/dsh/tools-compat.js'
+import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, type ToolStepOrSet } from '../adapter/dsh/tools-compat.js'
 export { resolvePtcConfig } from '../config.js'
 export const name = 'dsh-ops-ptc'
 
@@ -103,22 +96,12 @@ interface Entry {
   /** Host turn the delivery window belongs to; stale notices are dropped. */
   guidanceTurn: number
   files: Map<FileToolName | 'result', { lease: PublicationLease; revoke?: () => void; dispatch: ToolDefinition['execute']; granted?: { entitled: boolean; selected: boolean; config: object } }>
-  index?: readonly IndexedTool[]
-  pendingIndex: Set<string>
-  selectedIndex: Set<string>
-  indexDisposers: Map<string, () => void>
-  /** Names the scope knew when the entry attached: the host entries a catalog may address. */
-  knownHosts?: ReadonlySet<string>
-
-  surface?: SurfaceLock
 }
 /** Consumer routing controls; invocation authority always remains host-owned. */
 export interface PtcGate {
   guidance?: boolean
   resident?: boolean
   dynamic?: boolean
-  /** Replace the loader with exact-name typed discovery. */
-  typedDiscovery?: boolean
   /** Deliver the one-time lesson and program-shape notices as user messages. */
   batching?: boolean
   /** Emit one structured line per delivered notice; observation only, never context. */
@@ -162,89 +145,23 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // src/ptc/disclosure.ts so the diagnostics read the same plan instead of
     // guessing expected names.
     const plan = disclosurePlan(config, gate.resident !== false, gate.dynamic !== false)
-    // Typed discovery only works while the row grants progressive loading: its two
-    // directory APIs are published under that same gate, and the prompt directory
-    // plus the surface lock are what make the tier legible. With the loader off the
-    // row degrades to its ordinary tier instead of locking every profile tool behind
-    // a directory the model can never read.
-    const catalog = gate.typedDiscovery === true && gate.dynamic !== false
     const full = plan.full
-    const resident = new Set<ApiName>(catalog ? [] : plan.firstRound)
-    const pool = new Set<ApiName>(catalog ? [...PTC_RESIDENT_TOOLS, ...config.allowedTools, 'result'] : plan.pool)
-    // A user catalog is untrusted disk input. Before this fallback existed, a
-    // malformed, oversized or symlinked user catalog threw here: the host still
-    // resolved the mount but published no tools at all, so the whole ops-ptc row
-    // vanished with no visible error (measured: zero tools, empty guidance).
-    // Degrading to the bundled catalog keeps PTC usable and records the cause once
-    // per mount; only the user document can degrade — a broken package still throws.
-    const toolIndex = catalog ? loadToolIndex({ userFile: config.toolIndexFile,
-      onUserError: reason => ctx.logger.warn('dsh-ops: user tool catalog ignored (' + reason + '); using the bundled catalog') }) : undefined
+    const resident = new Set<ApiName>(plan.firstRound)
+    const pool = new Set<ApiName>(plan.pool)
     const owns = (agent: Agent): boolean => !stopped && gate.allows(agent) && Boolean(ownership?.owns(agent))
     // One predicate for "may this agent call it": the guidance surface and the tool
     // registration must never disagree about a read-only policy.
     const reachable = (mode: string | undefined, api: ApiName): boolean =>
       mode !== 'read-only' || !capability(api)?.mutates
-    const permitted = (agent: Agent, api: ApiName | 'load_sdk' | 'discover_tool' | 'tool_info'): boolean => {
+    const permitted = (agent: Agent, api: ApiName | 'load_sdk'): boolean => {
       if (!owns(agent) || !ctx.get('ptcRuntime') || !ctx.get('subprocess')) return false
       const policy = ctx.get('sandboxPolicy')?.resolve({ session: agent.session })
       return policy !== undefined && ['read-only', 'workspace-write', 'danger-full-access'].includes(policy.mode)
-        && (api === 'load_sdk' || api === 'discover_tool' || api === 'tool_info' || api === 'result' || reachable(policy.mode, api))
+        && (api === 'load_sdk' || api === 'result' || reachable(policy.mode, api))
     }
-    /**
-     * One admission predicate for the JSON directory.
-     *
-     * An indexed entry is listable only when its executor is in this scope's pool
-     * and the current sandbox authority permits it. Discovery search results,
-     * exact-id selection, index mounting and the system-prompt directory used to
-     * compute this separately, which let a read-only prompt advertise write/remove:
-     * the model would select one and lose a whole round trip to POLICY_DENIED.
-     * Keeping one predicate means those four surfaces cannot disagree again.
-     */
-    // `tools.get` answers from the restricted view, so a name this lock is hiding
-    // reads as absent. Liveness must come from the pre-restriction name set instead:
-    // a tool the plugin removed is gone there, and one the lock hid is still listed.
-    const indexable = (agent: Agent, item: IndexedTool): boolean => item.kind === 'host'
-      // A host entry names a tool another plugin registered. Only a name this
-      // scope actually knew when the row attached may be addressed, so a catalog
-      // cannot invent a target and a removed plugin cannot be resurrected — and the
-      // name must still be registered now, or the entry would be listed and selected
-      // for a tool that is gone.
-      ? entries.get(agent)?.knownHosts?.has(item.executor) === true && hostToolKnown(tools, agent, item.executor)
-      : pool.has(item.executor as ApiName) && permitted(agent, item.executor as ApiName)
-    const loadable = catalog ? [...pool] : plan.loadable
+    const loadable = plan.loadable
     const allowedApis = (agent: Agent): ApiName[] => gate.dynamic === false ? [] : loadable.filter(api => permitted(agent, api))
-    const selected = (entry: Entry, api: ApiName | 'load_sdk' | 'discover_tool' | 'tool_info'): boolean => api === 'discover_tool' || api === 'tool_info'
-      ? catalog && gate.dynamic !== false : api === 'load_sdk' ? plan.loader && !catalog : resident.has(api) || entry.selected.has(api)
-    const mountIndexEntry = (entry: Entry, id: string): void => {
-      const item = entry.index?.find(candidate => candidate.id === id)
-      if (!item || !entry.ctx || !owns(entry.agent) || !indexable(entry.agent, item)) return
-      if (item.kind === 'host') {
-        // The host tool already exists in the scope; mounting it means lifting the
-        // surface lock for its name so the next model step publishes its real
-        // schema. Nothing is accumulated here: the keep list is derived from the
-        // committed selections, so two ids that name the same target cannot cancel
-        // each other out when one of them is withdrawn.
-        entry.indexDisposers.set(item.id, () => {
-          entry.selectedIndex.delete(item.id)
-          entry.surface?.refresh()
-        })
-        entry.surface?.refresh()
-        return
-      }
-      const executor = entry.definitions.get(publicToolName(item.executor))
-      if (!executor) return
-      entry.selected.add(item.executor as ApiName)
-      entry.indexDisposers.set(item.id, () => {
-        entry.selected.delete(item.executor as ApiName)
-        entry.selectedIndex.delete(item.id)
-        rotateFiles(entry)
-      })
-      rotateFiles(entry)
-    }
-    const syncIndexTools = (entry: Entry): void => {
-      for (const [id, dispose] of entry.indexDisposers) if (!entry.selectedIndex.has(id)) { dispose(); entry.indexDisposers.delete(id) }
-      for (const id of entry.selectedIndex) if (!entry.indexDisposers.has(id)) mountIndexEntry(entry, id)
-    }
+    const selected = (entry: Entry, api: ApiName | 'load_sdk'): boolean => api === 'load_sdk' ? plan.loader : resident.has(api) || entry.selected.has(api)
     const isPtc = async (agent: Agent, signal?: AbortSignal): Promise<boolean> => {
       const assembly = await inspectPresentation(prompt, agent, signal, undefined, tools)
       return assembly.tools.length === 1 && assembly.tools[0]?.name === 'run_code'
@@ -277,11 +194,9 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     const surfaceFor = (agent: Agent): GuidanceSurface => {
       const mode = ctx.get('sandboxPolicy')?.resolve({ session: agent.session })?.mode
       return {
-        loader: plan.loader && !catalog,
-        resident: catalog
-          ? gate.dynamic !== false ? [publicToolName('discover_tool'), publicToolName('tool_info')] : []
-          : [...resident].filter(api => reachable(mode, api)).map(api => publicToolName(api)),
-        loadable: catalog ? [] : allowedApis(agent).map(api => publicToolName(api)),
+        loader: plan.loader,
+        resident: [...resident].filter(api => reachable(mode, api)).map(api => publicToolName(api)),
+        loadable: allowedApis(agent).map(api => publicToolName(api)),
         sandbox: mode,
         outputMode: outputModeFromInstructions(ctx.get('ptcRuntime')?.executionInstructions ?? ''),
       }
@@ -297,7 +212,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         nextAction: `Call ${publicToolName('load_sdk')} with tools:["${api}"] and use the API on the next model step; retrying this call without loading fails the same way.`,
       } }
     }
-    const execute = (entry: Entry, api: ApiName | 'load_sdk' | 'discover_tool' | 'tool_info'): ToolDefinition['execute'] => async (args, exec) => {
+    const execute = (entry: Entry, api: ApiName | 'load_sdk'): ToolDefinition['execute'] => async (args, exec) => {
       // The public assembly may finish after its executor sections changed.
       // Refuse that stale verdict rather than dispatching under the old text.
       const revision = presentationRevision
@@ -321,7 +236,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
           return failure('POLICY_DENIED', 'The PTC presentation of this scope has been withdrawn; the retained admission is revoked. No action executed.')
         }
         if (!permitted(entry.agent, api)) {
-          const wasUsable = api !== 'load_sdk' && api !== 'discover_tool' && api !== 'tool_info' && (resident.has(api) || entry.selected.has(api))
+          const wasUsable = api !== 'load_sdk' && (resident.has(api) || entry.selected.has(api))
           return failure('POLICY_DENIED', wasUsable
             ? 'This API was admitted for the calling PTC scope, but the sandbox policy has since withdrawn its permission; the admission is revoked. No action executed.'
             : 'The current sandbox policy does not permit this API for the calling PTC scope; no action executed.')
@@ -329,9 +244,9 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         if (!selected(entry, api)) {
           // A declared-but-unselected pool API points at the loader with an executable
           // next step (#968); every other admission failure keeps the P5 refusal text.
-          const deferred = api === 'load_sdk' || api === 'discover_tool' || api === 'tool_info' || full || catalog ? undefined : deferredRejection(entry, api)
+          const deferred = api === 'load_sdk' || full ? undefined : deferredRejection(entry, api)
           if (deferred !== undefined) return deferred
-          return api !== 'load_sdk' && api !== 'discover_tool' && api !== 'tool_info' && gate.dynamic !== false && !full && !catalog
+          return api !== 'load_sdk' && gate.dynamic !== false && !full
             ? failure('SDK_NOT_LOADED', `This API (${String(api)}) is not loaded for the current step. Call tools.${publicToolName('load_sdk')} with its raw name; the selection takes effect on the next model step.`)
             : failure('POLICY_DENIED', 'This API is not admitted for the current step and no loader can select it; no action executed.')
         }
@@ -339,65 +254,6 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       }
       const ptc = await isPtc(entry.agent, exec.signal).catch(() => false)
       if (!current() || !ptc || !current()) return refusal(ptc)
-      if (api === 'discover_tool') {
-        if (!catalog || !entry.index) return failure('EXECUTOR_UNAVAILABLE', 'The PTC tool index is unavailable.')
-        const query = requestedIndexQuery(args)
-        if (!query) return failure('INVALID_ARGUMENT', 'Provide search terms or an exact indexed tool id.')
-        const explicitId = query.query.startsWith('id:') ? query.query.slice(3) : undefined
-        const exact = explicitId === undefined ? entry.index.find(candidate => candidate.id === query.query) : undefined
-        const id = explicitId ?? exact?.id
-        if (!id) {
-          const matches = searchToolIndex({ entries: entry.index, sourceCount: 1 }, query.query, query.limit)
-          // The declared output shape carries only the four public fields. The trust
-          // tag is internal bookkeeping, and the PTC runtime validates this schema
-          // strictly (additionalProperties: false), so it must not leak into a result.
-          const listed = matches.filter(item => indexable(entry.agent, item))
-            .map(item => ({ id: item.id, name: item.name, description: item.description, executor: item.executor }))
-          return { status: 'completed', matches: listed }
-        }
-        const item = entry.index.find(candidate => candidate.id === id)
-        if (!item || !indexable(entry.agent, item)) {
-          return failure('POLICY_DENIED', 'That indexed tool is not available in this scope or current policy; no tool was mounted.')
-        }
-        if (item.kind !== 'host' && !entry.definitions.has(publicToolName(item.executor))) return failure('EXECUTOR_UNAVAILABLE', 'The trusted OPS executor is not mounted.')
-        if (entry.selectedIndex.has(item.id)) return failure('POLICY_DENIED', 'That indexed entry is already selected.')
-        entry.pendingIndex.add(item.id)
-        // A host entry's target is already the host's own tool name. Prefixing it would
-        // name a tool that does not exist and that `tools.` cannot reach; the mount is
-        // the lock lifting for that name, not a new registration.
-        const tool = item.kind === 'host' ? item.executor : publicToolName(item.executor)
-        return { status: 'completed', id: item.id, tool, nextTurn: true }
-      }
-      if (api === 'tool_info') {
-        if (!catalog || !entry.index) return failure('EXECUTOR_UNAVAILABLE', 'The PTC tool index is unavailable.')
-        const id = requestedToolInfoId(args)
-        if (id === undefined) return failure('INVALID_ARGUMENT', 'Provide one exact indexed tool id.')
-        const item = entry.index.find(candidate => candidate.id === id)
-        if (!item) return failure('NOT_FOUND', 'No indexed tool has that id.')
-        if (!indexable(entry.agent, item)) {
-          return failure('POLICY_DENIED', 'That indexed tool is not available in this scope or current policy; no description was returned.')
-        }
-        if (item.kind === 'host') {
-          // A host tool owns its own description. Report the live definition when
-          // the scope publishes it; otherwise echo the catalog line and say so.
-          const live = toolLookup(tools, item.executor, entry.agent)?.description
-          return { status: 'completed', id: item.id, name: item.name, description: live ?? item.description, executor: item.executor }
-        }
-        // A published-but-unselected pool API is conditional: the host's registration
-        // view hides it until its `when` admits the step, while the caller here is
-        // asking what the executor *would* bind. The registrar keeps that exact
-        // definition, so both dialects answer with the same live description.
-        const name = publicToolName(item.executor)
-        const executor = entry.definitions.get(name)
-        if (!executor) return failure('EXECUTOR_UNAVAILABLE', 'The trusted OPS executor is not mounted.')
-        // Report the text this scope actually publishes. Shared file tools are
-        // registered from the shared runtime definition, not from this projection's
-        // definition map, so answering from entry.definitions alone would describe a
-        // tool the model never sees. Fall back to the projection definition for
-        // non-file tools and for scopes whose lease is not acquired yet.
-        const published = toolLookup(tools, name, entry.agent) ?? publishedDefinition(ctx, entry.agent, name)
-        return { status: 'completed', id: item.id, name: item.name, description: published?.description ?? executor.description, executor: item.executor }
-      }
       if (api === 'load_sdk') {
         // Validate against the configured pool, then split permission refusals from
         // pool refusals: a mutating API under read-only is inside its pool yet
@@ -435,7 +291,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
           presentSync: activationScope => activationScope === entry.agent && permitted(entry.agent, api)
             && selected(entry, api) && isPtcScopeSync(tools, activationScope) === true,
           dispatch: file.dispatch,
-          deferred: () => catalog ? undefined : deferredRejection(entry, api),
+          deferred: () => deferredRejection(entry, api),
         })
         file.granted = { entitled, selected: selection, config }
       }
@@ -443,11 +299,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     const clear = (entry: Entry): void => {
       const errors: unknown[] = []
       const attempt = (action: () => void) => { try { action() } catch (error) { errors.push(error) } }
-      entry.pending.clear(); entry.selected.clear(); entry.pendingIndex.clear(); entry.selectedIndex.clear()
-      attempt(() => entry.surface?.dispose())
+      entry.pending.clear(); entry.selected.clear()
       attempt(() => entry.calls.cancel('PTC ownership withdrawn'))
-      for (const dispose of entry.indexDisposers.values()) attempt(dispose)
-      entry.indexDisposers.clear()
       for (const dispose of entry.disposers.splice(0)) attempt(dispose)
       for (const file of entry.files.values()) attempt(() => file.lease.dispose())
       entry.files.clear()
@@ -458,16 +311,13 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       if (stopped || retired.has(agent) || !agent.ctx || !owns(agent)) return Promise.resolve()
       const existing = entries.get(agent)
       if (existing) return existing.ready
-      const entry: Entry = { agent, ready: Promise.resolve(), calls: new InvocationLifetime(), selected: new Set(), pending: new Set(), pendingIndex: new Set(), selectedIndex: new Set(), indexDisposers: new Map(), index: toolIndex?.entries, definitions: new Map(), disposers: [], taught: gate.batching === true && hasCommittedBatchingLesson(agent), queuedGuidance: [], guidanceTurn: -1, files: new Map() }
+      const entry: Entry = { agent, ready: Promise.resolve(), calls: new InvocationLifetime(), selected: new Set(), pending: new Set(), definitions: new Map(), disposers: [], taught: gate.batching === true && hasCommittedBatchingLesson(agent), queuedGuidance: [], guidanceTurn: -1, files: new Map() }
       entries.set(agent, entry); ownership?.track(agent)
       entry.ready = Promise.resolve().then(async () => {
         if (!owns(agent) || entries.get(agent) !== entry) return
         entry.fiber = agent.ctx!.plugin({ inject: ['tools'], apply(scoped) { entry.ctx = scoped } })
         await entry.fiber
         if (!owns(agent) || entries.get(agent) !== entry || !entry.ctx) return
-        // Snapshot the profile's tool names before the surface lock hides them: a
-        // catalog host entry may only address a name this scope already knew.
-        entry.knownHosts = new Set(visibleNames(tools, agent).filter(name => name !== 'run_code'))
         // A new host turn starts a fresh repeated-write window. This listener is
         // agent-scoped and unwinds with the entry's other disposers.
         if (gate.batching === true) {
@@ -568,7 +418,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
             return decision
           }))
         }
-        const publish = (api: ApiName | 'load_sdk' | 'discover_tool' | 'tool_info', def: ToolDefinition): void => {
+        const publish = (api: ApiName | 'load_sdk', def: ToolDefinition): void => {
           entry.definitions.set(def.name, def)
           entry.disposers.push(publicationRegistration(entry.ctx!, () => registerConditional(getTools(entry.ctx!) ?? tools, def, {
             when: async activation => activation.agent === agent && permitted(agent, api) && selected(entry, api)
@@ -576,10 +426,6 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
             whenSync: activationScope => activationScope === agent && permitted(agent, api) && selected(entry, api)
               && isPtcScopeSync(tools, activationScope) === true,
           })))
-        }
-        if (catalog && gate.dynamic !== false) {
-          publish('discover_tool', discoveryDefinition(execute(entry, 'discover_tool')))
-          publish('tool_info', toolInfoDefinition(execute(entry, 'tool_info')))
         }
         for (const api of pool) {
           const def = definition(api, execute(entry, api))
@@ -599,25 +445,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         }
         if (!owns(agent) || entries.get(agent) !== entry) return
         rotateFiles(entry)
-        // The directory preset publishes one line per tool and expects selection to
-        // be the only way a schema reaches the model. The lock is what makes that
-        // true for profile plugins too; without it every plugin's schema ships on
-        // every step no matter what the directory says.
-        if (catalog) {
-          // The preset hides every inherited profile tool, not only the described
-          // ones: the directory is the surface, so a plugin with no catalog entry is
-          // invisible until its entry is written. The one log line is what makes that
-          // state diagnosable instead of a silent disappearance.
-          entry.surface = mountSurfaceLock(agent, () => [
-            ...entry.definitions.keys(),
-            ...(entry.index ?? []).filter(item => item.kind === 'host' && entry.selectedIndex.has(item.id))
-              .map(item => item.executor),
-          ], message => ctx.logger.warn(message), hidden => ctx.logger.info(
-            'dsh-ops: surface lock hides ' + hidden.length + ' profile tool(s): ' + hidden.join(', ')))
-          entry.disposers.push(() => entry.surface?.dispose())
-        }
         // The full tier is loader-less (#979 §2); the legacy tiers keep the loader gate.
-        if (plan.loader && !catalog) publish('load_sdk', sdkDefinition(loadable, execute(entry, 'load_sdk')))
+        if (plan.loader) publish('load_sdk', sdkDefinition(loadable, execute(entry, 'load_sdk')))
         await Promise.all([...entry.disposers.map(publicationReady), ...[...entry.files.values()].map(file => file.lease.ready())])
       }).catch(async error => {
         // Do not await ready here: this is its own rejection path. Preserve the
@@ -729,61 +558,22 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
             added = true
           }
           entry.pending.clear()
-          for (const id of entry.pendingIndex) entry.selectedIndex.add(id)
-          entry.pendingIndex.clear()
-          syncIndexTools(entry)
           rotateFiles(entry)
-          // A step boundary is when a host tool mounted by the directory has to become
-          // visible: the lock is read at step resolution, so refresh before the next one.
-          entry.surface?.refresh()
-          // The host surfaces also have to learn that the directory changed, or a
-          // provider that cached the tool list keeps the pre-step surface.
           if (added) withToolChange([agent], () => emitToolChange(ctx))
         } else if (event.type === 'sandbox/mode') {
-          entry.pending.clear(); entry.pendingIndex.clear(); entry.calls.cancel('Sandbox authority changed')
-          for (const [id] of entry.indexDisposers) {
-            const item = entry.index?.find(candidate => candidate.id === id)
-            if (!item || !permitted(agent, item.executor as ApiName)) { entry.indexDisposers.get(id)?.(); entry.indexDisposers.delete(id); entry.selectedIndex.delete(id) }
-          }
+          entry.pending.clear(); entry.calls.cancel('Sandbox authority changed')
           rotateFiles(entry)
           withToolChange([agent], () => emitToolChange(ctx))
         }
       }
     })
     if (gate.watch) ctx.effect(() => gate.watch!(refresh), 'dsh-ops: PTC consumer observer')
-    // The surface lock denies the names it can see, so a plugin that registers a tool
-    // mid-session would otherwise stay visible until the next step boundary. The host
-    // announces every registry change; re-deriving the deny list here keeps the
-    // directory the only surface, including for a plugin or MCP server that connects
-    // while the session is idle.
-    ctx.effect(() => ctx.on('tools/change', () => {
-      for (const [, entry] of entries) entry.surface?.refresh()
-    }), 'dsh-ops: surface lock registry watch')
     const renderGuidance = (agent: Agent, stepOrSet?: ToolStepOrSet): string => {
       const entry = entries.get(agent)
       if (gate.guidance === false || !entry || !owns(agent)) return ''
       const callable = new Set(visibleNames(tools, agent, stepOrSet))
       const active = [...entry.definitions.keys()].some(name => callable.has(name))
       if (!active) return ''
-      if (catalog) {
-        // Every admitted entry is listed — bundled and user-authored alike. The old
-        // contract filtered user entries out because a user catalog is data anything
-        // able to write the DSH home can influence, and a line in the authoritative
-        // "### Available tools" voice on every later step is exactly what an injection
-        // wants. The three gates replace that filter instead of removing it: the
-        // parser admits only bounded single-line printable name and description text,
-        // the values are the parsed ones rather than raw file bytes, and the render is
-        // one fixed "- id: name — description" line, so the text stays data and never
-        // becomes structure or an instruction. A user entry names an executor the
-        // package already ships or a host tool this scope already knew (knownHosts),
-        // so listing it can advertise nothing that does not exist.
-        // The map is filtered through the same admission predicate as search and
-        // selection, so a read-only scope never advertises a call it would refuse;
-        // an entry missing from the directory was refused by admission, not by origin.
-        const directory = entry.index?.filter(item => indexable(agent, item))
-          .map(item => `- ${item.id}: ${item.name} — ${item.description}`).join('\n') ?? ''
-        return 'Call tools only inside run_code using await tools.name(args). Use Promise.all for independent reads (at most 128 at once), catch failures per item, await dependent calls and writes in order, and return only needed summaries. Use tools.' + publicToolName('discover_tool') + ' to search the tool index or select an exact id; use tools.' + publicToolName('tool_info') + ' to read an indexed tool\'s original description. Search and info never mount or execute; a selected entry mounts an OPS executor, or reveals the named host tool, on the next model step. Check Outcome status before reading data.' + (directory ? '\n\n### Available tools\n' + directory : '')
-      }
       const guidance = 'OPS APIs return typed Outcome values. Inspect status before data; preserve partial coverage and continuation. Process results locally in run_code and expose only needed summaries with the active PTC runtime output API. References do not grant authority.'
       const directory = callable.has(publicToolName('load_sdk')) ? renderSdkDirectory(allowedApis(agent), callable) : ''
       return guidance + (directory ? '\n\n' + directory : '')

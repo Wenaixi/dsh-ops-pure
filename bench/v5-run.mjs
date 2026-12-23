@@ -69,7 +69,7 @@ const LlmPiAi = LlmPiAiModule.default ?? LlmPiAiModule
 /** The frozen route every session of one sweep shares (#994 step 1). */
 const CONDITION = Object.freeze({ provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'high' })
 /** The agentPreset every session carries; the plugin's mode detection keys on it. */
-const PRESET = 'ops-ptc'
+const PRESET = 'ptc'
 /** The sandbox mode pinned for every session, matching the operator's real profiles. */
 const SANDBOX_MODE = 'danger-full-access'
 /** The two arms of the comparison sweep: the preregistered factor is the row's disclosurePolicy. */
@@ -202,8 +202,8 @@ function armRow(arm) {
   return {
     global: {},
     discovery: { required: true },
-    minimal: { enabled: false }, standard: { enabled: false }, cordis: { enabled: false }, ptc: { enabled: false },
-    'ops-ptc': { enabled: true, required: true, disclosurePolicy: arm.disclosurePolicy },
+    minimal: { enabled: false }, standard: { enabled: false }, cordis: { enabled: false },
+    ptc: { enabled: true, required: true, disclosurePolicy: arm.disclosurePolicy },
   }
 }
 

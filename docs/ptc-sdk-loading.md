@@ -21,29 +21,6 @@ Selections belong to the exact live agent and persist until its component or age
 
 Read Outcome status before data. A partial result retains coverage and a continuation; failures retain code, effect state and retry policy. The loader performs no file work and grants no filesystem permission. No token benchmark or IO speedup is claimed here.
 
-## OPS PTC JSON tool directory
-
-`ops-ptc` exposes only the two directory APIs `discover_tool` and `tool_info` in the first `run_code` round. `ops-ptc` publishes no resident file tools and has no SDK loader (the old resident tools and loader are removed); ordinary `ptc` keeps the typed SDK unchanged. The plugin-level `status` diagnosis is mounted for every built-in mode, is not a directory entry, and is never mounted by a selection.
-
-- `tools.discover_tool({ query: "workspace search" })` searches the directory and returns each entry's ID, name, short description and its mount point: the Rust executor for an executor entry, or the host's own tool name for a version 2 host entry.
-- Select one entry with `{ query: "my-search" }` or `{ query: "id:my-search" }`; the mapped native OPS tool, or the named host tool, appears only after the step commits, on the next model step.
-- `tools.tool_info({ id: "my-search" })` returns the description the scope actually publishes: the live registered one for an executor entry and for a host tool the scope still exposes, the catalog line for an entry whose tool is not registered. It is read-only and never mounts or executes.
-
-The bundled catalog is `catalogs/ops-tools.json`, shipped at package root and directly reviewable and editable. A user may create another JSON file under DSH home and set `toolIndexFile: catalogs/tools.json` on the `ops-ptc` row. User entries append and cannot shadow bundled IDs. Format:
-
-```json
-{
-  "version": 1,
-  "tools": [
-    { "id": "my-search", "name": "Search project", "description": "Search workspace files", "executor": "grep" }
-  ]
-}
-```
-
-A JSON entry is either an executor entry — referencing an implemented OPS executor admitted by config and current sandbox authority — or, in a version 2 catalog, a host entry (`kind: "host"` plus `target`): the latter points at a tool the scope already publishes, and selecting it only lifts the surface lock so the tool appears exactly as the host defines it. Version 1 catalogs carry executor entries only. Neither form can add arguments, alter a schema, provide shell commands or execute code; a host entry keeps the original tool name, schema, permission checks and runtime. Files are limited to 256 KiB and 256 entries; `name` is capped at 80 characters and `description` at 96. A user file that cannot be read, parsed or trusted is named in the log and ignored, so `ops-ptc` keeps serving the bundled catalog instead of disappearing; a broken bundled catalog still fails initialization. User paths cannot escape DSH home.
-
-Catalogue entries reach the system prompt directory — bundled and user entries alike — whenever admission lets the current scope reach them; the earlier rule that filtered user entries out by `source` is gone. A user entry gets there through three gates: the parser accepts only single-line printable `name` and `description` values, rejecting control, format (zero-width and bidi) and line/paragraph-separator characters; the authoritative description is the live one, which `tool_info` returns from the actual definition rather than from the file; and each admitted entry renders as one fixed line, `- id: name — description`, so the text stays data and never becomes structure or instructions. An entry is missing from the directory only because admission refused it — the current sandbox authority or the scope's pool — not because it came from a user file.
-
 ## Result shapes and host boundaries
 
 Glob `details` returns `{path, bytes, modified, kind?}`. Grep
@@ -62,13 +39,13 @@ on `outputMode` arguments, therefore requires a host extension. Changing only th
 package's `.d.ts` would not fix that prompt. This remains a host dependency of #865;
 OPS does not replace the host renderer or add another declaration block.
 
-The ops-ptc batching lesson and reminders are separate from this shared SDK. Its examples
+The PTC batching lesson and reminders are separate from this shared SDK. Its examples
 use the actual row shapes, check returned failures, and do not assume local variables
 survive the next program. Bypass notices distinguish literal shell file access from
 filters of command output (for example `git diff | head`); uncertain shell syntax earns
 no definite accusation. Use the current SDK and load only missing APIs. Disabling
-`batchingGuidance` leaves these lessons and notices absent; ordinary PTC and Native do
-not gain the ops-ptc lesson.
+`batchingGuidance` leaves these lessons and notices absent; Native does
+not gain the PTC lesson.
 
 ## Compact loader guidance
 

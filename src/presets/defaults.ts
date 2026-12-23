@@ -25,8 +25,6 @@ export interface ModePlan {
   ptc: boolean
   /** Progressive discovery population for matching Agents. */
   discovery: 'none' | 'advanced' | 'all'
-  /** Publish the JSON tool directory instead of the typed SDK loader. */
-  typedDiscovery?: boolean
   /** The mode's routing section suffix; null publishes no routing text. */
   section: string | null
 }
@@ -40,9 +38,6 @@ export const MODE_PLANS: Readonly<Record<ModeId, ModePlan>> = Object.freeze({
   minimal: Object.freeze({ nativeFiles: false, replacements: [], shell: true, ptc: false, discovery: 'all', section: null }),
   standard: Object.freeze({ nativeFiles: true, replacements: NATIVE_REPLACEMENTS, shell: true, ptc: false, discovery: 'advanced', section: 'standard' }),
   ptc: Object.freeze({ nativeFiles: false, replacements: [], shell: true, ptc: true, discovery: 'none', section: 'ptc' }),
-  // OPS PTC publishes only the JSON directory first; selections mount next step.
-  // It keeps batching guidance and publishes no native routing text.
-  'ops-ptc': Object.freeze({ nativeFiles: false, replacements: [], shell: false, ptc: true, discovery: 'none', typedDiscovery: true, section: 'ops-ptc' }),
   cordis: Object.freeze({ nativeFiles: true, replacements: NATIVE_REPLACEMENTS, shell: true, ptc: false, discovery: 'advanced', section: 'cordis' }),
 })
 

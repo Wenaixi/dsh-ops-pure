@@ -125,11 +125,10 @@ await test('the merged row persists the disclosure tier, keeps it through other 
     await ctx.loader.await()
     assert.equal(observed.panel.enabled, true)
     assert.equal(observed.ptc.disclosurePolicy, 'full')
-    // Switching back returns both PTC rows to the absent default, other keys intact.
+    // Switching back returns the PTC row to the absent default, other keys intact.
     await mutate(disclosureOps(snapshot().value, 'on-demand'), snapshot().revision)
     await ctx.loader.await()
     assert.equal('disclosurePolicy' in snapshot().value.ptc, false)
-    assert.equal('disclosurePolicy' in snapshot().value['ops-ptc'], false, 'the ops-ptc row is cleared too')
     assert.doesNotMatch(fs.readFileSync(patchPath, 'utf8'), /disclosurePolicy/)
     assert.equal(observed.panel.enabled, true, 'other choices survive the tier switch')
   } finally { await shutdown(ctx) }

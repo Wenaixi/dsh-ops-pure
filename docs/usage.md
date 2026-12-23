@@ -23,13 +23,12 @@ are configured on the same page. Panel and TUI start off. Migrate saved legacy-r
 this row before removing obsolete overrides; OPS does not rewrite profiles automatically.
 
 Standard and Cordis publish resident Native tools; Minimal has no file baseline; PTC publishes
-typed APIs with a separate SDK loader; OPS PTC (`ops-ptc`) is registered at plugin runtime and publishes only the JSON directory
-(`discover_tool`, `tool_info`), adding the batch-call guidance from the editable `prompts/batching-guidance.md`: one lesson on
+typed APIs with a separate SDK loader and delivers the batch-call guidance from the editable
+`prompts/batching-guidance.md` by default: one lesson on
 the first accepted pre-step batch, then shape notices for root `run_code` programs
 (`bypass`/`plan`/`shape`, each latched per turn), delivered as user-role messages carrying distinct plugin
-source kinds (lesson `dsh-ops:batching-guidance`, notice `dsh-ops:batching-notice`; no plugin envelope) that enter logged history (on in the packaged
-bundle; see [presets](presets.md)).
-The default preset is set by one button on the row's detail page; nothing forces or restores it automatically.
+source kinds (lesson `dsh-ops:batching-guidance`, notice `dsh-ops:batching-notice`; no plugin envelope) that enter logged history (YAML-only; explicit false disables it).
+A profile whose default agent preset still names the removed `ops-ptc` preset is restored to the host default on apply.
 Residency, dynamic loading, Bash, file replacement and
 Windows host-shell hiding are independently controlled. Global gates preserve saved per-preset
 intent. Explicit consumers use the same assembler; unlisted presets remain unchanged.

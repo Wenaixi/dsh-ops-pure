@@ -54,7 +54,7 @@ async function scoped(parent, key, parentKey) {
   return result
 }
 
-/** A saved settings value for an ops-ptc-only deployment of the merged row. */
+/** A saved settings value for a ptc-only deployment of the merged row. */
 const savedBase = () => ({
   global: {},
   discovery: { binaryPath: WORKER, required: true },

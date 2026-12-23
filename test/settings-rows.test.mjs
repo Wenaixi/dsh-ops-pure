@@ -18,29 +18,26 @@ const SWITCHES = ['bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools']
 const GLOBAL_SWITCHES = [...SWITCHES]
 
 await test('the page matches the host descriptor, and the opt-in switches share one card', () => {
-  assert.deepEqual(Object.keys(Config.dict), ['presets', 'global', 'minimal', 'standard', 'ptc', 'ops-ptc', 'cordis', 'panel', 'tui', 'other'])
+  assert.deepEqual(Object.keys(Config.dict), ['presets', 'global', 'minimal', 'standard', 'ptc', 'cordis', 'panel', 'tui', 'other'])
   const global = GROUPS.find(group => group.id === 'global')
   // The bundle section mirrors the presets' four switches. The default preset is
   // a one-shot action on the detail page, so it contributes no field here.
   assert.deepEqual(global.fields.map(spec => spec.path[1]), GLOBAL_SWITCHES)
   assert.deepEqual(Object.keys(Config.dict.global.dict), GLOBAL_SWITCHES)
-  for (const section of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']) {
+  for (const section of ['minimal', 'standard', 'ptc', 'cordis']) {
     const group = GROUPS.find(entry => entry.id === section)
     const expected = section === 'minimal' ? SWITCHES
-      : section === 'ops-ptc' ? ['dynamicTools']
       : ['bash', 'hidePwsh', 'hideOfficialTools', 'residentTools', 'dynamicTools']
     assert.deepEqual(group.fields.map(spec => spec.path[1]), expected, section)
-    // bashPath belongs to the executor card, toolIndexFile to the catalog wizard
-    // card (which writes it when the row names none), and both PTC rows'
-    // disclosurePolicy to the disclosure card - none is a boolean switch above.
+    // bashPath belongs to the executor card and the PTC row's disclosurePolicy
+    // to the disclosure card - neither is a boolean switch above.
     const cardKeys = [
-      ...(section === 'ops-ptc' ? ['toolIndexFile'] : ['bashPath']),
-      ...(section === 'ptc' || section === 'ops-ptc' ? ['disclosurePolicy'] : []),
+      'bashPath',
+      ...(section === 'ptc' ? ['disclosurePolicy'] : []),
     ]
     assert.deepEqual([...group.fields.map(spec => spec.path[1]), 'enabled', ...cardKeys].sort(), Object.keys(Config.dict[section].dict).sort(), section)
-    if (section !== 'ops-ptc') assert.equal(Config.dict[section].dict.bashPath.meta.volatile, true)
-    if (section === 'ptc' || section === 'ops-ptc') assert.equal(Config.dict[section].dict.disclosurePolicy.meta.volatile, true)
-    if (section === 'ops-ptc') assert.equal(Config.dict[section].dict.toolIndexFile.meta.volatile, true)
+    assert.equal(Config.dict[section].dict.bashPath.meta.volatile, true)
+    if (section === 'ptc') assert.equal(Config.dict[section].dict.disclosurePolicy.meta.volatile, true)
   }
   // compat/panel/tui used to be three single-switch cards; they are one card now.
   const other = GROUPS.find(group => group.id === 'other')
@@ -54,16 +51,16 @@ await test('the page matches the host descriptor, and the opt-in switches share 
 await test('built-in presets hide PowerShell by default and preserve explicit opt-out', () => {
   const merged = resolveMergedConfig({})
   assert.deepEqual(merged.global, { bash: true, hidePwsh: true, hideOfficialTools: true, dynamicTools: true })
-  for (const section of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']) {
+  for (const section of ['minimal', 'standard', 'ptc', 'cordis']) {
     assert.equal(merged[section].config.bash, true, `${section}.bash`)
     assert.equal(merged[section].config.hidePwsh, true, `${section}.hidePwsh`)
     assert.equal(resolveMergedConfig({ [section]: { hidePwsh: false } })[section].config.hidePwsh, false)
-    if (section !== 'ops-ptc') assert.equal(readRowValues({ [section]: { hidePwsh: false } })[`${section}.hidePwsh`], false)
+    assert.equal(readRowValues({ [section]: { hidePwsh: false } })[`${section}.hidePwsh`], false)
     assert.equal(merged[section].config.hideOfficialTools, true, `${section}.hideOfficialTools`)
     assert.equal(merged[section].config.dynamicTools, true, `${section}.dynamicTools`)
   }
   const draft = readRowValues({})
-  assert.equal('global.forceDefaultOpsPtc' in draft, false, 'the default preset is an action, not a switch')
+  assert.equal('global.forceDefaultOpsPtc' in draft, false, 'the removed switch never returns to the draft')
   // The removed switch still loads a profile that saved it instead of failing on an unknown key.
   assert.deepEqual(resolveMergedConfig({ global: { forceDefaultOpsPtc: true } }).global,
     { bash: true, hidePwsh: true, hideOfficialTools: true, dynamicTools: true })
@@ -164,30 +161,27 @@ await test('the disclosure card reads the saved rows and writes exactly one tier
   // Old profiles (key absent) and an explicit on-demand both read as the default rung.
   assert.deepEqual(readDisclosure({}), 'on-demand')
   assert.equal(readDisclosure({ ptc: { disclosurePolicy: 'on-demand' } }), 'on-demand')
-  assert.equal(readDisclosure({ ptc: { disclosurePolicy: 'full' } }), 'mixed', 'one full row and one default row disagree')
-  assert.equal(readDisclosure({ ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }), 'full')
-  // Full writes both PTC rows; on-demand returns them to the absent default.
+  assert.equal(readDisclosure({ ptc: { disclosurePolicy: 'full' } }), 'full')
+  // Full writes the PTC row; on-demand returns it to the absent default.
   assert.deepEqual(disclosureOps({}, 'full'), [
     { op: 'set', path: ['ptc', 'disclosurePolicy'], value: 'full' },
-    { op: 'set', path: ['ops-ptc', 'disclosurePolicy'], value: 'full' },
   ])
-  assert.deepEqual(disclosureOps({ ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }, 'full'), [])
-  assert.deepEqual(disclosureOps({ ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }, 'on-demand'), [
+  assert.deepEqual(disclosureOps({ ptc: { disclosurePolicy: 'full' } }, 'full'), [])
+  assert.deepEqual(disclosureOps({ ptc: { disclosurePolicy: 'full' } }, 'on-demand'), [
     { op: 'unset', path: ['ptc', 'disclosurePolicy'] },
-    { op: 'unset', path: ['ops-ptc', 'disclosurePolicy'] },
   ])
   assert.deepEqual(disclosureOps({}, 'on-demand'), [])
   // `mixed` is a read-only state, never a choice to save.
   assert.deepEqual(disclosureOps({ ptc: { disclosurePolicy: 'full' } }, 'mixed'), [])
   assert.equal(disclosureDiffers('full', {}), true)
   assert.equal(disclosureDiffers('on-demand', {}), false, 'an untouched old profile is not dirty')
-  assert.equal(disclosureDiffers('full', { ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }), false)
+  assert.equal(disclosureDiffers('full', { ptc: { disclosurePolicy: 'full' } }), false)
   // Old configs are never migrated to full: the resolved tier and every save
   // path keep the absent key (#989 acceptance B).
   assert.equal(resolveMergedConfig({}).ptc.config.disclosurePolicy, 'on-demand')
   assert.equal('disclosurePolicy' in hostConfig({}).ptc, false)
   // A saved full choice survives reopening and saving another switch (D).
-  const saved = { ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }
+  const saved = { ptc: { disclosurePolicy: 'full' } }
   assert.equal(readDisclosure(saved), 'full', 'reopening reads the saved tier back')
   const draft = readRowValues(saved)
   draft['panel.enabled'] = true
@@ -335,13 +329,13 @@ await test('a linked development install still finds the profile that mounts it'
   assert.equal(companionVersion({ env: { DSH_HOME: legacy }, from, sweep: false, now: () => Date.now() + 8e9 }), '9.9.5')
 })
 
-await test('a legacy lean-ptc section upgrades to the ops-ptc directory row', () => {
+await test('a legacy lean-ptc section is ignored instead of failing the row', () => {
   const resolved = resolveMergedConfig({ 'lean-ptc': { enabled: false, dynamicTools: false } })
-  assert.equal(resolved['ops-ptc'].enabled, false)
-  assert.equal(resolved['ops-ptc'].config.dynamicTools, false)
+  assert.equal(Object.hasOwn(resolved, 'lean-ptc'), false)
+  assert.equal(Object.hasOwn(resolved, 'ops-ptc'), false)
   const saved = hostConfig({ 'lean-ptc': { enabled: false } })
   assert.equal('lean-ptc' in saved, false)
-  assert.equal(saved['ops-ptc'].enabled, false)
+  assert.equal('ops-ptc' in saved, false)
 })
 await test('a bare {config} section is validated like any other document, never trusted as resolved', () => {
   for (const [section, config] of [

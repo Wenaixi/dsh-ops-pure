@@ -4,7 +4,7 @@ import { applyResolvedMode } from './presets/builtin.js'
 import { resolveModeConfig } from './presets/config.js'
 import { resolveMergedConfig, effectiveMode, dynamicForMode } from './settings/merged.js'
 import { MODE_IDS } from './presets/types.js'
-import { beginMergedRow, endMergedRow } from './settings/legacy.js'
+import { beginMergedRow, endMergedRow, retireOpsPtcDefault } from './settings/legacy.js'
 import { mountIntegration, mountModeDiagnostics } from './integration/index.js'
 import { gateConsumer } from './consumer/gates.js'
 import { resolveIntegrationConfig } from './consumer/options.js'
@@ -14,7 +14,6 @@ import * as panelModule from './components/panel/index.js'
 import * as tuiModule from './components/tui/index.js'
 import * as downloadGuardModule from './components/download-guard/index.js'
 import { configureResultCacheGc } from './kernel/result-cache-gc.js'
-import { registerOpsPtcPreset } from './presets/ops-ptc/register.js'
 import { assertHostFloor } from './adapter/dsh/host-floor.js'
 export { Config } from './settings/merged.js'
 export { applyComponent } from './legacy/host.js'
@@ -32,6 +31,13 @@ export const name = '@wenaixi/dsh-ops-pure'
 
 export async function apply(root: Context, rawConfig: unknown): Promise<void> {
   const config = resolveMergedConfig(rawConfig)
+  // A profile saved while the ops-ptc mode existed keeps its section. The
+  // resolver drops it so the row still loads; this is the one place it is
+  // reported, once per apply, instead of failing on an unknown section.
+  if (rawConfig !== null && typeof rawConfig === 'object' && !Array.isArray(rawConfig)) {
+    const retired = ['ops-ptc', 'lean-ptc'].filter(key => Object.hasOwn(rawConfig as Record<string, unknown>, key))
+    if (retired.length > 0) root.logger.warn(`dsh-ops: the saved ${retired.map(key => `"${key}"`).join(' and ')} section belonged to the removed ops-ptc mode; it is ignored.`)
+  }
   // Activation-time host support boundary (#701): an older host hears one named
   // diagnosis here instead of loading halfway and failing with TypeError scope
   // errors backstage and EXECUTOR_UNAVAILABLE in front. An unknown host version
@@ -58,16 +64,15 @@ export async function apply(root: Context, rawConfig: unknown): Promise<void> {
     // would never be restored, leaving the process-wide slot configured forever.
     root.effect(() => configureResultCacheGc(retention.config), 'dsh-ops: result cache retention')
   }
-  // The ops-ptc preset is a runtime contribution, not a bundle row: registering it
-  // through the host registry means disabling this row can never leave a profile's
-  // selected preset dangling. It never blocks the rest of apply.
-  const preset = registerOpsPtcPreset(root)
+  // A profile that still defaults to the removed preset would fail to compose
+  // every new session; restore the host default instead of leaving it stranded.
+  retireOpsPtcDefault(root)
   beginMergedRow()
   try {
     // The browser half mounts its `opsSettings` remote; the legacy shell row used
     // to provide that seam, so the merged row owns it now.
     await host.plugin({ name: 'dsh-ops/runtime-settings',
-      apply: (ctx: Context) => mountRuntimeSettings(ctx, { config: () => rawConfig, applyDefaultPreset: () => preset.applyDefault() }) })
+      apply: (ctx: Context) => mountRuntimeSettings(ctx, { config: () => rawConfig }) })
     for (const mode of MODE_IDS) {
       const state = config[mode]
       const effective = resolveModeConfig(effectiveMode(state, config.global, typeof config.other.raw?.pwsh7Link === 'boolean' ? config.other.raw.pwsh7Link : companionVersion({ sweep: false }) !== undefined), mode)
@@ -76,10 +81,9 @@ export async function apply(root: Context, rawConfig: unknown): Promise<void> {
           discovery: { ...config.discovery.config, enabled: config.discovery.enabled },
           dynamic: dynamicForMode(state, config.global) })
         // Built-in modes answer ops_status too (#753): the named diagnosis used
-        // to exist only behind an external preset row. That covers ops-ptc: the
-        // diagnosis is generic (visible tools, worker resolution, missing host
-        // services) rather than tied to the first-round typed disclosure surface,
-        // so the JSON-directory preset reports the same facts as the other rows.
+        // to exist only behind an external preset row, and it is generic (visible
+        // tools, worker resolution, missing host services) rather than tied to one
+        // preset's disclosure surface.
         // It stays outside the preset `enabled` switch on purpose: it is the
         // read-only view that explains what the row did or did not publish, and
         // an operator who just turned the row off is exactly who needs it.

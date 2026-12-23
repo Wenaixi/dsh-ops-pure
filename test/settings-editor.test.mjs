@@ -214,13 +214,12 @@ await test('disclosure-only drafts keep their revision across host refresh and r
   const full = () => view.container.querySelectorAll('input[name=ops-disclosure]')[1]
   try {
     await click(full())
-    form.state = ready({ ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }, 2)
+    form.state = ready({ ptc: { disclosurePolicy: 'full' } }, 2)
     await view.render(zh)
     assert.equal(full().checked, true, 'host refresh retains the chosen tier')
     await click(view.save())
     assert.deepEqual(calls, [[[
       { op: 'set', path: ['ptc', 'disclosurePolicy'], value: 'full' },
-      { op: 'set', path: ['ops-ptc', 'disclosurePolicy'], value: 'full' },
     ], 1]])
     assert.equal(view.status(), zh.rejected)
     await click(view.reset())
@@ -238,7 +237,7 @@ await test('executor drafts do not adopt or overwrite a concurrently changed dis
   const view = await mount(form)
   try {
     await click(view.radio('git')); await type(view, selectedPath)
-    form.state = ready({ ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }, 2)
+    form.state = ready({ ptc: { disclosurePolicy: 'full' } }, 2)
     await view.render()
     assert.equal(view.container.querySelector('input[name=ops-disclosure]').checked, true)
     await click(view.save())

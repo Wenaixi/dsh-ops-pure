@@ -14,7 +14,6 @@ Plugin authors can also mount the [public integration API](integration-api.md) i
 | `minimal` | Enabled; no resident file surface; optional Bash and dynamic selection |
 | `standard`, `cordis` | Enabled; resident Native inspect/glob/grep profile, optional Bash, replacement and discovery |
 | `ptc` | Enabled; typed resident APIs and progressive SDK loading under actual host PTC presentation |
-| `ops-ptc` | Enabled; the fifth enhanced built-in mode. The first round publishes only `discover_tool` and `tool_info` from `catalogs/ops-tools.json`; no SDK loader or resident file tools. Preset registered at plugin runtime; batch-call context guidance (`batchingGuidance`, default true; explicit false disables it) |
 | `presets` | Empty by default; map of exact preset ids to explicit consumer options |
 | `discovery` | Enabled; default built-in Native pool, maxResults 3, no always-loaded selections |
 | `panel`, `tui` | Disabled by default; opt-in capture and read-only sidebar |
@@ -26,7 +25,7 @@ Plugin authors can also mount the [public integration API](integration-api.md) i
 the resource inventory, the read-only `dsh-ops-pure disk status` report and what it deliberately never scans.
 
 The page uses native Switch controls. Built-in cards start collapsed. Disabling a card greys its
-switches without erasing saved values. Standard/PTC/OPS PTC/Cordis have `residentTools` (default true),
+switches without erasing saved values. Standard/PTC/Cordis have `residentTools` (default true),
 independent of dynamic loading. Minimal retains its intentionally non-resident default; an explicit
 consumer for `minimal` can select a different profile. Bash has an independent publication switch.
 File replacement and Windows host-PowerShell hiding are independent.
@@ -52,90 +51,9 @@ conflicts retain the draft. Reset reloads current saved values. The runtime stat
 actual host platform, managed/Git Bash, PowerShell and companion facts. Installation/removal needs
 a preview and explicit execution; configuration saves do not deploy binaries or alter PATH.
 
-## OPS PTC mode (`ops-ptc`)
-
-`ops-ptc` is the fifth enhanced built-in mode (both the preset id and the single-row section are named
-`ops-ptc`). Its publication surface is the compact JSON directory, not the official PTC preset's typed SDK: under real
-host PTC presentation only `run_code` is visible, and the first round exposes exactly two directory APIs as
-program bindings, `discover_tool` and `tool_info`; selecting an entry mounts that OPS executor on the
-next model step. The read-only `status` diagnosis is mounted for every built-in mode and is not a
-directory entry. Registration keeps only five entries (`persona`, `agent-instructions`, `time-context`,
-`delegation`, and `tool-executor-ptc`). It keeps `delegation` because the `run_code` JSON directory has no
-equivalent for subagent delegation (#1139). The upstream `delegation` group's workflow plugins are disabled,
-while registration drops the entire upstream `compaction` group (including `compaction-basic`) and does not
-introduce `dsh-compress-codex`. It accepts the PTC policy keys, with `toolIndexFile` applying to this row only (the detail page's catalog wizard writes it);
-the settings page exposes `dynamicTools` alone (the catalog wizard writes `toolIndexFile`), and `batchingGuidance` defaults to true here
-(unlike `ptc`). The plugin registers this preset at apply
-time through the host `agentPresets.register`, using the shipped `presets/ops-ptc.patch.yml` fragment parsed by
-the host's `loadOverlayPatches`; there is no matching preset row in the plugin manager, and disabling the
-`@wenaixi/dsh-ops-pure` row removes the preset with it. In the host picker it is named `OPS (PTC)` and described as
-"代码驱动的 PTC 工具面，由 dsh-ops 的工具扩展。"; whether it is the default is controlled by
-the row's status card, which sets it once when pressed. Generation and the manual default paths are covered in
-[Presets and the default mode](presets.md).
-
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `enabled` | true | Publish this surface for sessions of the `ops-ptc` preset; page switch, also settable in YAML |
-| `residentTools` | true | Publish the startup APIs. Ordinary `ptc` keeps only `inspect_local_file` resident; `ops-ptc` publishes no resident file tool, so this switch has no effect on the directory mode |
-| `bash` | true | Allow publishing `bash` on Windows; POSIX sessions keep the host bash. No effect on `ops-ptc`, which publishes no Bash |
-| `hidePwsh` | true | Hide the official Windows shell while Bash is available; disabled entirely when `global.hidePwsh` is false. No effect on `ops-ptc` |
-| `hideOfficialTools` | true | No effect on `ops-ptc`, which keeps official file tools and mounts the directory overlay. For replacement modes such as `ptc`: hide the official file tools this mode replaces, including PTC presentation: when the projection can serve the matching OPS API, official `read/glob/grep` leave the tool surface and the SDK declaration. The guidance for a hidden name retires from the assembled prompt in both presentations and one `dsh-ops:replaced-official` note names the executable replacement (#1085). `write`/`edit`/`read_image` stay; a name the projection cannot serve keeps its official tool (an unattached projection, `glob`/`grep` under `dynamicTools: false`, or a name excluded by a narrowed `allowedTools`). Disabled entirely when `global.hideOfficialTools` is false |
-| `dynamicTools` | true | Publish the progressive selector: `ops-ptc` publishes the JSON directory `discover_tool` and `tool_info`; ordinary `ptc` publishes the SDK loader `load_sdk`. Effective only while `global.dynamicTools` is also on (AND gate) |
-| `toolIndexFile` | none | `ops-ptc` only; a user JSON catalog under DSH home appended to the bundled `catalogs/ops-tools.json`; `version` 1 carries executor entries, `version` 2 adds `kind: "host"` entries, never shadowing bundled IDs; any invalid entry rejects the whole document; the path cannot escape DSH home. The plugin detail page's catalog wizard writes this document, and sets this key to `ops-tools.user.json` when the row names none |
-| `disclosurePolicy` | `on-demand` | YAML-only explicit first-round disclosure tier: `on-demand` keeps the legacy progressive path (resident + loader); `full` publishes the whole `allowedTools` pool plus `result` in the first round with no loader (implemented; see the D3 addendum in docs/design-decisions-20261119.md). Effective only while `global.dynamicTools` is on — the explicit opt-in never overrides the bundle switch; while it is off the row keeps its legacy resident/always-loaded surface and the saved choice is preserved. Rejected on non-PTC rows; illegal values are errors naming the key and the received value or type. No upgrade, settings save or switch flip ever writes this key for you |
-| `batchingGuidance` | true for `ops-ptc`, false otherwise | Teach once, as a user-role message on the first accepted pre-step batch (source kind `dsh-ops:batching-guidance`, `role: user`, no plugin envelope, logged history; system prompt untouched), then correct the shape of root `run_code` programs: `bypass`, `plan` and `shape` each latch once per turn and re-arm when the program complies; corrections use distinct source kind `dsh-ops:batching-notice`, are queued by the triggering result and appended to the next pre-step, and never block or rewrite the program. Text lives in the editable `prompts/batching-guidance.md`. YAML-only; an omitted `ops-ptc` section in a legacy whole-row profile override retains true; explicit false disables it |
-| `spillRetentionDays` | 30 | Host subprocess spill retention window; `0` reports only and never deletes |
-| `spillTotalBudgetMiB` | 256 | Total retained spill budget in MiB; `0` disables the budget |
-| `spillSweepEnabled` | true | Run one bounded sweep on activation and every 256 settlements |
-
-The remaining keys (`binaryPath`, `required`, `denyCredentialReads`, `promptPolicy`, `extraGuidance`,
-`allowSystemShellFallback`, `allowedTools`, `alwaysLoaded`) keep the PTC meaning (`extraGuidance` only feeds
-Native guidance; `allowedTools`/`alwaysLoaded` accept loadable raw API names only, see
-[Progressive PTC SDK loading](ptc-sdk-loading.md)). The three `spill*` keys bound host subprocess spill
-retention, described under built-in advanced configuration below.
-
-The exact first-round OPS name sets for the five legacy inputs — defaults,
-`global.dynamicTools:false`, row `dynamicTools:false`, that row plus `alwaysLoaded:[stat]`, and
-`residentTools:false` — are locked letter by letter in the
-[D1 truth table](design-decisions-20261119.md). Old `dynamicTools:false` publishes only the
-resident/always-loaded surface and must not be read as a full selection; the explicit full tier
-is a separate `disclosurePolicy` opt-in whose parsing contract and conservative precedence are
-recorded in the same document's D2 addendum, with publication owned by the D3 slice.
-
-### Tool catalog format (`toolIndexFile`)
-
-`toolIndexFile` names one user document appended to the bundled `catalogs/ops-tools.json`; both use
-the same shape:
-
-```json
-{
-  "version": 2,
-  "tools": [
-    { "id": "inspect", "name": "Inspect workspace files", "description": "Inspect bounded text or metadata.", "executor": "inspect_local_file" },
-    { "id": "webctl", "name": "Browser tools", "description": "Fetch and search web pages.", "kind": "host", "target": "webctl_tools" }
-  ]
-}
-```
-
-- `version` must be `1` or `2`; the bundled catalog stays version 1, and version 2 is the form that
-  documents host entries. Both versions are validated against the same field set.
-- An **executor entry** (the default when `kind` is absent, or `kind: "executor"`) requires
-  `executor`, one of the implemented OPS executors, and forbids `target`.
-- A **host entry** (`kind: "host"`) requires `target`, the name of a tool another plugin registered:
-  `^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`, neither `run_code` nor one of OPS's own public tool names
-  (`read_files`, `bash`, `status`, …; `grep` and `glob` stay allowed because OPS replaces the official
-  tools under those same names). It forbids `executor`.
-- `id` (`^[a-z][a-z0-9._-]{0,63}$`), `name` and `description` are required on every entry; `name`
-  and `description` must be one line of printable text, at most 80 and 96 characters.
-- The first violation rejects the whole document — unknown field, duplicate id, unimplemented
-  executor, reserved host target, oversized metadata. For a user file the `ops-ptc` mount logs the
-  reason and serves the bundled catalog alone; a broken bundled catalog still fails initialization.
-  Limits and path rules are unchanged: 256 KiB, 256 entries, a regular non-symlink file inside the
-  DSH home, and user ids that cannot shadow bundled ids.
-
 ### Batch-call guidance (`batchingGuidance`)
 
-Off contributes no extra context. The code default is on for `ops-ptc` only, even when a legacy profile replaces the whole row config without that section; explicit `batchingGuidance: false` still disables it. On, two kinds of guidance ride the pre-step batch as user-role messages carrying distinct plugin sources, rendered from one
+Off contributes no extra context. The code default is on for `ptc` only, even when a legacy profile replaces the whole row config without that section; explicit `batchingGuidance: false` still disables it. On, two kinds of guidance ride the pre-step batch as user-role messages carrying distinct plugin sources, rendered from one
 external English Markdown file:
 
 - **Opening lesson (not repeated on reattachment if still visible in session history)**: one user-role message rides the first accepted pre-step batch (source kind `dsh-ops:batching-guidance`, no plugin envelope)
@@ -188,12 +106,10 @@ tool result. Its "Sandbox permissions" section follows the mode the host `sandbo
 policy the shipped three-tier text is delivered unchanged. Only `workspace-write` and `danger-full-access`
 are legal values, and an invalid one rejects the program before it runs (#963).
 
-**Contrast-arm usage.** To compare the guidance on one shared PTC surface, keep `ptc` and `ops-ptc` on the same
-API configuration and set `batchingGuidance: true` only on the `ops-ptc` section (the packaged default), or
-set it on the `ptc` section as well to verify the guidance itself; set the `ops-ptc` section to false to return
-to the no-guidance baseline. Both keys are YAML-only: the plugin page has no switch, and a saved `@wenaixi/dsh-ops-pure` row
-override replaces the packaged config as a whole, so add them explicitly after upgrading (see
-[Presets and the default mode](presets.md#risks-and-rollback)).
+**Trying the guidance.** The `ptc` section carries `batchingGuidance` (default true): set it to false
+for the no-guidance baseline, or back to true to verify the guidance itself. Both batching keys are
+YAML-only: the plugin page has no switch, and a saved `@wenaixi/dsh-ops-pure` row override replaces the
+packaged config as a whole, so add them explicitly after upgrading.
 
 ## Explicit custom consumers
 

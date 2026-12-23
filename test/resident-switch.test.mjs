@@ -26,9 +26,6 @@ await test('resident settings exist only on enhanced presets, default on, and ha
   assert.equal('residentTools' in modeFields('minimal'), false)
   assert.equal('residentTools' in Config.dict.global.dict, false)
   assert.throws(() => resolveMergedConfig({ global: { residentTools: false } }), /unknown global key/)
-  // ops-ptc is deliberately absent from this loop: its row exposes a single
-  // switch (modeFields returns only dynamicTools), so it has no residentTools
-  // field to validate. Its directory behavior is covered later in this suite.
   for (const mode of ['standard', 'ptc', 'cordis']) {
     assert.equal(config[mode].config.residentTools, true, mode)
     assert.equal(Config.dict[mode].dict.residentTools.type, 'boolean')
@@ -76,7 +73,7 @@ async function setup(cwd, mode, switches, global = {}, override = {}) {
   ctx.provide('agents', { list: () => [...agents] })
   ctx.provide('agentPresets', { composedPreset: inner => presets.get(scopeParentOf(scopeOf(inner))) })
   const config = { global, discovery: { binaryPath: WORKER, required: true } }
-  // One row per built-in mode (ops-ptc included): only the row under test is on.
+  // One row per built-in mode: only the row under test is on.
   for (const id of MODE_IDS) config[id] = { enabled: id === mode,
     binaryPath: WORKER, required: true, ...(id === mode ? switches : {}) }
   await ctx.plugin({ name: 'resident-switch-fixture', apply: inner => apply(inner, { ...config, ...override }) })
@@ -86,8 +83,8 @@ async function setup(cwd, mode, switches, global = {}, override = {}) {
     parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
   const agent = { id, session: { id, mode: 'danger-full-access', header: { cwd }, append() {}, read() { return [] } } }
   agent.ctx = await scoped(preset, agent, scopeOf(preset))
-  // Both PTC rows compose the PTC presentation; the row decides what it publishes.
-  if (mode === 'ptc' || mode === 'ops-ptc') await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply: inner => { selectExecutor(inner, 'ptc') } })
+  // The PTC row composes the PTC presentation; the row decides what it publishes.
+  if (mode === 'ptc') await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply: inner => { selectExecutor(inner, 'ptc') } })
   agents.push(agent)
   await ctx.serial('agent/created', { agent })
   await step(ctx, agent)
@@ -146,32 +143,6 @@ for (const mode of ['ptc']) for (const residentTools of [true, false]) for (cons
     } finally { await shutdown(ctx) }
   }))
 }
-
-await test('ops-ptc: the typed directory ignores residentTools and publishes only discover/tool_info', () => withTempDir('resident-ops-ptc', async cwd => {
-  for (const residentTools of [true, false]) {
-    const { ctx, agent } = await setup(cwd, 'ops-ptc', { residentTools, dynamicTools: true })
-    try {
-      await waitFor(() => names(ctx, agent).includes(publicToolName('discover_tool')))
-      // The directory surface is the set of catalog APIs a scope can reach: exactly
-      // the two discovery entries, because the resident file tools belong to the ptc
-      // row and this row's resident switch has no surface to add. The plugin-level
-      // `status` diagnosis is mounted for every built-in mode and is not a catalog
-      // entry, so it is asserted on its own rather than folded into that count.
-      const visibleOps = names(ctx, agent).filter(isOwnedToolName).sort()
-      assert.equal(visibleOps.includes(publicToolName('status')), true,
-        'resident=' + residentTools + ': the plugin-level diagnosis stays mounted')
-      assert.deepEqual(visibleOps.filter(name => name !== publicToolName('status')).sort(),
-        [publicToolName('discover_tool'), publicToolName('tool_info')].sort(),
-        'resident=' + residentTools + ': the directory surface does not move')
-      assert.equal(names(ctx, agent).includes(publicToolName('inspect_local_file')), false,
-        'residentTools never adds a resident reader to the directory')
-      assert.equal(names(ctx, agent).includes(publicToolName('load_sdk')), false, 'the directory has no typed loader')
-      // The replacement controller is not mounted for typed discovery, so the
-      // official names the ptc row would hide stay visible here.
-      for (const name of ['read', 'glob', 'grep']) assert.ok(names(ctx, agent).includes(name), name + ' stays under typed discovery')
-    } finally { await shutdown(ctx) }
-  }
-}))
 
 await test('Minimal YAML cannot enable resident tools', () => withTempDir('resident-minimal', async cwd => {
   const { ctx, agent } = await setup(cwd, 'minimal', { residentTools: true, dynamicTools: true })

@@ -55,10 +55,7 @@ export const GLOBAL: readonly FieldSpec[] = Object.freeze([
 ])
 
 /** The preset switches for the surfaces each mode exposes. */
-const MODE_FIELDS = (section: string, resident: boolean): readonly FieldSpec[] => Object.freeze(
-  section === 'ops-ptc'
-    ? [field(at(section, 'dynamicTools'), 'dynamicTools', 'swDynamicToolsHint', 'dynamicTools')]
-    : [
+const MODE_FIELDS = (section: string, resident: boolean): readonly FieldSpec[] => Object.freeze([
   field(at(section, 'bash'), 'swBash', 'swBashHint', 'bash'),
   field(at(section, 'hidePwsh'), 'swHidePwsh', 'swHidePwshHint', 'hidePwsh'),
   field(at(section, 'hideOfficialTools'), 'hideOfficialTools', 'swHideOfficialToolsHint', 'hideOfficialTools'),
@@ -75,7 +72,6 @@ export const GROUPS: readonly GroupSpec[] = Object.freeze([
   modeGroup('minimal', 'featureMinimal', 'featureMinimalHint', false),
   modeGroup('standard', 'featureStandard', 'featureStandardHint', true),
   modeGroup('ptc', 'featurePtc', 'featurePtcHint', true),
-  modeGroup('ops-ptc', 'featureOpsPtc', 'featureOpsPtcHint', false),
   modeGroup('cordis', 'featureCordis', 'featureCordisHint', true),
   // The three opt-in features share one card: separate cards for one switch each
   // read as three empty shells next to the presets.
@@ -92,7 +88,6 @@ const DEFAULTS: Readonly<Record<string, boolean>> = Object.freeze({
   'minimal.enabled': true, 'minimal.bash': true, 'minimal.hidePwsh': true, 'minimal.hideOfficialTools': true, 'minimal.dynamicTools': true,
   'standard.enabled': true, 'standard.residentTools': true, 'standard.bash': true, 'standard.hidePwsh': true, 'standard.hideOfficialTools': true, 'standard.dynamicTools': true,
   'ptc.enabled': true, 'ptc.residentTools': true, 'ptc.bash': true, 'ptc.hidePwsh': true, 'ptc.hideOfficialTools': true, 'ptc.dynamicTools': true,
-  'ops-ptc.enabled': true, 'ops-ptc.residentTools': true, 'ops-ptc.hideOfficialTools': true, 'ops-ptc.dynamicTools': true,
   'cordis.enabled': true, 'cordis.residentTools': true, 'cordis.bash': true, 'cordis.hidePwsh': true, 'cordis.hideOfficialTools': true, 'cordis.dynamicTools': true,
   'panel.enabled': false, 'tui.enabled': false, 'other.pwsh7Link': false,
 })
@@ -259,7 +254,7 @@ function savedBashPaths(raw: Record<string, unknown>): SavedBashPath[] {
 }
 
 /** The mode sections controlled by the existing PTC disclosure card. */
-export const DISCLOSURE_SECTIONS = Object.freeze(['ptc', 'ops-ptc'] as const)
+export const DISCLOSURE_SECTIONS = Object.freeze(['ptc'] as const)
 
 /** The disclosure tier the page holds; every PTC row shares one saved choice. */
 export type DisclosureSelection = 'on-demand' | 'full' | 'mixed'

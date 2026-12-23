@@ -17,7 +17,7 @@ import { bootHost, shutdown, scopedToolNames } from './lib/host.mjs'
 import { assert, test, report, waitAbsent, waitFor, withTempDir } from './lib/harness.mjs'
 import { WORKER } from './lib/boundary.mjs'
 
-const MODES = ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']
+const MODES = ['minimal', 'standard', 'ptc', 'cordis']
 
 await test('a disabled preset publishes no discovery entry even with dynamic tools on', () => withTempDir('preset-disabled', async cwd => {
   const { ctx } = await bootHost()

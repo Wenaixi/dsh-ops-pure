@@ -20,8 +20,8 @@ pass/skip/fail counts from `npm run verify`; the release review preserves every 
 ## One-row configuration
 
 1. On a disposable profile whose patch contains exactly one `@wenaixi/dsh-ops-pure` row, open its
-   plugin page. Confirm the five preset sections `minimal`, `standard`, `ptc`, `ops-ptc` and
-   `cordis`, each with its own switch, plus `discovery`, `panel` and `tui`. The five presets and
+   plugin page. Confirm the four preset sections `minimal`, `standard`, `ptc` and
+   `cordis`, each with its own switch, plus `discovery`, `panel` and `tui`. The four presets and
    discovery default on; panel and TUI default off.
 2. Toggle one section off, save and restart: the saved value survives, and toggling it back on
    restores the tool surface. An unknown key or a wrong type is rejected without changing saved
@@ -30,19 +30,15 @@ pass/skip/fail counts from `npm run verify`; the release review preserves every 
    final fold. On a host exposing the `tuiPanels` API, enable `tui.enabled` and confirm the sidebar
    registers once; without that service it only waits and never breaks the other tools.
 
-## Preset registration and tool publication
+## Tool publication
 
-1. Confirm `ops-ptc` is registered at runtime by the plugin: the host preset picker shows
-   `OPS (PTC)` and the plugin manager has no separate preset row for it. Disable the
-   `@wenaixi/dsh-ops-pure` row and confirm the preset disappears with it.
-2. In an `ops-ptc` session, inspect the first provider request: only `run_code` is visible, and its
-   JSON directory binds `discover_tool` and `tool_info`. Select one entry and confirm the matching
-   OPS executor appears on the next model step, never in the current one.
-3. Confirm the read-only `status` diagnostic is mounted for every built-in mode and is not a
-   directory entry. With `batchingGuidance` on (the `ops-ptc` default), accept one pre-step batch
+1. On a profile whose default agent preset still names the removed `ops-ptc` preset, apply the row:
+   one warning is logged and the host default is restored, so new sessions compose again.
+2. Confirm the read-only `status` diagnostic is mounted for every built-in mode. With
+   `batchingGuidance` on (the `ptc` default), accept one pre-step batch
    and confirm the lesson arrives once as a user-role message; set it to false and confirm no
    lesson is delivered.
-4. In `standard` and `cordis`, confirm resident Native tools and Bash follow the row switches; in
+3. In `standard` and `cordis`, confirm resident Native tools and Bash follow the row switches; in
    `minimal`, confirm there is no resident file baseline. A call to an unpublished tool fails with
    a clear refusal and never silently falls back.
 

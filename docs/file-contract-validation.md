@@ -18,8 +18,6 @@ read_files were selected through a real `run_code`, then called on the next step
 | Original PTC without OPS | 2406 → 2406 | 2191 → 2191 | 1810 → 1810 |
 | Original PTC with OPS, initial | 9456 → 9445 | 8932 → 8921 | 1810 → 1810 |
 | Original PTC with OPS, loaded | 31793 → 33993 | 31269 → 33469 | 1810 → 1810 |
-| ops-ptc, initial | 9456 → 9445 | 8932 → 8921 | 1810 → 1810 |
-| ops-ptc, loaded | 31793 → 33993 | 31269 → 33469 | 1810 → 1810 |
 | Native standard | 656 → 656 | 0 → 0 | 5141 → 5326 |
 
 The loaded SDK grows because it now describes actual result rows instead of

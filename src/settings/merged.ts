@@ -57,7 +57,6 @@ export interface MergedConfig {
   readonly minimal: FeatureState<ModeConfig>
   readonly standard: FeatureState<ModeConfig>
   readonly ptc: FeatureState<ModeConfig>
-  readonly 'ops-ptc': FeatureState<ModeConfig>
   readonly cordis: FeatureState<ModeConfig>
   readonly discovery: FeatureState<DiscoveryConfig>
   readonly 'download-guard': FeatureState<DownloadGuardConfig>
@@ -69,7 +68,7 @@ export interface MergedConfig {
 }
 
 const ENABLED_BY_DEFAULT: Readonly<Record<Feature, boolean>> = Object.freeze({
-  minimal: true, standard: true, ptc: true, 'ops-ptc': true, cordis: true, discovery: true,
+  minimal: true, standard: true, ptc: true, cordis: true, discovery: true,
   // The download guard is off until an operator names a downloader: mounting it
   // against an empty template would register a listener that can never act.
   'download-guard': false, resultCache: true, panel: false, tui: false, disk: true, other: false,
@@ -115,14 +114,11 @@ export function resolveMergedConfig(raw?: unknown): MergedConfig {
     throw new ConfigError('config must be an object')
   }
   const input = { ...((raw ?? {}) as Record<string, unknown>) }
-  // One-version upgrade path: the short-lived `lean-ptc` section is the same
-  // directory mode. Move it to `ops-ptc` before unknown-section validation, so a
-  // saved old row cannot bring down the whole merged row.
-  if (Object.hasOwn(input, 'lean-ptc')) {
-    const legacy = input['lean-ptc']
-    delete input['lean-ptc']
-    if (!Object.hasOwn(input, 'ops-ptc')) input['ops-ptc'] = legacy
-  }
+  // The `ops-ptc` mode and its short-lived `lean-ptc` alias were removed. Drop both
+  // before unknown-section validation so a saved old row still loads; `apply`
+  // reports the removal once through the row logger.
+  delete input['lean-ptc']
+  delete input['ops-ptc']
   for (const key of Object.keys(input)) {
     if (key !== 'global' && key !== 'presets' && !(FEATURES as readonly string[]).includes(key)) {
       throw new ConfigError(`unknown section ${JSON.stringify(key)}; accepted sections are global, ${FEATURES.join(', ')}`)
@@ -164,7 +160,6 @@ export function resolveMergedConfig(raw?: unknown): MergedConfig {
     minimal: modeState('minimal', input.minimal),
     standard: modeState('standard', input.standard),
     ptc: modeState('ptc', input.ptc),
-    'ops-ptc': modeState('ops-ptc', input['ops-ptc']),
     cordis: modeState('cordis', input.cordis),
     discovery: discoveryState(input.discovery),
     'download-guard': downloadGuardState(input['download-guard']),
@@ -265,16 +260,6 @@ const MODE_SWITCHES: Record<string, Field> = {
 }
 
 function modeSection(mode: ModeKey): Field {
-  if (mode === 'ops-ptc') return { type: 'object', dict: {
-    enabled: boolean('Apply this mode to its sessions.'),
-    dynamicTools: boolean('Publish the JSON tool directory to this mode (bundle switch must be on).'),
-    // The wizard's write target. Editable here because the catalog wizard supplies the
-    // shape a hand-written document has to match, and a path only a YAML edit can set
-    // would leave the wizard writing a file the row never reads.
-    toolIndexFile: editable('string', 'User catalog document, relative to the DSH home, appended to the bundled catalog.'),
-    // The disclosure card writes this row too; volatile like the executor card's bashPath.
-    disclosurePolicy: editable('string', 'Optional explicit first-round disclosure tier selected on the row page.'),
-  } }
   return { type: 'object', dict: { enabled: boolean('Apply this mode to its sessions.'),
     ...(mode === 'minimal' ? {} : { residentTools: boolean('Publish baseline file tools independently of dynamic loading.') }),
     // The ptc row owns a disclosure tier; the key is volatile because the
@@ -318,7 +303,7 @@ export const Config = settingsConfig(hostConfig, {
     dynamicTools: boolean('Bundle switch: allow presets to publish the discovery entry.'),
   } },
   minimal: modeSection('minimal'), standard: modeSection('standard'), ptc: modeSection('ptc'),
-  'ops-ptc': modeSection('ops-ptc'), cordis: modeSection('cordis'),
+  cordis: modeSection('cordis'),
   // Only the switch is editable; capture limits, PTC pools, routing text, worker
   // paths and the credential fence stay YAML-only by design.
   panel: { type: 'object', dict: { enabled: boolean('Capture OPS activity for developer diagnosis.') } },

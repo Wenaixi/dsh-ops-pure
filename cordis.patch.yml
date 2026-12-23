@@ -35,15 +35,6 @@
           spillRetentionDays: 30
           spillTotalBudgetMiB: 256
           spillSweepEnabled: true
-        # OPS PTC publishes only the JSON directory first and keeps the external
-        # batching guidance on. Other modes keep the key absent (default false).
-        ops-ptc:
-          enabled: true
-          residentTools: true
-          batchingGuidance: true
-          spillRetentionDays: 30
-          spillTotalBudgetMiB: 256
-          spillSweepEnabled: true
         cordis:
           enabled: true
           residentTools: true

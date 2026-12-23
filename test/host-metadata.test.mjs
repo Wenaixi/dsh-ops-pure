@@ -75,8 +75,8 @@ const HOST_PRESET_LAYER = [{ insert: [{ id: 'agent-preset-registry', name: '@dee
   config: { default: 'standard', selectedDefault: 'standard' } }] }]
 
 await test('the host composes every shipped row and refuses a missing override target', () => {
-  // The bundle patch is the single dsh-ops row: the ops-ptc preset is registered
-  // at runtime, so no layer of this package may override the host preset registry.
+  // The bundle patch is the single dsh-ops row: no layer of this package may
+  // override the host preset registry.
   const rows = composeBundle([HOST_PRESET_LAYER, patch], boot.composeEntries)
   // The patch row is named exactly like the package, so the composed id is pkg.name.
   assert.deepEqual(rows.map(row => row.id), ['agent-preset-registry', pkg.name])

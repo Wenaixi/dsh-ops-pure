@@ -116,11 +116,10 @@ await test('shipped browser entry stays lazy and binds the one row page plus one
     assert.equal(dictionaries.namespace, 'dshOps')
     assert.deepEqual(Object.keys(dictionaries.values.en).sort(), Object.keys(dictionaries.values.zh).sort())
     assert.deepEqual(ctx.get('slots').entries('plugins.row.config').map(value => value.options.key), [`${PACKAGE_NAME}#${PACKAGE_NAME}`])
-    // Two cards: the status/diagnostics card, and the catalog wizard, which costs the
-    // operator model quota and therefore may not ride a card that renders everywhere.
+    // One card: the status/diagnostics section.
     assert.deepEqual(ctx.get('slots').entries('plugins.detail.section').map(value => value.options.id),
-      ['dsh-ops.diagnostics', 'dsh-ops.wizard'])
-    assert.deepEqual(ctx.get('slots').entries('plugins.detail.section').map(value => value.options.order), [50, 60])
+      ['dsh-ops.diagnostics'])
+    assert.deepEqual(ctx.get('slots').entries('plugins.detail.section').map(value => value.options.order), [50])
     // The page chrome is the module's own metadata now: the Host's renderer
     // installs `meta().stylesheets` with the record and removes it when the
     // record goes away, so the entry must never write a style element itself.
@@ -173,7 +172,7 @@ await test('browser package declares its client facet and the bundle keeps the s
   const patch = fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'), 'utf8')
   assert.ok(patch.includes(`- id: '${PACKAGE_NAME}'`), 'the inserted row id is the package name')
   assert.ok(patch.includes(`name: '${PACKAGE_NAME}'`), 'the inserted row specifier is the package name')
-  for (const component of ['mode-minimal', 'mode-standard', 'mode-ptc', 'mode-ops-ptc', 'mode-cordis']) {
+  for (const component of ['mode-minimal', 'mode-standard', 'mode-ptc', 'mode-cordis']) {
     assert.equal(pkg.exports[`./${component}`].default, `./lib/components/${component}/index.js`, component)
   }
   // A saved legacy row stays loadable even though the bundle no longer inserts it.

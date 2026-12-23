@@ -59,53 +59,55 @@ await test('an unreadable guidance file degrades to an empty string without thro
   assert.equal(loadBatchingGuidance(missing), '', 'the failed load stays cached after the file appears')
 }))
 
-await test('the ops-ptc row is the one row configured to deliver the guidance', async () => {
+await test('the ptc row is the one row configured to deliver the guidance', async () => {
   const { parse } = await import('yaml')
   const { resolveMergedConfig } = await import('../lib/settings/merged.js')
   const { resolveModeConfig } = await import('../lib/modes/config.js')
   const { modeGate } = await import('../lib/presets/builtin.js')
-  // Only ops-ptc defaults on; the row-level switch remains an explicit override.
+  // Only ptc defaults on; every other mode keeps the key but starts quiet, and
+  // the row-level switch remains an explicit override.
   const defaults = resolveMergedConfig()
-  for (const mode of ['minimal', 'standard', 'ptc', 'cordis']) assert.equal(defaults[mode].config.batchingGuidance, false, mode)
-  // The preset keeps its defining guidance even when an older profile replaces the bundle config.
-  // An explicit false still opts out; other modes remain quiet by default.
-  assert.equal(defaults['ops-ptc'].config.batchingGuidance, true)
-  assert.equal(resolveModeConfig({ batchingGuidance: false }, 'ops-ptc').batchingGuidance, false)
-  assert.equal(resolveModeConfig({ batchingGuidance: true }, 'ops-ptc').batchingGuidance, true)
-  assert.throws(() => resolveModeConfig({ batchingGuidance: 'yes' }, 'ops-ptc'), /batchingGuidance must be boolean/)
+  assert.equal(defaults.ptc.config.batchingGuidance, true)
+  for (const mode of ['minimal', 'standard', 'cordis']) assert.equal(defaults[mode].config.batchingGuidance, false, mode)
+  // An explicit false still opts out, and every mode accepts the key.
+  assert.equal(resolveModeConfig({ batchingGuidance: false }, 'ptc').batchingGuidance, false)
+  assert.equal(resolveModeConfig({ batchingGuidance: true }, 'ptc').batchingGuidance, true)
+  assert.equal(resolveModeConfig({ batchingGuidance: true }, 'standard').batchingGuidance, true)
+  assert.throws(() => resolveModeConfig({ batchingGuidance: 'yes' }, 'ptc'), /batchingGuidance must be boolean/)
   // The switch rides the consumer gate; a row that drops it cannot deliver.
-  assert.equal(modeGate({}, 'ops-ptc', true).batching, true)
-  assert.equal(modeGate({}, 'ops-ptc', false).batching, false)
-  // The shipped bundle enables it for ops-ptc alone (the comparison arm).
+  assert.equal(modeGate({}, 'ptc', true).batching, true)
+  assert.equal(modeGate({}, 'ptc', false).batching, false)
+  // The shipped bundle leaves the key absent: the ptc default is what enables it.
   const patch = parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'), 'utf8'))
   const config = patch.flatMap(entry => entry.insert ?? [])[0].config
-  assert.equal(config['ops-ptc'].batchingGuidance, true)
   for (const mode of ['minimal', 'standard', 'ptc', 'cordis']) assert.equal(Object.hasOwn(config[mode], 'batchingGuidance'), false, mode)
-  assert.equal(resolveMergedConfig(config)['ops-ptc'].config.batchingGuidance, true)
-  assert.equal(modeGate({}, 'ops-ptc', resolveMergedConfig(config)['ops-ptc'].config.batchingGuidance).batching, true)
+  assert.equal(resolveMergedConfig(config).ptc.config.batchingGuidance, true)
+  assert.equal(modeGate({}, 'ptc', resolveMergedConfig(config).ptc.config.batchingGuidance).batching, true)
   // The telemetry switch is diagnostics only: off by default, YAML-only, never context.
   assert.equal(resolveModeConfig({}).batchingTelemetry, false)
-  assert.equal(resolveModeConfig({ batchingTelemetry: true }, 'ops-ptc').batchingTelemetry, true)
+  assert.equal(resolveModeConfig({ batchingTelemetry: true }, 'ptc').batchingTelemetry, true)
   assert.throws(() => resolveModeConfig({ batchingTelemetry: 'yes' }), /batchingTelemetry must be boolean/)
-  assert.equal(modeGate({}, 'ops-ptc', true, true).telemetry, true)
-  assert.equal(modeGate({}, 'ops-ptc', true).telemetry, false, 'an absent switch never turns observation on')
+  assert.equal(modeGate({}, 'ptc', true, true).telemetry, true)
+  assert.equal(modeGate({}, 'ptc', true).telemetry, false, 'an absent switch never turns observation on')
 })
 
-await test('a legacy whole-row profile override retains ops-ptc guidance without enabling telemetry', async () => {
+await test('a legacy whole-row profile override retains ptc guidance without enabling telemetry', async () => {
   const { resolveMergedConfig } = await import('../lib/settings/merged.js')
   const { modeGate } = await import('../lib/presets/builtin.js')
   const legacy = { global: { bash: true, hidePwsh: true, hideOfficialTools: true, dynamicTools: true },
     ptc: { enabled: true, residentTools: true } }
-  for (const config of [legacy, { ...legacy, 'ops-ptc': {} }, { ...legacy, 'ops-ptc': { enabled: true, residentTools: true } }]) {
-    const resolved = resolveMergedConfig(config)
-    const row = resolved['ops-ptc']
-    assert.equal(row.enabled, true)
-    assert.equal(row.config.batchingGuidance, true)
-    assert.equal(row.config.batchingTelemetry, false)
-    assert.equal(modeGate({}, 'ops-ptc', row.config.batchingGuidance).batching, true)
-    for (const mode of ['minimal', 'standard', 'ptc', 'cordis']) assert.equal(resolved[mode].config.batchingGuidance, false, mode)
-  }
-  assert.equal(resolveMergedConfig({ ...legacy, 'ops-ptc': { batchingGuidance: false } })['ops-ptc'].config.batchingGuidance, false)
+  const resolved = resolveMergedConfig(legacy)
+  const row = resolved.ptc
+  assert.equal(row.enabled, true)
+  assert.equal(row.config.batchingGuidance, true)
+  assert.equal(row.config.batchingTelemetry, false)
+  assert.equal(modeGate({}, 'ptc', row.config.batchingGuidance).batching, true)
+  for (const mode of ['minimal', 'standard', 'cordis']) assert.equal(resolved[mode].config.batchingGuidance, false, mode)
+  // A profile saved while ops-ptc existed still loads: the removed section is dropped.
+  const saved = resolveMergedConfig({ ...legacy, 'ops-ptc': { enabled: true, batchingGuidance: true } })
+  assert.equal(saved.ptc.config.batchingGuidance, true)
+  assert.equal(Object.hasOwn(saved, 'ops-ptc'), false)
+  assert.equal(resolveMergedConfig({ ...legacy, ptc: { batchingGuidance: false } }).ptc.config.batchingGuidance, false)
 })
 
 await test('the teacher trajectory pins the first-line plan and a runnable load step', () => {
@@ -452,29 +454,6 @@ await test('the path statement stays silent while a listing or search API is pub
   const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: [publicToolName('glob'), 'inspect_local_file'], loadable: [], outputMode: 'return' })
   assert.doesNotMatch(rendered, /rejects directories/, 'a scope that can list needs no caveat')
   assert.ok(rendered.includes(`\`${publicToolName('glob')}\``) && rendered.includes('`inspect_local_file`'), 'the published pair is listed')
-})
-
-await test('a scope with the directory API is taught to choose a tool, not to load one', () => {
-  // The ops-ptc preset publishes the JSON directory instead of a loader, so its Step 3
-  // must name the directory APIs. This is the PR's only new model-facing branch, and it
-  // shipped without an assertion: reverting it left every other suite green.
-  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['discover_tool', 'tool_info'], loadable: [], outputMode: 'return' })
-  assert.ok(rendered.includes('## Step 3 - choose a tool'), 'the directory step is rendered')
-  assert.ok(rendered.includes('discover_tool'), 'the search API is named')
-  assert.ok(rendered.includes('tool_info'), 'the description API is named')
-  // Exactly one Step 3 may survive: two of them would teach a search step and a direct
-  // call at once, and the model would have no rule for choosing between them.
-  assert.equal(rendered.includes('## Step 3 - call what is published'), false, 'the direct-call step is not rendered')
-  assert.equal(rendered.includes('## Step 3 - what this scope publishes'), false, 'the empty-surface step is not rendered')
-  assert.equal(rendered.includes('load_sdk'), false, 'the loader stays unreachable')
-})
-
-await test('a scope without the directory API is never told to choose a tool', () => {
-  // The reverse direction: an ordinary resident-only scope must not advertise a search
-  // step it cannot take, or the model spends a round trip on an unpublished call.
-  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['glob', 'grep'], loadable: [], outputMode: 'return' })
-  assert.equal(rendered.includes('choose a tool'), false, 'no directory step without the directory API')
-  assert.ok(rendered.includes('## Step 3 - call what is published'), 'the direct-call step is rendered instead')
 })
 
 report('batching-guidance')
