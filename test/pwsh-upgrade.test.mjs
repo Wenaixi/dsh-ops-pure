@@ -164,7 +164,15 @@ await test('a payload release records the package at its declared pin, not the m
   await withTempDir('release-payload', async dist => {
     const manifest = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
     const version = describePackages('win32', 'x64', dist, 'git-bash')[0].version
-    assert.notEqual(version, manifest.version, 'the payload pin is intentionally independent of the main version')
+    // payload 有独立的 pin 版本线；它可能与主版本恰好同号，所以断言“等于它自己的 pin”
+    // 并禁止从主清单派生，而不是断言“不等于主版本”。
+    const assembleSource = fs.readFileSync(new URL('../scripts/lib/build/assemble.js', import.meta.url), 'utf8')
+    const payloadPin = assembleSource.match(/const version = '([0-9]+\.[0-9]+\.[0-9]+)'/u)?.[1]
+    assert.ok(payloadPin, 'assemble.js no longer declares the payload pin as a literal')
+    assert.equal(version, payloadPin, 'the payload records its own declared pin')
+    assert.doesNotMatch(assembleSource, /const version = (?:manifest|pkg|package)\b/u,
+      'the payload version must never be derived from the main package manifest')
+    assert.ok(manifest.version.length > 0)
     const bytes = Buffer.from('fixture bash entry bytes')
     const pin = { upstream: 'fixture', releaseTag: 'v1', assetName: 'fixture.7z', assetBytes: bytes.length,
       assetUrl: 'https://example.invalid/fixture.7z', assetSha256: 'a'.repeat(64),
