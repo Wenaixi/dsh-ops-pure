@@ -100,7 +100,7 @@ await test('discovery activation respects section flags and explicit overrides',
 })
 
 await test('unevaluated and malformed activation config remains unknown in archived facts', () => {
-  for (const name of ['panel', 'discovery']) {
+  for (const name of ['discovery']) {
     for (const config of ['!!js dynamic()', '[]', 'false']) {
       assert.equal(switchesFromDump('- id: dsh-ops\n  config: { ' + name + ': ' + config + ' }\n')[name].enabled, null)
     }
@@ -112,21 +112,21 @@ await test('official host composition retains inherited settings and applies onl
   await withTempDir('switch-compose-', async dir => {
     const baseConfig = path.join(dir, 'base.yml'), candidatePatch = path.join(dir, 'candidate.yml')
     fs.writeFileSync(baseConfig, JSON.stringify([
-      { id: 'dsh-ops', name: 'merged-fixture', config: { panel: { enabled: false, capture: false, maxFrames: 17 }, cordis: { enabled: true } } },
+      { id: 'dsh-ops', name: 'merged-fixture', config: { minimal: { enabled: false, maxFrames: 17 }, cordis: { enabled: true } } },
     ]))
     const render = patches => renderConfigDump('dsh', baseConfig, patches, line => { throw new Error(line) })
-    const baseline = render([]), wanted = extractSwitches(['--switch', 'panel']).switches
+    const baseline = render([]), wanted = extractSwitches(['--switch', 'minimal']).switches
     const plan = planSwitchPatch('[]\n', wanted, { composed: parse(baseline) })
     fs.writeFileSync(candidatePatch, plan.text)
     const candidate = render([{ label: 'candidate', patches: parse(fs.readFileSync(candidatePatch, 'utf8')) }])
-    assert.deepEqual(switchesFromDump(candidate).panel, wanted.panel)
+    assert.deepEqual(switchesFromDump(candidate).minimal, wanted.minimal)
     assert.equal(switchesFromDump(candidate).cordis.enabled, true)
-    assert.equal(parse(candidate)[0].config.panel.maxFrames, 17)
+    assert.equal(parse(candidate)[0].config.minimal.maxFrames, 17)
     assert.equal(render([]), baseline)
   })
 })
 
-await test('CLI refuses differing candidate switches and the panel renders the archived set', async () => {
+await test('CLI refuses differing candidate switches and the bench report renders the archived set', async () => {
   await withTempDir('switch-report-', async dir => {
     const files = ['base', 'cand'].map(side => path.join(dir, `${side}.json`))
     const switches = { 'ptc': { enabled: true } }, lines = []

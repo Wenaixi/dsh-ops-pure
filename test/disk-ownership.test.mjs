@@ -1,4 +1,4 @@
-/** #723: the ownership registry, the category contract, and the disk config skeleton. */
+/** the ownership registry, the category contract, and the disk config skeleton. */
 import fs from 'node:fs'
 import path from 'node:path'
 import { DEFAULT_DISK_CONFIG, RESOURCES, resolveDiskConfig } from '../lib/disk/ownership.js'
@@ -13,15 +13,14 @@ const context = (overrides = {}) => ({
   platform: 'linux', config: DEFAULT_DISK_CONFIG, ...overrides,
 })
 
-await test('the registry covers R1-R13 and states one category, owner and default action per family', () => {
-  assert.deepEqual(RESOURCES.map((entry) => entry.id), ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9', 'R11', 'R9b', 'R10', 'R12', 'R13'])
+await test('the registry covers R1-R12 and states one category, owner and default action per family', () => {
+  assert.deepEqual(RESOURCES.map((entry) => entry.id), ['R1', 'R2', 'R3', 'R4', 'R5', 'R7', 'R8', 'R9', 'R11', 'R9b', 'R10', 'R12'])
   const expected = {
     R1: ['renewable', 'dsh-ops', 'report-only'],
     R2: ['renewable', 'dsh-ops', 'report-only'],
     R3: ['renewable', 'dsh-ops', 'report-only'],
     R4: ['diagnostic', 'dsh-ops', 'never-touch'],
     R5: ['user-artifact', 'session', 'never-touch'],
-    R6: ['diagnostic', 'workspace', 'never-touch'],
     R7: ['host-owned', 'host-subprocess-local', 'report-only'],
     R8: ['renewable', 'dsh-ops', 'explicit-command'],
     R9: ['renewable', 'dsh-ops', 'explicit-command'],
@@ -29,7 +28,6 @@ await test('the registry covers R1-R13 and states one category, owner and defaul
     R9b: ['diagnostic', 'dsh-ops', 'never-touch'],
     R10: ['renewable', 'dsh-ops', 'report-only'],
     R12: ['renewable', 'dsh-ops', 'report-only'],
-    R13: ['renewable', 'repository-tooling', 'report-only'],
   }
   for (const [id, [category, owner, action]] of Object.entries(expected)) {
     const entry = spec(id)
@@ -68,21 +66,6 @@ await test('nested rows point at an existing parent bucket and never duplicate t
       entry.id + ' bucket is measured by its parent')
     assert.deepEqual(entry.resolve(context()), [], entry.id + ' does not traverse on its own')
   }
-})
-
-await test('repository gate scratch is reported only when includeRepository is on', () => {
-  assert.deepEqual(spec('R13').resolve(context()), [])
-  const on = spec('R13').resolve(context({
-    config: resolveDiskConfig({ status: { includeRepository: true } }),
-  }))
-  assert.equal(on.length, 2)
-  assert.ok(on[0].match.test('dsh-ops-gate-abc123'))
-  assert.ok(on[0].match.test('dsh-ops-pack-abc123'))
-  assert.ok(on[0].match.test('dsh-ops-legacy-bash-fixture-abc123'))
-  assert.equal(on[0].match.test('dsh-ops-gate-abc'), false, 'a short suffix is not a mkdtemp name')
-  assert.equal(on[0].match.test('dsh-ops-gate-abc1234'), false, 'a longer suffix is not a mkdtemp name')
-  assert.equal(on[0].match.test('dsh-ops-other-abc123'), false)
-  assert.ok(on[1].match.test('ops-ipc-build-abc123'))
 })
 
 await test('no resource target is a user artifact or a shared store', () => {

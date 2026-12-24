@@ -303,17 +303,4 @@ export const RESOURCES: readonly ResourceSpec[] = Object.freeze([
       path: ctx.tempRoot, match: /^dsh-ops-review-[A-Za-z0-9]{6}$/, boundary: ctx.tempRoot,
     }],
   },
-  {
-    id: 'R13', name: 'repository-gate-scratch', category: 'renewable', owner: 'repository-tooling',
-    action: 'report-only', cleanupEntry: null,
-    description: 'Repository gate and packaging scratch; not shipped plugin state.',
-    blocked: {
-      reason: 'repository-tooling',
-      evidence: 'created by repository gate scripts, not by the shipped plugin',
-    },
-    resolve: (ctx: DiskContext) => (ctx.config.status.includeRepository ? [
-      { path: ctx.tempRoot, match: /^dsh-ops-(?:gate|pack|legacy-bash-fixture)-[A-Za-z0-9]{6}$/, boundary: ctx.tempRoot },
-      { path: ctx.tempRoot, match: /^ops-ipc-build-[A-Za-z0-9]{6}$/, boundary: ctx.tempRoot },
-    ] : []),
-  },
 ])
