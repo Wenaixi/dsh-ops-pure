@@ -2,10 +2,10 @@
 # browser half on the row whose specifier is the package name, so this row also
 # carries the Plugins-page configuration for every feature.
 #
-# Each section owns its enable switch and only the keys that feature reads. The
-# data capture and the TUI integration stay off by default. Legacy component modules (mode-*, discovery, panel, tui, shell,
-# file, ptc, hide-official, background) remain exported: a saved override for one
-# of those specifiers still loads its legacy module, it just cannot match this row.
+# Each section owns its enable switch and only the keys that feature reads.
+# Legacy component modules (mode-*, discovery, shell, file, ptc, hide-official,
+# background) remain exported: a saved override for one of those specifiers still
+# loads its legacy module, it just cannot match this row.
 - insert:
     - id: '@wenaixi/dsh-ops-pure'
       name: '@wenaixi/dsh-ops-pure'
@@ -58,10 +58,6 @@
           maxTotalBytes: 0
           maxAgeMs: 3600000
           sweepEnabled: true
-        panel:
-          enabled: false
-        tui:
-          enabled: false
         # Read-only disk ownership reporting. The retention block is a validated
         # contract only: this release evicts nothing.
         disk:

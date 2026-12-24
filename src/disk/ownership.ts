@@ -218,23 +218,6 @@ export const RESOURCES: readonly ResourceSpec[] = Object.freeze([
     }],
   },
   {
-    id: 'R6', name: 'panel-capture', category: 'diagnostic', owner: 'workspace',
-    action: 'never-touch', cleanupEntry: null,
-    description: 'Panel capture reports written into the session workspace.',
-    blocked: {
-      reason: 'workspace-artifact',
-      evidence: 'capture documents can hold conversation and tool text; the operator prunes them explicitly',
-    },
-    resolve: (ctx: DiskContext) => {
-      // Same ownership rule as the collector: never report a capture directory
-      // inside the DSH home, and never name a relative workspace.
-      const relative = path.relative(ctx.home, ctx.workspace)
-      const insideHome = relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
-      if (insideHome) return []
-      return [{ path: path.join(ctx.workspace, '.dsh-ops', 'panel'), boundary: ctx.workspace }]
-    },
-  },
-  {
     id: 'R7', name: 'host-subprocess-spill', category: 'host-owned', owner: 'host-subprocess-local',
     action: 'report-only', cleanupEntry: null,
     description: 'Host subprocess spill directories; not owned by this plugin.',

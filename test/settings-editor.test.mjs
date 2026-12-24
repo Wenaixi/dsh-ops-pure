@@ -1,8 +1,7 @@
 /** Row draft and status lifetimes under host revision and language changes. */
 import fs from 'node:fs'
-import path from 'node:path'
 import { JSDOM } from 'jsdom'
-import { assert, test, report, PACKAGE_ROOT } from './lib/harness.mjs'
+import { assert, test, report } from './lib/harness.mjs'
 import { RowForm } from '../lib/client/row-form.js'
 import { en, zh } from '../lib/client/locales.js'
 
@@ -308,22 +307,6 @@ await test('a preset toggle is a chevron-only button tied to its title and body'
     assert.ok(view.container.querySelector(`[id="${bodyId}"]`), 'the expanded body is the element the button controls')
     assert.equal(document.getElementById(title.id)?.textContent, en.featureStandard, 'the heading stays in the document')
   } finally { await view.close() }
-})
-
-// #48: the TUI link hint names a package users can actually install. `dsh-ops` is the
-// card title, not an installable name of this plugin; the shipped package is dsh-ops-pure.
-await test('the TUI link hint names the installed package, not the card title', () => {
-  const bare = /(?<![/\w-])dsh-ops(?![-/\w])/u
-  for (const [language, dictionary] of [['en', en], ['zh', zh]]) {
-    assert.doesNotMatch(dictionary.featureTuiHint, bare, `${language} featureTuiHint still names dsh-ops as the install`)
-    assert.match(dictionary.featureTuiHint, /dsh-ops-pure/u, `${language} featureTuiHint does not name dsh-ops-pure`)
-  }
-  for (const language of ['en', 'zh']) {
-    const file = path.join(PACKAGE_ROOT, 'lib/components/tui/locale', `${language}.json`)
-    const { meta } = JSON.parse(fs.readFileSync(file, 'utf8'))
-    assert.doesNotMatch(meta.description, bare, `${file} still names dsh-ops as the install`)
-    assert.match(meta.description, /dsh-ops-pure/u, `${file} does not name dsh-ops-pure`)
-  }
 })
 
 dom.window.close()

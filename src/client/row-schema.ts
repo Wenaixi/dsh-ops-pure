@@ -1,9 +1,8 @@
 /**
  * The single row's page, exactly as the maintainer specified it.
  *
- * Bundle switches, four switches per preset, and one card for the three
- * opt-in features. Every switch is addressed by a path (`[section, key]`) so the
- * three opt-in switches can share one card while still writing their own section.
+ * Bundle switches, four switches per preset, and one card for the remaining
+ * opt-in feature. Every switch is addressed by a path (`[section, key]`).
  */
 import type { SettingsPathOpView } from '../adapter/dsh/types.js'
 import type { Translator } from './locales.js'
@@ -73,11 +72,8 @@ export const GROUPS: readonly GroupSpec[] = Object.freeze([
   modeGroup('standard', 'featureStandard', 'featureStandardHint', true),
   modeGroup('ptc', 'featurePtc', 'featurePtcHint', true),
   modeGroup('cordis', 'featureCordis', 'featureCordisHint', true),
-  // The three opt-in features share one card: separate cards for one switch each
-  // read as three empty shells next to the presets.
+  // The companion link keeps its own card entry next to the presets.
   { id: 'other', label: 'groupOther', hint: 'groupOtherHint', toggle: false, fields: Object.freeze([
-    field(at('panel', 'enabled'), 'featurePanel', 'featurePanelHint'),
-    field(at('tui', 'enabled'), 'featureTui', 'featureTuiHint'),
     field(at('other', 'pwsh7Link'), 'featurePwsh7Link', 'featurePwsh7LinkHint'),
   ]) },
 ])
@@ -89,7 +85,7 @@ const DEFAULTS: Readonly<Record<string, boolean>> = Object.freeze({
   'standard.enabled': true, 'standard.residentTools': true, 'standard.bash': true, 'standard.hidePwsh': true, 'standard.hideOfficialTools': true, 'standard.dynamicTools': true,
   'ptc.enabled': true, 'ptc.residentTools': true, 'ptc.bash': true, 'ptc.hidePwsh': true, 'ptc.hideOfficialTools': true, 'ptc.dynamicTools': true,
   'cordis.enabled': true, 'cordis.residentTools': true, 'cordis.bash': true, 'cordis.hidePwsh': true, 'cordis.hideOfficialTools': true, 'cordis.dynamicTools': true,
-  'panel.enabled': false, 'tui.enabled': false, 'other.pwsh7Link': false,
+  'other.pwsh7Link': false,
 })
 
 /** The draft key of one switch. */

@@ -20,7 +20,7 @@ await test('one merged row and manifest agree on every platform', () => {
     assert.equal(resolved[mode].config.hidePwsh, true, `${mode} hides host PowerShell by default when Bash is ready`)
     assert.equal(resolved[mode].config.bash, true, `${mode} independently enables Bash`)
   }
-  for (const feature of ['panel', 'tui', 'other']) assert.equal(resolved[feature].enabled, false, feature)
+  assert.equal(resolved.other.enabled, false)
   assert.deepEqual(resolved.global, { bash: true, hidePwsh: true, hideOfficialTools: true, dynamicTools: true })
   for (const platform of ['win32', 'linux', 'darwin']) assert.equal(platformSurface(platform).shellDefaultEnabled, true)
 })
@@ -31,8 +31,6 @@ for (const platform of ['win32', 'linux', 'darwin']) await test('real Loader app
     assert.equal(entries().length, 1)
     assert.equal(entries()[0].options.id, PACKAGE_NAME)
     const config = resolveMergedConfig(entries()[0].options.config)
-    assert.equal(config.panel.enabled, false, 'capture stays opt-in')
-    assert.equal(config.tui.enabled, false, 'TUI stays opt-in')
     assert.deepEqual(config.ptc.config.allowedTools, PTC_LOADABLE_TOOLS)
     assert.ok(config.ptc.config.allowedTools.includes('read_table'))
     assert.equal(config.standard.config.promptPolicy, true)

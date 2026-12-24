@@ -29,7 +29,7 @@ const SEALED_AT = new Date(NOW).toISOString()
 /** The two sides, with the fingerprints the contract requires. */
 const ARMS = {
   base: { label: 'bench-base', profile: 'bench-base', profileHash: 'a'.repeat(64), switches: {} },
-  cand: { label: 'bench-ops', profile: 'bench-ops', profileHash: 'b'.repeat(64), switches: { panel: { enabled: true } } },
+  cand: { label: 'bench-ops', profile: 'bench-ops', profileHash: 'b'.repeat(64), switches: { discovery: { enabled: true } } },
 }
 
 /** A string that exists only in a non-milestone trace lane, so "not inlined" is provable. */

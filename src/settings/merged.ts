@@ -16,22 +16,18 @@ import { resolveModeConfig, type ModeConfig } from '../presets/config.js'
 import { MODE_IDS } from '../presets/types.js'
 import { resolveDiscoveryConfig } from '../discovery/config.js'
 import { resolveConfig, resolveResultCacheConfig, type DownloadGuardConfig, type ResultCacheConfig } from '../config.js'
-import { resolvePanelConfig } from '../panel/collect.js'
-import { resolveActivityConfig } from '../tui/activity.js'
 import { resolveDiskConfig, type DiskConfig } from '../disk/ownership.js'
 import { PRESET_SETTINGS } from './preset-schema.js'
 import { customPresets, type CustomPreset } from './presets.js'
 import { editable, settingsConfig, type Field } from './schema.js'
 
 type DiscoveryConfig = ReturnType<typeof resolveDiscoveryConfig>
-type PanelConfig = ReturnType<typeof resolvePanelConfig>
-type ActivityConfig = ReturnType<typeof resolveActivityConfig>
 
 /** Preset sections, in page order. */
 export const MODES = MODE_IDS
 export type ModeKey = typeof MODES[number]
 /** Every section the row accepts. */
-export const FEATURES = [...MODES, 'discovery', 'download-guard', 'resultCache', 'panel', 'tui', 'disk', 'other'] as const
+export const FEATURES = [...MODES, 'discovery', 'download-guard', 'resultCache', 'disk', 'other'] as const
 export type Feature = typeof FEATURES[number]
 
 /** Bundle-wide switches; resident publication is deliberately mode-local. */
@@ -61,8 +57,6 @@ export interface MergedConfig {
   readonly discovery: FeatureState<DiscoveryConfig>
   readonly 'download-guard': FeatureState<DownloadGuardConfig>
   readonly resultCache: FeatureState<ResultCacheConfig>
-  readonly panel: FeatureState<PanelConfig>
-  readonly tui: FeatureState<ActivityConfig>
   readonly disk: FeatureState<DiskConfig>
   readonly other: FeatureState<{ pwsh7Link: boolean }>
 }
@@ -71,7 +65,7 @@ const ENABLED_BY_DEFAULT: Readonly<Record<Feature, boolean>> = Object.freeze({
   minimal: true, standard: true, ptc: true, cordis: true, discovery: true,
   // The download guard is off until an operator names a downloader: mounting it
   // against an empty template would register a listener that can never act.
-  'download-guard': false, resultCache: true, panel: false, tui: false, disk: true, other: false,
+  'download-guard': false, resultCache: true, disk: true, other: false,
 })
 
 function object(name: string, value: unknown): Record<string, unknown> {
@@ -164,8 +158,6 @@ export function resolveMergedConfig(raw?: unknown): MergedConfig {
     discovery: discoveryState(input.discovery),
     'download-guard': downloadGuardState(input['download-guard']),
     resultCache: resultCacheState(input.resultCache),
-    panel: panelState(input.panel),
-    tui: tuiState(input.tui),
     disk: diskState(input.disk),
     other: otherState(input.other),
   }
@@ -191,11 +183,6 @@ function resultCacheState(value: unknown): FeatureState<ResultCacheConfig> {
   return { enabled, config: resolveResultCacheConfig(rest), raw: rest }
 }
 
-function panelState(value: unknown): FeatureState<PanelConfig> {
-  const { enabled, rest } = split('panel', value)
-  return { enabled, config: resolvePanelConfig(rest), raw: rest }
-}
-
 function diskState(value: unknown): FeatureState<DiskConfig> {
   const { enabled, rest } = split('disk', value)
   return { enabled, config: resolveDiskConfig(rest), raw: rest }
@@ -215,11 +202,6 @@ function otherState(value: unknown): FeatureState<{ pwsh7Link: boolean }> {
   const saved = raw.pwsh7Link
   return { enabled: false, config: { pwsh7Link: typeof saved === 'boolean' ? saved : false },
     raw: typeof saved === 'boolean' ? { pwsh7Link: saved } : {} }
-}
-
-function tuiState(value: unknown): FeatureState<ActivityConfig> {
-  const { enabled, rest } = split('tui', value)
-  return { enabled, config: resolveActivityConfig(rest), raw: rest }
 }
 
 /**
@@ -306,7 +288,5 @@ export const Config = settingsConfig(hostConfig, {
   cordis: modeSection('cordis'),
   // Only the switch is editable; capture limits, PTC pools, routing text, worker
   // paths and the credential fence stay YAML-only by design.
-  panel: { type: 'object', dict: { enabled: boolean('Capture OPS activity for developer diagnosis.') } },
-  tui: { type: 'object', dict: { enabled: boolean('Link OPS into dsh-tui when both plugins are installed.') } },
   other: { type: 'object', dict: { pwsh7Link: boolean('With dsh-win-pwsh7, keep the host pwsh visible so the plugin can point it at pwsh 7.') } },
 })

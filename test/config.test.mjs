@@ -9,7 +9,6 @@
 import { ConfigError, DEFAULT_DENIED_HOST_TOOLS, LEGACY_FASTCTX_KEYS, resolveConfig } from '../lib/config.js'
 import { resolveModeConfig } from '../lib/presets/config.js'
 import { parsePtcConfig } from '../lib/ptc/config.js'
-import { resolveActivityConfig } from '../lib/tui/activity.js'
 import { assert, report, test } from './lib/harness.mjs'
 
 await test('an absent config resolves to the documented defaults', () => {
@@ -121,13 +120,12 @@ await test('a non-object config is rejected', () => {
   }
 })
 
-await test('the mode, PTC and activity validators throw the public ConfigError', () => {
+await test('the mode and PTC validators throw the public ConfigError', () => {
   // One identity for every configuration failure: the row page and the callers
   // that catch ConfigError must not have to know which module validated.
   for (const [label, run] of [
     ['mode', () => resolveModeConfig({ bogus: true })],
     ['ptc', () => parsePtcConfig({ bogus: true })],
-    ['activity', () => resolveActivityConfig({ bogus: 1 })],
   ]) {
     assert.throws(run, error => error instanceof ConfigError && error.name === 'ConfigError' && error.message.startsWith('dsh-ops config: '), label)
   }

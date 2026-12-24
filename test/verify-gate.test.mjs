@@ -10,6 +10,9 @@ await test('--keep-going includes artifact subprocess failures in its exit code 
   await withTempDir('verify-gate', root => {
     const preload = path.join(root, 'steps.cjs')
     const count = fs.readdirSync(path.join(PACKAGE_ROOT, 'test')).filter(name => name.endsWith('.test.mjs')).length
+    // A retained suite that skips for a platform reason on this host: the gate
+    // accepts it only with the reason code its platform list records.
+    const skipSuite = process.platform === 'win32' ? 'linux-shell' : 'windows-security'
     // Only step subprocesses are replaced. The CLI, summary parsing, artifact discovery,
     // failure collection and final process.exit are real. No suite or sandbox is simulated as safe.
     fs.writeFileSync(preload, `
@@ -23,7 +26,7 @@ cp.spawn = (command, args, options) => {
   if (joined === 'run validate:manifest') output = 'validate-manifest: all 89 checks passed';
   if (joined === 'test/run.mjs') {
     output = process.env.GATE_SKIP_REASON
-      ? 'dsh-ops test: ${count - 1} suite(s) passed, 1 skipped\\n--- tui-host.test.mjs skipped: ' + process.env.GATE_SKIP_REASON
+      ? 'dsh-ops test: ${count - 1} suite(s) passed, 1 skipped\\n--- ${skipSuite}.test.mjs skipped: ' + process.env.GATE_SKIP_REASON
       : 'dsh-ops test: ${count} suite(s) passed';
     if (options.env.DSH_OPS_SUITE_TIMEOUT_MS !== '300000') code = 31;
   }
@@ -82,10 +85,10 @@ export async function load(url, context, next) {
     }
     // The allowlist is a (suite, reason) pair: the same allowed suite skipping for an
     // unlisted reason is a failure even though the runner and every step exited 0.
-    const wrongReason = runGate('none', [], { GATE_SKIP_REASON: 'platform' }, 1).result
-    assert.ok(wrongReason.failures.some(line => /tui-host \(platform\)/.test(line)), JSON.stringify(wrongReason))
-    const rightReason = runGate('none', [], { GATE_SKIP_REASON: 'external' }).result
-    assert.deepEqual(rightReason.suitesSkipped, [{ name: 'tui-host', reason: 'external' }])
+    const wrongReason = runGate('none', [], { GATE_SKIP_REASON: 'external' }, 1).result
+    assert.ok(wrongReason.failures.some(line => new RegExp(`${skipSuite} \\(external\\)`).test(line)), JSON.stringify(wrongReason))
+    const rightReason = runGate('none', [], { GATE_SKIP_REASON: 'platform' }).result
+    assert.deepEqual(rightReason.suitesSkipped, [{ name: skipSuite, reason: 'platform' }])
     assert.deepEqual(rightReason.failures, [])
     assert.deepEqual(rightReason.excludedSuites, [...REGISTERED_EXCLUDED_SUITES], 'the gate and the default runner share one registered exclusion list')
   })
@@ -119,18 +122,6 @@ await test('the default runner follows the registered exclusions without hiding 
   assert.equal(normal.status, 0, normal.stdout + normal.stderr)
   assert.match(normal.stdout, /^=== preset-enabled-gate\.test\.mjs \(/m, 'a normal suite still executes by default')
   assert.doesNotMatch(normal.stdout, /registered-exclusion/, 'the exclusion note only names excluded suites')
-  // The release gate allows the external-checkout suites to skip only for (suite, external).
-  // Assert the code the suites really declare: a synthetic reason in a unit test cannot
-  // notice an unclassified skip in the suite files themselves.
-  const externalSkips = run(['tui-host', 'tui-native'], {
-    DSH_OPS_TUI_ROOT: '', DSH_OPS_TUI_WORKER: '', DSH_OPS_REQUIRE_TUI: '', DSH_OPS_REQUIRE_NATIVE_TUI: '',
-  })
-  assert.equal(externalSkips.error, undefined, String(externalSkips.error))
-  assert.equal(externalSkips.status, 0, externalSkips.stdout + externalSkips.stderr)
-  assert.match(externalSkips.stdout, /tui-host\.test\.mjs skipped: external/,
-    'tui-host must declare the external reason code the release gate allows')
-  assert.match(externalSkips.stdout, /tui-native\.test\.mjs skipped: external/,
-    'tui-native must declare the external reason code the release gate allows')
   const auditTools = run(['alpha3-tools-compat'], { DSH_OPS_EXCLUDE_SUITES: '' })
   assert.match(auditTools.stdout, /^=== alpha3-tools-compat\.test\.mjs \(/m, 'an explicit empty list audits the registered suites')
   assert.equal(auditTools.status, 0, auditTools.stdout + auditTools.stderr)

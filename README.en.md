@@ -45,8 +45,8 @@ Supported: Windows x64, Linux x64, and macOS 13+ on Apple Silicon or Intel
   [document-format limits](docs/native-kernel.md) before choosing a reader.
 - One native-switch configuration page controls built-in and explicitly listed custom consumers.
   Global switches gate per-preset choices without losing saved intent. Residency, dynamic loading,
-  Bash, file replacement and Windows host-PowerShell hiding are independently controlled; panel
-  capture and TUI start off. Custom presets use the same assembler as built-ins, while unlisted
+  Bash, file replacement and Windows host-PowerShell hiding are independently controlled. Custom
+  presets use the same assembler as built-ins, while unlisted
   presets remain unchanged. Move legacy row overrides into the single row; the Compatibility row
   is removed. See [settings](docs/configuration-reference.md) and [architecture](docs/internal-architecture.md).
 - Built-in preset consumers are enabled by default: on Windows the package embeds the pinned
@@ -126,10 +126,6 @@ Replace `desktop` with `web` or `tui` as needed. You can also uninstall from the
 Old files explicitly provisioned by earlier versions under `<DSH_HOME>/dsh-ops/` (provisioned shells, and the FastCtx runtime earlier versions could provision) need separate cleanup: `npx --yes @wenaixi/dsh-ops-pure@latest uninstall --yes`. The `~/.fastctx/` state left by the removed background component is not deleted by default; add `--purge-fastctx` when needed.
 
 The former `dsh-ops/background` component (FastCtx background jobs) has been removed. A profile that still has its row keeps loading: the row publishes nothing and logs one warning, and can be deleted.
-
-## Optional read-only OPS sidebar
-
-Enable `tui.enabled` on the single row in dsh-TUI and restart to add the OPS sidebar without stealing focus or executing tools. Without `tuiPanels`, only that optional row stays pending. See [Sidebar guide](docs/tui-panel.md). While focused, use `f` to filter, `n`/`p` for local pages and `a` to acknowledge all-session alerts; only bounded retained metadata is browsed, never fetched result pages.
 
 ## Documentation
 

@@ -5,7 +5,6 @@
  * stable IDs and names preserve saved on/off/config overrides, and the Loader
  * adds discovery from cordis.patch.yml. Never copy the composed tree into a
  * profile or rename dsh-ops/file: name-qualified overrides would be skipped.
- * Explicit legacy panel capture:false is retained; no migration may start capture.
  */
 import type { Context } from './adapter/dsh/types.js'
 import type {} from './adapter/dsh/types.js'

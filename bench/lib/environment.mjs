@@ -2,7 +2,7 @@ import { parse } from 'yaml'
 import { switchesFromDump } from './switches.mjs'
 
 // Keep in sync with the component roster in src/components/defaults.ts.
-const COMPONENTS = ['mode-minimal', 'mode-standard', 'mode-ptc', 'mode-cordis', 'discovery', 'compat', 'panel', 'tui']
+const COMPONENTS = ['mode-minimal', 'mode-standard', 'mode-ptc', 'mode-cordis', 'discovery', 'compat']
 
 /** Read configuration facts, never evaluate an expression or infer publication readiness. */
 export function componentFacts(text) {

@@ -200,9 +200,9 @@ await test('a saved full tier reads back through the real host and other saves k
     await view.render({ form, Switch: TestSwitch })
     assert.equal(group(view.container, en.disclosureTitle).querySelectorAll('input[type=radio]')[1].checked, true)
     // Saving another card's switch never loses the tier.
-    await click(switchIn(group(view.container, en.groupOther), en.featurePanel))
+    await click(switchIn(group(view.container, en.groupOther), en.featurePwsh7Link))
     await click(button(view.container, en.save)); await act(async () => { await pending })
-    assert.equal(observed.panel.enabled, true)
+    assert.equal(observed.other.pwsh7Link, true)
     assert.equal(observed.ptc.disclosurePolicy, 'full', 'the saved tier survives an unrelated save')
   } finally { await view.close(); await shutdown(fixture.ctx) }
 })
@@ -529,7 +529,7 @@ await test('the status section renders only for a live row or a live bundle', as
   const api = defaultApi()
   const cases = [
     [{ kind: 'item', id: 'official' }, false],
-    [{ kind: 'row', pkg: bundleSubject.pkg, row: { rowId: `${ROW_ID}-panel`, moduleName: `${ROW_ID}/panel`, enabled: true } }, false],
+    [{ kind: 'row', pkg: bundleSubject.pkg, row: { rowId: `${ROW_ID}-discovery`, moduleName: `${ROW_ID}/discovery`, enabled: true } }, false],
     [{ kind: 'bundle', pkg: { ...bundleSubject.pkg, enabled: false } }, false],
     [{ kind: 'row', pkg: bundleSubject.pkg, row: { rowId: ROW_ID, moduleName: ROW_ID, enabled: false } }, false],
     [bundleSubject, true],
@@ -614,9 +614,9 @@ await test('saving another card never persists a detected link', async () => {
   try {
     const other = group(view.container, en.groupOther)
     assert.equal(switchIn(other, en.featurePwsh7Link).getAttribute('aria-checked'), 'true', 'detection shows the link on')
-    await click(switchIn(other, en.featurePanel))
+    await click(switchIn(group(view.container, en.featureStandard), en.swResidentTools))
     await click(button(view.container, en.save))
-    assert.deepEqual(writes[0], [{ op: 'set', path: ['panel', 'enabled'], value: true }])
+    assert.deepEqual(writes[0], [{ op: 'set', path: ['standard', 'residentTools'], value: false }])
   } finally { await view.close() }
 })
 

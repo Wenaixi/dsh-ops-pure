@@ -7,8 +7,7 @@
  * resolution cannot do: install into a DSH profile, build the native worker from
  * source, turn the pinned upstream shell releases into local copies, clean up
  * files older versions left outside the profile, report what this deployment
- * resolves and which rungs the prompt ladder renders, and serve captured panel
- * reports to a browser over loopback.
+ * resolves and which rungs the prompt ladder renders.
  *
  * @module dsh-ops/cli
  */
@@ -28,7 +27,6 @@ import { commandBashRuntime } from '../lib/cli/bash-runtime.js'
 import { commandResultCache } from '../lib/cli/result-cache.js'
 import { CACHE_KINDS, commandCache } from '../lib/cli/cache-reclaim.js'
 import { commandUninstall } from '../lib/cli/uninstall.js'
-import { commandPanel } from '../lib/cli/panel.js'
 import { commandDisk } from '../lib/cli/disk.js'
 
 /** The executable name package.json installs; never hard-coded twice. */
@@ -64,9 +62,6 @@ Usage:
   ${BIN_NAME} disk status [--json] [--config <file>]
                                       Report every disk resource OPS may create: owner, category,
                                       bytes, age and why it is or is not reclaimable. Read-only; deletes nothing
-  ${BIN_NAME} panel [--serve] [dir] [--port <n>]
-                                      Serve the panel viewer and capture reports over loopback
-                                      (default: ./.dsh-ops/panel, latest session preselected)
   ${BIN_NAME} provision-shells [--bash] [--pwsh] [--force] [--dry-run] [--pin <file>]
                                       Download the pinned upstream bash and/or PowerShell 7, verify
                                       their digests, and install them under <DSH_HOME>/dsh-ops/shells
@@ -145,8 +140,6 @@ async function main() {
       pwsh: { type: 'boolean', default: false },
       pin: { type: 'string' },
       path: { type: 'string' },
-      serve: { type: 'boolean', default: false },
-      port: { type: 'string' },
       target: { type: 'string' },
       sweep: { type: 'boolean', default: false },
       kind: { type: 'string', multiple: true },
@@ -158,9 +151,7 @@ async function main() {
     usage()
     return 0
   }
-  if (positionals.length > (['bash-runtime', 'panel', 'disk', 'cache', 'result-cache'].includes(command) ? 2 : 1)) throw new Error('Unexpected positional arguments.')
-  // Declared globally so `panel --serve` parses, but it is meaningful for that command only.
-  if (values.serve === true && command !== 'panel') throw new Error('--serve only applies to the panel command.')
+  if (positionals.length > (['bash-runtime', 'disk', 'cache', 'result-cache'].includes(command) ? 2 : 1)) throw new Error('Unexpected positional arguments.')
   if (command === 'install' || (['uninstall', 'status'].includes(command) && values.profile !== undefined)) {
     return profileCommand(command, { profile: values.profile, dshCli: values['dsh-cli'], dryRun: values['dry-run'] === true })
   }
@@ -179,11 +170,6 @@ async function main() {
       return commandLadder({ json: values.json === true, configFile: values.config })
     case 'disk':
       return commandDisk({ action: positionals[1], json: values.json === true, configFile: values.config })
-    case 'panel': {
-      const port = values.port === undefined ? 0 : Number(values.port)
-      if (!Number.isSafeInteger(port) || port < 0 || port > 65535) throw new Error(`--port must be an integer from 0 to 65535, got ${JSON.stringify(values.port)}`)
-      return commandPanel({ dir: positionals[1], port })
-    }
     case 'build-ptc': {
       const cargo = findCargo()
       console.log(`toolchain: ${cargo.version}`)

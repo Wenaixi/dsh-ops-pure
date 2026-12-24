@@ -14,12 +14,11 @@ export function defaultChecks(component, config, resolve) {
 }
 
 /** Components that need the native runtime target matrix declared. */
-const RUNTIME_COMPONENTS = new Set(['mode-minimal', 'mode-standard', 'mode-ptc', 'mode-cordis', 'discovery', 'panel'])
+const RUNTIME_COMPONENTS = new Set(['mode-minimal', 'mode-standard', 'mode-ptc', 'mode-cordis', 'discovery'])
 
 /** The tool names one component declaration advertises for its shipped surface. */
 function declaredTools(component) {
   if (component === 'discovery') return DISCOVERY_CAPABILITIES.map(entry => publicToolName(entry.rawName))
-  if (component === 'panel' || component === 'tui') return []
   if (component === 'mode-minimal') return ['bash']
   if (component === 'mode-standard' || component === 'mode-cordis') {
     return [...residentTools(component === 'mode-standard' ? 'standard' : 'cordis'), 'bash'].sort()
@@ -41,4 +40,3 @@ export function componentChecks(components, platform = process.platform) {
   void platform
   return checks
 }
-

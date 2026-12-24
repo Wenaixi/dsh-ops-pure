@@ -10,8 +10,6 @@ import { gateConsumer } from './consumer/gates.js'
 import { resolveIntegrationConfig } from './consumer/options.js'
 import { mountRuntimeSettings } from './settings/runtime-host.js'
 import { companionVersion } from './settings/companion.js'
-import * as panelModule from './components/panel/index.js'
-import * as tuiModule from './components/tui/index.js'
 import * as downloadGuardModule from './components/download-guard/index.js'
 import { configureResultCacheGc } from './kernel/result-cache-gc.js'
 import { assertHostFloor } from './adapter/dsh/host-floor.js'
@@ -24,9 +22,7 @@ export const name = '@wenaixi/dsh-ops-pure'
  *
  * Every feature the row enables is mounted from this one fiber with its own
  * validated slice. Disabling a feature and saving the row remounts the fiber, so
- * its effects are torn down exactly like the old per-row switches did. The TUI
- * link keeps its optional host service: an absent `tuiPanels` leaves that
- * desktop feature pending instead of blocking the tools.
+ * its effects are torn down exactly like the old per-row switches did.
  */
 
 export async function apply(root: Context, rawConfig: unknown): Promise<void> {
@@ -98,8 +94,6 @@ export async function apply(root: Context, rawConfig: unknown): Promise<void> {
       await host.plugin({ name: `dsh-ops/custom-${resolved.preset}`, apply(ctx: Context) { return mountIntegration(ctx, effective) } })
     }
     await mount(downloadGuardModule, config['download-guard'], { downloadGuard: config['download-guard'].config })
-    await mount(panelModule, config.panel)
-    await mount(tuiModule, config.tui)
   } finally { endMergedRow() }
 }
 

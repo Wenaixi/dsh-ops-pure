@@ -234,7 +234,6 @@ await test('the display manifest declares the one row, enabled by default', asyn
   const patch = parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'), 'utf8'))
   const config = patch.flatMap((entry) => entry.insert ?? [])[0].config
   for (const feature of ['minimal', 'standard', 'ptc', 'cordis', 'discovery']) assert.equal(config[feature].enabled, true, feature)
-  for (const feature of ['panel', 'tui']) assert.equal(config[feature].enabled, false, feature)
 })
 
 report('manifest')

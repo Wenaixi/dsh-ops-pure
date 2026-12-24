@@ -27,9 +27,7 @@ await test('npm pack includes compiled host code and native sources, never host 
     assert.throws(() => parseNpmPackReport(JSON.stringify([changed]), 'invalid pack metadata', manifest), /invalid npm pack report/u)
   }
   const files = entry.files.map(file => file.path)
-  const required = ['lib/ptc/sdk.d.ts', 'lib/index.js', 'lib/policy.js', 'lib/components/panel/index.js',
-    'lib/components/panel/package.json', 'lib/components/panel/icon.png', 'lib/panel/panel.html',
-    'lib/components/tui/dsh-plugin.json',
+  const required = ['lib/ptc/sdk.d.ts', 'lib/index.js', 'lib/policy.js',
     'lib/components/mode-minimal/index.js', 'lib/components/mode-minimal/package.json', 'lib/components/mode-minimal/icon.png',
     'lib/components/mode-standard/index.js', 'lib/components/mode-standard/locale/en.json', 'lib/components/mode-standard/locale/zh.json',
     'lib/components/mode-ptc/index.js',

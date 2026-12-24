@@ -121,16 +121,16 @@ await test('the merged row persists the disclosure tier, keeps it through other 
     assert.equal(observed.ptc.disclosurePolicy, 'full')
     assert.match(fs.readFileSync(patchPath, 'utf8'), /disclosurePolicy: full/)
     // An unrelated save keeps the tier (the page only writes what changed).
-    await mutate([{ op: 'set', path: ['panel', 'enabled'], value: true }], snapshot().revision)
+    await mutate([{ op: 'set', path: ['other', 'pwsh7Link'], value: true }], snapshot().revision)
     await ctx.loader.await()
-    assert.equal(observed.panel.enabled, true)
+    assert.equal(observed.other.pwsh7Link, true)
     assert.equal(observed.ptc.disclosurePolicy, 'full')
     // Switching back returns the PTC row to the absent default, other keys intact.
     await mutate(disclosureOps(snapshot().value, 'on-demand'), snapshot().revision)
     await ctx.loader.await()
     assert.equal('disclosurePolicy' in snapshot().value.ptc, false)
     assert.doesNotMatch(fs.readFileSync(patchPath, 'utf8'), /disclosurePolicy/)
-    assert.equal(observed.panel.enabled, true, 'other choices survive the tier switch')
+    assert.equal(observed.other.pwsh7Link, true, 'other choices survive the tier switch')
   } finally { await shutdown(ctx) }
 })
 
@@ -160,7 +160,6 @@ await test('host descriptor projections cannot remove metadata from later descri
 for (const [label, modulePath, config, change, invalid] of [
   ['file', '../lib/components/file/index.js', { extraGuidance: 'preserve ordinary config', promptPolicy: true }, ['promptPolicy', false], ['required', 'yes']],
   ['ptc', '../lib/components/ptc/index.js', { required: false, allowedTools: ['glob', 'grep'], alwaysLoaded: [] }, ['alwaysLoaded', ['glob']], ['allowedTools', ['pdf']]],
-  ['tui', '../lib/components/tui/index.js', { maxSessions: 32, recentLimit: 8 }, ['recentLimit', 4], ['recentLimit', 100]],
 ]) await test(`builtin ${label} descriptor persists validated changes and reloads the owning configuration`, async () => {
   const module = await import(modulePath)
   let observed, mounts = 0

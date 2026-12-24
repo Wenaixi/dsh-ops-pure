@@ -1,8 +1,7 @@
 /** A saved eight-row profile refreshes into the one-row bundle without rewriting it. */
 import fs from 'node:fs'
 import path from 'node:path'
-import { tmpdir } from 'node:os'
-import { assert, test, report, PACKAGE_NAME, PACKAGE_ROOT, waitFor } from './lib/harness.mjs'
+import { assert, test, report, PACKAGE_NAME, PACKAGE_ROOT } from './lib/harness.mjs'
 import { componentProfile } from './lib/component-profile.mjs'
 import { shutdown } from './lib/host.mjs'
 const current = fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'), 'utf8')
@@ -16,14 +15,12 @@ const LEGACY_ROWS = [
   { id: 'dsh-ops-mode-standard', name: 'dsh-ops/mode-standard', config: { promptPolicy: true, required: false } },
   { id: 'dsh-ops-discovery', name: 'dsh-ops/discovery', config: { enabled: true, maxResults: 3 } },
   { id: 'dsh-ops-compat', name: 'dsh-ops/compat', disabled: true },
-  { id: 'dsh-ops-panel', name: 'dsh-ops/panel', disabled: true, config: { capture: true, textLimit: 777 } },
-  { id: 'dsh-ops-tui', name: 'dsh-ops/tui', disabled: true, config: { maxSessions: 32 } },
 ]
 const previous = JSON.stringify([{ insert: LEGACY_ROWS }])
 
 await test('a saved eight-row profile composes the one row and keeps its overrides untouched', async () => {
   const choices = LEGACY_ROWS.map((row, index) => ({ id: row.id, name: row.name, disabled: index % 2 === 0,
-    config: { ...row.config, ...(row.id === 'dsh-ops-panel' ? { textLimit: 777 } : {}) } }))
+    config: { ...row.config } }))
   const foreign = { insert: [{ id: 'theme-sentinel', name: 'cordis:fixtureTheme', config: { preference: 'dark', fontSize: 17 } }] }
   const fixture = componentProfile('merge-legacy', previous, [...choices, foreign])
   const original = fs.readFileSync(fixture.profile.patchPath, 'utf8')
@@ -57,30 +54,7 @@ await test('a fresh profile composes the one row with the bundle defaults', asyn
     assert.equal(fs.readFileSync(fixture.profile.patchPath, 'utf8'), '[]', 'startup does not write a composed tree')
     const config = host.entries()[0].options.config
     for (const feature of ['minimal', 'standard', 'ptc', 'cordis', 'discovery']) assert.equal(config[feature].enabled, true, feature)
-    for (const feature of ['panel', 'tui']) assert.equal(config[feature].enabled, false, feature)
   } finally { await shutdown(host.ctx) }
 })
 
-await test('the panel feature starts collection only when its own switch and capture are on', async () => {
-  const cwd = fs.mkdtempSync(path.join(tmpdir(), 'dsh-ops-panel-merged-'))
-  const fixture = componentProfile('merge-panel', current)
-  const host = await fixture.boot()
-  const emit = id => host.ctx.emit('session/event', { id, header: { cwd } }, { type: 'user/message', seq: 0, time: 1,
-    data: { content: [{ type: 'text', text: 'merged panel row' }] } })
-  const dir = path.join(cwd, '.dsh-ops/panel')
-  try {
-    emit('default-off')
-    await new Promise(resolve => setImmediate(resolve))
-    assert.equal(fs.existsSync(dir), false, 'the feature is off by default')
-    // Disabled capture inside an enabled feature stays inert, exactly as the row
-    // switch used to; enabling both starts collection.
-    fs.writeFileSync(fixture.profile.patchPath, JSON.stringify([{ id: PACKAGE_NAME, config: { panel: { enabled: true, capture: false } } }]))
-    await host.refresh(); emit('capture-off')
-    await new Promise(resolve => setImmediate(resolve))
-    assert.equal(fs.existsSync(dir), false)
-    fs.writeFileSync(fixture.profile.patchPath, JSON.stringify([{ id: PACKAGE_NAME, config: { panel: { enabled: true, capture: true } } }]))
-    await host.refresh(); emit('capture-on')
-    await waitFor(() => fs.existsSync(path.join(dir, 'capture-on.ndjson')))
-  } finally { await shutdown(host.ctx); fs.rmSync(cwd, { recursive: true, force: true }) }
-})
 report('component-migration')

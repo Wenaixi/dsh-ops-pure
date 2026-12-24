@@ -73,18 +73,6 @@
     "./ptc/package.json": "./lib/components/ptc/package.json",
     "./ptc/locale/*.json": "./lib/components/ptc/locale/*.json",
     "./ptc/icon": "./lib/components/ptc/icon.png",
-    "./panel": {
-      "default": "./lib/components/panel/index.js"
-    },
-    "./panel/package.json": "./lib/components/panel/package.json",
-    "./panel/locale/*.json": "./lib/components/panel/locale/*.json",
-    "./panel/icon": "./lib/components/panel/icon.png",
-    "./tui": {
-      "default": "./lib/components/tui/index.js"
-    },
-    "./tui/package.json": "./lib/components/tui/package.json",
-    "./tui/locale/*.json": "./lib/components/tui/locale/*.json",
-    "./tui/icon": "./lib/components/tui/icon.png",
     "./discovery": {
       "default": "./lib/components/discovery/index.js"
     },

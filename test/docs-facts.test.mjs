@@ -320,9 +320,6 @@ await test('the provenance record links resolve from docs/', () => {
 // #43/#45/#46: the readmes point at the merged row's switch, attribute the FastCtx history to
 // upstream, and AGENTS.md no longer claims that every document is bilingual.
 await test('the readmes and AGENTS.md describe the pure line accurately', () => {
-  const readme = read('README.md')
-  assert.doesNotMatch(readme, /dsh-ops\/tui/u, 'README.md still teaches the retired dsh-ops/tui row')
-  assert.match(readme, /tui\.enabled: true/u)
   for (const file of ['README.md', 'README.en.md']) {
     const text = read(file)
     for (const match of text.matchAll(/0\.3\.2/gu)) {
@@ -506,19 +503,6 @@ await test('the pure line has a CLAUDE.md that points at AGENTS.md', () => {
   assert.match(text, /fork/u, 'CLAUDE.md lost the fork remote')
 })
 
-// The merged row is the installed package name; a YAML example with `id: dsh-ops`
-// configures no row in a pure profile, because the short name is only the card title.
-await test('the sidebar enable example targets the installed row id', () => {
-  const { name } = JSON.parse(read('package.json'))
-  const bare = name.replace(/^@[^/]+\//u, '')
-  for (const file of ['docs/tui-panel.md', 'docs/tui-panel.zh.md']) {
-    const text = read(file)
-    assert.ok(text.includes(`id: '${name}'`), `${file} does not show id: '${name}'`)
-    assert.ok(text.includes(bare), `${file} never names the bare variant ${bare}`)
-    assert.doesNotMatch(text, /^id: dsh-ops$/mu, `${file} still shows the display title as a row id`)
-  }
-})
-
 // The executor has no session-header fallback: a missing workingDirectory service
 // stops the call with EXECUTOR_UNAVAILABLE (src/adapter/dsh/working-directory.ts).
 await test('the usage guides never promise a session-header cwd fallback', () => {
@@ -537,7 +521,6 @@ await test('the manual acceptance checklist follows the single-row architecture'
     for (const stale of [/six-row/iu, /seven (?:unique )?(?:OPS )?IDs/iu, /七个唯一 OPS ID/u, /discovery row/iu, /discovery 行/iu]) {
       assert.doesNotMatch(text, stale, `${file} still validates the 0.4.0 row layout: ${stale}`)
     }
-    for (const topic of ['panel', 'tui']) assert.ok(text.includes(topic), `${file} never checks ${topic}`)
   }
   assert.equal(fs.existsSync(path.join(PACKAGE_ROOT, 'docs/history/manual-validation-0.4.0.md')), true,
     'the 0.4.0 checklist was not archived')

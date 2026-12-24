@@ -93,17 +93,6 @@ const ALLOWED_SKIPS = TARGET === 'win32-x64'
     ['shells-niubash-prepared-boundary', /^platform$/u]]
 
 /**
- * Suites that need an *optional external* checkout (`DSH_OPS_TUI_ROOT`, and for the native one also
- * `DSH_OPS_TUI_WORKER`). They may legitimately skip on a machine that has neither, so their names go
- * to the runner as `DSH_OPS_ALLOW_SKIPS` and to the skip assertion below as allowed. A suite that
- * really breaks is not a skip, so it still fails the run; runtime-absence skips (`permissions`,
- * `ptc`) are deliberately not on this list.
- */
-const EXTERNAL_SUITE_DEPS = ['tui-host', 'tui-native']
-/** The only reason code an external-checkout suite may skip for. */
-const EXTERNAL_SKIP_REASON = /^external$/u
-
-/**
  * The release gate's execution list excludes exactly these suites, and only these.
  *
  * Maintainer decision 2026-12-14 (landed by TASK-0143, recorded in
@@ -279,9 +268,7 @@ async function main() {
   // remain skips. Missing Windows Niubash fixtures are never permission-test success.
   const env = { ...runtimeEnv, DSH_HOME: mkdtempSync(path.join(tmpdir(), 'dsh-ops-gate-')) }
   env.DSH_OPS_REQUIRE_RUNTIME = '1'
-  // Keep the external-checkout suites as skips: `DSH_OPS_REQUIRE_RUNTIME=1` would otherwise
-  // count them as failures and make this gate permanently red on a machine without that checkout.
-  env.DSH_OPS_ALLOW_SKIPS = [...EXTERNAL_SUITE_DEPS, ...ALLOWED_SKIPS.map(([suite]) => suite)].join(',')
+  env.DSH_OPS_ALLOW_SKIPS = ALLOWED_SKIPS.map(([suite]) => suite).join(',')
   // The registered exclusions are handed to the runner explicitly as the same frozen
   // list the default runner uses (`scripts/lib/registered-exclusions.mjs`). The runner
   // does not execute them and reports them as skipped.
@@ -325,7 +312,6 @@ async function main() {
   // skipping because its dependency broke, its import failed or a worker timed out
   // is not the platform exception this list records.
   const allowedSkip = ({ name, reason }) => ALLOWED_SKIPS.some(([suite, pattern]) => suite === name && pattern.test(reason))
-    || (EXTERNAL_SUITE_DEPS.includes(name) && EXTERNAL_SKIP_REASON.test(reason))
   const unexpected = summary.skipped.filter(entry => !allowedSkip(entry) && !EXCLUDED_SUITES.includes(entry.name))
   if (unexpected.length > 0) failures.push(`suites skipped for a reason ${TARGET} does not allow: ${unexpected.map(({ name, reason }) => `${name} (${reason})`).join(', ')} (a skip is not a pass)`)
   if (summary.reported && summary.skippedCount !== summary.skipped.length) failures.push(`the runner counted ${summary.skippedCount} skip(s) but ${summary.skipped.length} were named`)
@@ -348,8 +334,7 @@ async function main() {
   else {
     process.stdout.write('\n=== summary\n')
     for (const step of steps) process.stdout.write(`  ${step.code === 0 ? 'ok  ' : 'FAIL'} ${step.title}\n`)
-    const allowedLabel = [...ALLOWED_SKIPS.map(([suite, pattern]) => `${suite} (${pattern.source})`),
-      ...EXTERNAL_SUITE_DEPS.map(suite => `${suite} (${EXTERNAL_SKIP_REASON.source})`)]
+    const allowedLabel = ALLOWED_SKIPS.map(([suite, pattern]) => `${suite} (${pattern.source})`)
     process.stdout.write(`  ${summary.passed ?? '?'} suites passed${summary.failed === null || summary.failed === 0 ? '' : `, ${summary.failed} failed`}; skipped: ${summary.skipped.map(({ name, reason }) => `${name} (${reason})`).join(', ') || 'none'} (allowed: ${allowedLabel.join(', ')})\n`)
     process.stdout.write(`  registered exclusions (not executed, not passed): ${EXCLUDED_SUITES.join(', ') || 'none'}\n`)
     process.stdout.write(`  manifest: ${manifestChecks ?? '?'}/${MANIFEST_CHECK_FLOOR} checks\n`)

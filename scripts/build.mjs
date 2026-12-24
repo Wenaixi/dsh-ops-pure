@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Compile source to the published lib paths, then copy component and panel assets. */
+/** Compile source to the published lib paths, then copy component assets. */
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import path from 'node:path'

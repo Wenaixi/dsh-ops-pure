@@ -79,13 +79,13 @@ await test('round trip: read → save an unrelated setting → read again keeps 
   // The component's own settings descriptor keeps raw ordinary keys too.
   const form = modeConfigForm('ptc')
   assert.equal(form['~standard'].validate({ disclosurePolicy: 'full' }).value.disclosurePolicy, 'full')
-  // The page writes only the field the operator touched: saving panel capture
-  // produces exactly one op and never touches the ptc section.
+  // The page writes only the field the operator touched: saving the companion
+  // link produces exactly one op and never touches the ptc section.
   const draft = readRowValues(raw)
-  draft['panel.enabled'] = true
-  assert.deepEqual(changedFields(draft, raw), [{ op: 'set', path: ['panel', 'enabled'], value: true }])
+  draft['other.pwsh7Link'] = true
+  assert.deepEqual(changedFields(draft, raw), [{ op: 'set', path: ['other', 'pwsh7Link'], value: true }])
   // The host applies that one op; reading again still sees the explicit choice.
-  const after = resolveMergedConfig({ ...raw, panel: { enabled: true } })
+  const after = resolveMergedConfig({ ...raw, other: { pwsh7Link: true } })
   assert.equal(after.ptc.config.disclosurePolicy, 'full', 'the explicit selection is not lost')
   assert.deepEqual(after.ptc.config.allowedTools, ['grep', 'stat'])
 })

@@ -37,12 +37,12 @@ await test('setup accepts switches in dry-run without launching a host or editin
   await withTempDir('switch-dry-', async dir => {
     const lines = [], example = path.join(dir, 'example.yml')
     fs.writeFileSync(example, '[]\n')
-    const code = await setup(['--dsh-home', dir, '--plugin', 'none', '--no-pin', '--no-permission-mode', '--dry-run', '--switch', 'panel'], {
+    const code = await setup(['--dsh-home', dir, '--plugin', 'none', '--no-pin', '--no-permission-mode', '--dry-run', '--switch', 'discovery'], {
       entry: { file: 'fixture-dsh', kind: 'exe' }, overlay: path.join(dir, 'llm.yml'), overlayExample: example,
       invoke: () => { throw new Error('dry-run invoked host') }, out: line => lines.push(line), err: line => lines.push(line),
     })
     assert.equal(code, 0, lines.join('\n'))
-    assert.match(lines.join('\n'), /candidate switches.*panel/)
+    assert.match(lines.join('\n'), /candidate switches.*discovery/)
     assert.equal(fs.existsSync(path.join(dir, 'profiles')), false)
   })
 })
@@ -81,14 +81,14 @@ await test('candidate switch conditions differ across sweeps, never across the t
 
 await test('dynamic and non-mapping configuration is refused before candidate planning', () => {
   for (const config of [{ expression: 'dynamic()' }, [true], 'unknown', 9]) {
-    assert.throws(() => planSwitchPatch('[]\n', { panel: { enabled: true } }, {
+    assert.throws(() => planSwitchPatch('[]\n', { discovery: { enabled: true } }, {
       force: true, composed: [{ id: 'dsh-ops', config }],
     }), /manual|mapping|dynamic/)
   }
 })
 
-await test('panel and discovery activation respect section flags and explicit overrides', () => {
-  for (const [name, key] of [['panel', 'capture'], ['discovery', 'enabled']]) {
+await test('discovery activation respects section flags and explicit overrides', () => {
+  for (const [name, key] of [['discovery', 'enabled']]) {
     const before = '- id: dsh-ops\n  config:\n    ' + name + ': ' + JSON.stringify({ enabled: false, [key]: false, custom: 700 }) + '\n'
     assert.equal(switchesFromDump(before)[name].enabled, false)
     assert.throws(() => planSwitchPatch(before, { [name]: { enabled: true } }), /force/)

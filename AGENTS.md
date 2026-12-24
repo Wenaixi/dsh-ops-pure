@@ -40,7 +40,7 @@ capabilities.
 | --- | --- |
 | `src/` | Plugin source (strict TypeScript and TSX). Compiled by `tsc` to `lib/` |
 | `lib/` | Build output that is shipped and imported by tests — gitignored, never edited by hand |
-| `src/components/<name>/` | One directory per DSH component row (`shell`, `file`, `ptc`, `panel`, `tui`, `hide-official`, …): entry, `package.json`, `locale/`, `icon.png` |
+| `src/components/<name>/` | One directory per DSH component row (`shell`, `file`, `ptc`, `hide-official`, …): entry, `package.json`, `locale/`, `icon.png` |
 | `native/` | Rust worker (`dsh-ops-worker`); one JSON request on stdin, one JSON result on stdout, spawned per call through the host subprocess/sandbox |
 | `test/` | One `*.test.mjs` file = one suite = one process; shared helpers in `test/lib/` (never named `*.test.mjs`) |
 | `bench/` | Repository-only benchmarks; never shipped, never part of the default gate |

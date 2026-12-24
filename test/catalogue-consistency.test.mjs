@@ -8,8 +8,6 @@ import { Config as shellConfig, NON_EDITABLE_CONFIG_KEYS } from '../lib/componen
 import { Config as discoveryConfig } from '../lib/components/discovery/index.js'
 import { CORE_CONFIG_KEYS, resolveDiscoveryConfig } from '../lib/config.js'
 import { DISCOVERY_CONFIG_KEYS } from '../lib/discovery/config.js'
-import { resolvePanelConfig } from '../lib/components/panel/index.js'
-import { resolveTuiConfig } from '../lib/components/tui/index.js'
 import { publicToolName, renderToolingPolicy } from '../lib/policy.js'
 import { decodeContinuation } from '../lib/ptc/projection/continuation.js'
 import { componentChecks, defaultChecks } from '../scripts/lib/catalogue-checks.mjs'
@@ -59,8 +57,8 @@ await test('the single component declaration rejects entry, tool and default dri
   }
 })
 
-await test('valid but mismatched panel, TUI and discovery defaults fail the declaration gate', () => {
-  for (const [name, resolve, key, changed] of [['panel', resolvePanelConfig, 'textLimit', 4000], ['tui', resolveTuiConfig, 'recentLimit', 4], ['discovery', resolveDiscoveryConfig, 'maxResults', 4]]) {
+await test('valid but mismatched discovery defaults fail the declaration gate', () => {
+  for (const [name, resolve, key, changed] of [['discovery', resolveDiscoveryConfig, 'maxResults', 4]]) {
     const value = resolve({})[key]
     assert.ok(defaultChecks(name, { [key]: value }, resolve).every(([okay]) => okay))
     resolve({ [key]: changed }) // a merely valid value must not be confused with the default

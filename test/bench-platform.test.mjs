@@ -49,11 +49,11 @@ await test('compare CLI returns 2 for different platforms and requires an explic
 })
 
 await test('composed component facts distinguish disabled, absent and unevaluated rows', () => {
-  const dump = '- id: dsh-ops-mode-standard\n  disabled: false\n- id: dsh-ops-discovery\n  config:\n    enabled: false\n- id: dsh-ops-panel\n  disabled: process.platform !== "win32"\n'
+  const dump = '- id: dsh-ops-mode-standard\n  disabled: false\n- id: dsh-ops-discovery\n  config:\n    enabled: false\n- id: dsh-ops-mode-cordis\n  disabled: process.platform !== "win32"\n'
   const facts = componentFacts(dump)
   assert.equal(facts['mode-standard'], 'enabled')
   assert.equal(facts.discovery, 'disabled')
-  assert.equal(facts.panel, 'unknown')
+  assert.equal(facts['mode-cordis'], 'unknown')
   assert.equal(facts.compat, 'absent')
   const arms = [{ side: 'base', profile: 'base' }, { side: 'cand', profile: 'cand' }]
   profileFingerprints(arms, { dump: () => dump })

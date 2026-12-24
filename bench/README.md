@@ -74,11 +74,11 @@ Model flags set the actual shared route, with the condition patch applied after 
 ### 组件开关 / Component switches
 
 ```console
-node bench/cli.mjs setup --switch standard --switch ptc=false --switch panel=false --dry-run
+node bench/cli.mjs setup --switch standard --switch ptc=false --switch discovery=false --dry-run
 node bench/cli.mjs setup --switch minimal=false --switch cordis --switch discovery
 ```
 
-`--switch` 可重复，支持 `minimal`、`standard`、`ptc`、`cordis`、`discovery`、`panel`、`tui`；省略值等同 `true`。四个预设分区（`minimal`、`standard`、`ptc`、`cordis`）与 `discovery` 默认启用，`panel` 与 `tui` 默认关闭。只修改 candidate 的 `cordis.patch.yml`；baseline 不写入组件行。每次 setup 只改明确指定的开关，不自动搜索组合。
+`--switch` 可重复，支持 `minimal`、`standard`、`ptc`、`cordis`、`discovery`；省略值等同 `true`。五个分区默认启用。只修改 candidate 的 `cordis.patch.yml`；baseline 不写入组件行。每次 setup 只改明确指定的开关，不自动搜索组合。
 
 写入幂等；本地已有相反值需 `--force`，继承的字面配置键会保留。动态表达式、非映射配置、重复行和无法安全编辑的目标形态需手工处理，`--force` 也不会猜测。`--dry-run` 打印请求的行和值，不启动宿主、不修改 profile。
 
@@ -86,7 +86,7 @@ node bench/cli.mjs setup --switch minimal=false --switch cordis --switch discove
 
 实际配置写入摘要及封存 `run.json` 的 `arms.cand.switches`，报告头和 panel 显示 candidate 开关。baseline 的空集合与 candidate 的非空集合属于正常 A/B；两份运行的 candidate 集合不同则 compare 退出 `2`，列出差异，不合并 Δ。未求值配置记录 `null`，旧数据缺失开关元数据仍可读取为未知；这些字段是配置事实，不证明组件已经发布到会话。
 
-Repeat `--switch` to set candidate components. Values default to `true`. Supported names are `minimal`, `standard`, `ptc`, `cordis`, `discovery`, `panel` and `tui`; the four preset sections and discovery are on by default, while panel and TUI are off. Setup edits only the candidate patch, preserves inherited literal configuration, and changes only named switches. Conflicting local values require `--force`; dynamic or unsafe shapes require manual edits even with force. Dry-run prints the requested values without launching the host or writing profiles.
+Repeat `--switch` to set candidate components. Values default to `true`. Supported names are `minimal`, `standard`, `ptc`, `cordis` and `discovery`; all five are on by default. Setup edits only the candidate patch, preserves inherited literal configuration, and changes only named switches. Conflicting local values require `--force`; dynamic or unsafe shapes require manual edits even with force. Dry-run prints the requested values without launching the host or writing profiles.
 
 Real setup verifies composed configuration and runs one bounded headless readiness turn, which may call the configured model. Missing successful completion, host errors and `READINESS_BLOCKED` fail setup with the #207 diagnostic before a sweep starts. This does not substitute for Desktop validation. Summaries and sealed `arms.cand.switches` retain effective configuration; report headers and the panel show it. Comparisons reject different candidate switch sets with exit 2, while the baseline's empty set is expected. Unevaluated configuration and historical missing metadata remain unknown, without implying publication readiness. Switch combinations are selected explicitly and are outside the CI gate.
 

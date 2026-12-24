@@ -31,8 +31,6 @@ import {
 } from '../lib/policy.js'
 import { CAPABILITIES, NATIVE_FILE_TOOLS } from '../lib/capabilities/registry.js'
 import { resolvePtcConfig } from '../lib/ptc/index.js'
-import { resolveTuiConfig } from '../lib/components/tui/index.js'
-import { resolvePanelConfig } from '../lib/components/panel/index.js'
 import { PTC_API_TOOLS, definition } from '../lib/ptc/contract.js'
 import { resolveConfig, resolveDiscoveryConfig } from '../lib/config.js'
 import { resolveMergedConfig } from '../lib/settings/merged.js'
@@ -247,7 +245,7 @@ if (typeof patch === 'string' && fs.existsSync(path.join(PACKAGE_ROOT, patch))) 
       const defaults = resolveMergedConfig({})
       const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
       check(same(resolved.global, defaults.global), 'the bundle switches written in the patch match their code defaults')
-      for (const section of ['minimal', 'standard', 'ptc', 'cordis', 'discovery', 'panel', 'tui']) {
+      for (const section of ['minimal', 'standard', 'ptc', 'cordis', 'discovery']) {
         check(resolved[section].enabled === defaults[section].enabled, `${section} enabled matches its code default`)
       }
     } catch (error) { check(false, 'the row config is valid', String(error?.message ?? error)) }
@@ -342,7 +340,7 @@ check(
 // the package's own exports, reads `meta.title`/`meta.description` from each
 // locale document, and reads `icon` from the manifest. Every one of those paths
 // is therefore a packaging fact — a missing locale document or a `files` entry
-// that drops it silently degrades the card to the package name and the panel's
+// that drops it silently degrades the card to the package name and the component
 // default artwork, with no error anywhere.
 const displayRows = manifestRaw.contributes?.['x-display']
 const display = Array.isArray(displayRows) ? displayRows[0] : undefined
@@ -516,15 +514,6 @@ const claims = JSON.stringify(single?.platforms)
 check(claims === '["win32","linux","darwin"]', 'the row serves the declared platform matrix')
 check(!components.some(component => component.id === 'dsh-ops-background'),
   'the removed background component is no longer declared')
-check(claims === '["win32","linux","darwin"]' && fs.existsSync(path.join(PACKAGE_ROOT, 'lib/panel/panel.html')),
-  'the single row carries panel capture on the declared targets (static files, no platform payload)')
-/** The viewer is runtime output, so the template itself has to be in the package. */
-const panelTemplate = 'lib/panel/panel.html'
-check(
-  fs.existsSync(path.join(PACKAGE_ROOT, panelTemplate)) && (pkg.files ?? []).some((entry) => publishes(entry, panelTemplate)),
-  'the panel viewer template ships inside the published package',
-  `missing or unpublished: ${panelTemplate}`,
-)
 const REQUIRED_ENTRIES = [
   'native/Cargo.toml',
   'native/Cargo.lock',

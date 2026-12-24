@@ -2,11 +2,11 @@ import { parse } from 'yaml'
 
 // Feature switches live under named sections of the sole dsh-ops bundle row.
 export const SWITCH_ROWS = Object.freeze(Object.fromEntries([
-  'minimal', 'standard', 'ptc', 'cordis', 'discovery', 'panel', 'tui',
+  'minimal', 'standard', 'ptc', 'cordis', 'discovery',
 ].map(name => [name, 'dsh-ops'])))
 // Feature-specific activation flags must also permit an explicitly enabled section.
-export const ACTIVATION_KEYS = Object.freeze({ discovery: 'enabled', panel: 'capture' })
-export const SWITCH_SECTIONS = Object.freeze({ minimal: 'minimal', standard: 'standard', ptc: 'ptc', cordis: 'cordis', discovery: 'discovery', panel: 'panel', tui: 'tui' })
+export const ACTIVATION_KEYS = Object.freeze({ discovery: 'enabled' })
+export const SWITCH_SECTIONS = Object.freeze({ minimal: 'minimal', standard: 'standard', ptc: 'ptc', cordis: 'cordis', discovery: 'discovery' })
 export const parseRows = text => parse(text, { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: value => ({ expression: value }) }] })
 
 /** Configuration facts only; readiness is established separately by setup's host probe. */
@@ -25,7 +25,7 @@ export function switchesFromDump(text) {
     const knownSection = section === undefined || (section !== null && typeof section === 'object' && !Array.isArray(section) && !Object.hasOwn(section, 'expression'))
     const activation = section?.enabled
     const legacyActivation = section?.[ACTIVATION_KEYS[name]]
-    const fallback = !['panel', 'tui'].includes(name)
+    const fallback = true
     const enabled = row.disabled === true ? false
       : knownConfig && knownSection && (row.disabled === undefined || row.disabled === false)
         && (activation === undefined || typeof activation === 'boolean')

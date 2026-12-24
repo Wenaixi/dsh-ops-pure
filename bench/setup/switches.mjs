@@ -3,7 +3,7 @@ import path from 'node:path'
 import { LLM_OVERLAY, planEntryPatch } from './profile.mjs'
 import { ACTIVATION_KEYS, SWITCH_ROWS, SWITCH_SECTIONS, parseRows, switchesFromDump } from '../lib/switches.mjs'
 
-export const SWITCH_USAGE = '  --switch <name>[=value] candidate only; repeat minimal, standard, ptc, cordis, discovery, panel or tui (booleans true/false)'
+export const SWITCH_USAGE = '  --switch <name>[=value] candidate only; repeat minimal, standard, ptc, cordis or discovery (booleans true/false)'
 
 export function extractSwitches(argv) {
   const rest = [], switches = {}

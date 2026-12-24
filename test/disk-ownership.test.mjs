@@ -70,15 +70,6 @@ await test('nested rows point at an existing parent bucket and never duplicate t
   }
 })
 
-await test('the panel row follows the workspace rule: never inside the DSH home', () => {
-  const outside = spec('R6').resolve(context())
-  assert.equal(outside.length, 1)
-  assert.equal(outside[0].path, path.join('/work/checkout', '.dsh-ops', 'panel'))
-  assert.equal(outside[0].boundary, '/work/checkout')
-  assert.deepEqual(spec('R6').resolve(context({ workspace: path.join('/home/operator/.dsh', 'profiles', 'web') })), [])
-  assert.deepEqual(spec('R6').resolve(context({ workspace: '/home/operator/.dsh' })), [])
-})
-
 await test('repository gate scratch is reported only when includeRepository is on', () => {
   assert.deepEqual(spec('R13').resolve(context()), [])
   const on = spec('R13').resolve(context({

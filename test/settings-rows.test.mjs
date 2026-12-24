@@ -18,7 +18,7 @@ const SWITCHES = ['bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools']
 const GLOBAL_SWITCHES = [...SWITCHES]
 
 await test('the page matches the host descriptor, and the opt-in switches share one card', () => {
-  assert.deepEqual(Object.keys(Config.dict), ['presets', 'global', 'minimal', 'standard', 'ptc', 'cordis', 'panel', 'tui', 'other'])
+  assert.deepEqual(Object.keys(Config.dict), ['presets', 'global', 'minimal', 'standard', 'ptc', 'cordis', 'other'])
   const global = GROUPS.find(group => group.id === 'global')
   // The bundle section mirrors the presets' four switches. The default preset is
   // a one-shot action on the detail page, so it contributes no field here.
@@ -39,10 +39,8 @@ await test('the page matches the host descriptor, and the opt-in switches share 
     assert.equal(Config.dict[section].dict.bashPath.meta.volatile, true)
     if (section === 'ptc') assert.equal(Config.dict[section].dict.disclosurePolicy.meta.volatile, true)
   }
-  // compat/panel/tui used to be three single-switch cards; they are one card now.
   const other = GROUPS.find(group => group.id === 'other')
-  assert.deepEqual(other.fields.map(spec => flatKey(spec.path)), ['panel.enabled', 'tui.enabled', 'other.pwsh7Link'])
-  for (const section of ['panel', 'tui']) assert.deepEqual(Object.keys(Config.dict[section].dict), ['enabled'])
+  assert.deepEqual(other.fields.map(spec => flatKey(spec.path)), ['other.pwsh7Link'])
   // The row key is the installed package name: assert against the manifest
   // instead of a literal, so a rename fails here only when the two disagree.
   assert.equal(ROW_ID, OWN.name)
@@ -66,8 +64,6 @@ await test('built-in presets hide PowerShell by default and preserve explicit op
     { bash: true, hidePwsh: true, hideOfficialTools: true, dynamicTools: true })
   assert.equal(draft['standard.bash'], true)
   assert.equal(draft['standard.hidePwsh'], true)
-  assert.equal(draft['panel.enabled'], false)
-  assert.equal(draft['tui.enabled'], false)
 })
 
 await test('a preset switch only applies while its bundle switch is on', () => {

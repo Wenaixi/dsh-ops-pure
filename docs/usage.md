@@ -18,8 +18,8 @@ after changing directories, pass the original returned `referenceRoot` as `root`
 an older reference. The shared PTC result capability also defaults to the live cwd; use an explicit root for workspace-bound batch audits.
 
 This checkout is an unreleased candidate. The bundle declares one enabled `@wenaixi/dsh-ops-pure` row. Its
-built-in preset consumers, explicit `presets` map, Native discovery, panel, TUI and companion link
-are configured on the same page. Panel and TUI start off. Migrate saved legacy-row values into
+built-in preset consumers, explicit `presets` map, Native discovery and the companion link
+are configured on the same page. Migrate saved legacy-row values into
 this row before removing obsolete overrides; OPS does not rewrite profiles automatically.
 
 Standard and Cordis publish resident Native tools; Minimal has no file baseline; PTC publishes
@@ -229,8 +229,6 @@ dsh-ops-pure ladder [--json] [--config <file>]
 dsh-ops-pure upgrade-host-pwsh [--yes] [--dry-run]
 dsh-ops-pure provision-shells [--bash] [--pwsh] [--force] [--dry-run] [--pin <file>]
                                 their digests, and install them under <DSH_HOME>/dsh-ops/shells
-dsh-ops-pure panel [--serve] [dir] [--port <n>]
-                                Serve the panel viewer and capture reports over loopback
 ```
 
 With `--profile`, install/uninstall delegate to the official DSH profile manager.
