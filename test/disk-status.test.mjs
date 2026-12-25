@@ -78,8 +78,8 @@ await test('the report has a stable schema and measures every family from the fi
     assert.equal(value.schema, DISK_STATUS_SCHEMA)
     assert.deepEqual(Object.keys(value), ['schema', 'generatedAt', 'platform', 'home', 'tempRoot', 'workspace', 'config', 'resources', 'totals', 'notes'])
     assert.deepEqual(Object.keys(value.resources[0]), ['id', 'name', 'category', 'owner', 'action', 'cleanupEntry', 'description', 'paths', 'samples', 'bytes', 'files', 'count', 'ageMs', 'reclaimableBytes', 'reclaimBlocked', 'truncated', 'skippedCount', 'skipped'])
-    assert.deepEqual(value.resources.map((entry) => entry.id), ['R1', 'R2', 'R3', 'R4', 'R5', 'R7', 'R8', 'R9', 'R11', 'R9b', 'R10', 'R12', 'R13'])
-    const expected = { R1: [100, 1, 1], R2: [250, 2, 2], R3: [200, 1, 1], R4: [50, 1, 1], R5: [30, 1, 1], R7: [40, 1, 1], R8: [10, 1, 1], R9: [25, 2, 1], R11: [5, 1, 1], R9b: [8, 1, 1], R10: [15, 1, 1], R12: [12, 1, 1], R13: [0, 0, 0] }
+    assert.deepEqual(value.resources.map((entry) => entry.id), ['R1', 'R2', 'R3', 'R4', 'R5', 'R7', 'R8', 'R9', 'R11', 'R9b', 'R10', 'R12'])
+    const expected = { R1: [100, 1, 1], R2: [250, 2, 2], R3: [200, 1, 1], R4: [50, 1, 1], R5: [30, 1, 1], R7: [40, 1, 1], R8: [10, 1, 1], R9: [25, 2, 1], R11: [5, 1, 1], R9b: [8, 1, 1], R10: [15, 1, 1], R12: [12, 1, 1] }
     for (const [id, [bytes, files, count]] of Object.entries(expected)) {
       const entry = row(value, id)
       assert.equal(entry.bytes, bytes, id + '.bytes')
